@@ -1,0 +1,1221 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 36 · Thiết bị I/O — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 36 “I/O Devices” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): kiến trúc bus phân cấp, thiết bị chính tắc với thanh ghi trạng thái/lệnh/dữ liệu, polling và PIO, ngắt và livelock, gộp ngắt, DMA, lệnh I/O tường minh và I/O ánh xạ bộ nhớ, trình điều khiển thiết bị và tầng khối chung, trình điều khiển đĩa IDE của xv6. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.36";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 36 · I/O Devices</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 36 · Thiết bị I/O — mở đầu phần Persistence</span>
+      <span class="en-only" lang="en">Chapter 36 · I/O Devices — opening the Persistence part</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Hệ điều hành nói chuyện với thiết bị: thanh ghi, ngắt, DMA và trình điều khiển</span>
+      <span class="easy-only">Máy tính "trò chuyện" với ổ đĩa, bàn phím, chuột như thế nào</span>
+      <span class="en-only" lang="en">How the OS talks to devices: registers, interrupts, DMA, and drivers</span>
+    </h1>
+
+    <p class="standard-copy">Trước khi bước vào phần chính về <b>lưu trữ bền vững</b> (<span lang="en">persistence</span>), hai tác giả dừng lại ở một câu hỏi nền: hệ điều hành tương tác với một thiết bị vào/ra (<span lang="en">I/O device</span>) ra sao? Ông bà nhắc rằng I/O là sống còn: một chương trình không có đầu vào thì lần nào chạy cũng cho cùng một kết quả, còn một chương trình không có đầu ra thì chạy để làm gì? Từ đó, câu hỏi trung tâm của chương: tích hợp I/O vào hệ thống thế nào, các cơ chế chung là gì, và làm sao để chúng hiệu quả?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Máy tính không sống một mình: nó cần nghe (bàn phím, chuột) và cần nói (màn hình, ổ đĩa). Chương này kể cách hệ điều hành "trò chuyện" với những thiết bị đó — hỏi thăm, giao việc, và được báo lại khi việc xong — mà không phải đứng chờ mãi. <b>Nhớ nhé: không có vào và ra thì máy tính chẳng làm được gì thú vị.</b></p>
+    <p class="en-only" lang="en">Before the main content on <b>persistence</b>, the authors pause on a foundational question: how does the operating system interact with an input/output (I/O) device? They point out that I/O is critical: a program with no input produces the same result every time, and a program with no output — what was the purpose of running it? Hence the chapter's crux: how should I/O be integrated into systems, what are the general mechanisms, and how can we make them efficient?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Chương này ngắn (13 trang trong bản 1.00) nhưng là bậc thềm cho cả phần Persistence: ổ cứng, RAID, hệ thống tệp và journaling ở các chương sau đều giả định bạn đã biết thiết bị được điều khiển qua thanh ghi, báo xong bằng ngắt và chép dữ liệu bằng DMA. Chương cũng gói lại ba "câu hỏi then chốt" (<span lang="en">crux</span>) phụ: tránh chi phí polling, giảm gánh PIO, và giao tiếp với thiết bị — rồi một câu hỏi cuối về việc giữ phần lớn hệ điều hành trung lập với thiết bị.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The chapter is short (13 pages in v1.00) but is the threshold of the whole Persistence part: the hard disks, RAID, file systems and journaling of later chapters all assume you know that a device is driven through registers, signals completion with an interrupt, and moves data by DMA. The chapter also bundles sub-cruxes: avoiding the cost of polling, lowering PIO overhead, and communicating with devices — and a final one on keeping most of the OS device-neutral.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> mọi thiết bị, dù đa dạng đến đâu, đều được tích hợp bằng một bộ cơ chế nhỏ và chung — một <b>giao diện thanh ghi</b> (trạng thái, lệnh, dữ liệu) cùng một <b>giao thức</b>; <b>ngắt</b> và <b>DMA</b> để CPU khỏi phải chờ và khỏi phải tự chép dữ liệu; <b>lệnh I/O riêng</b> hoặc <b>I/O ánh xạ bộ nhớ</b> để chạm tới thanh ghi; và <b>trình điều khiển thiết bị</b> để bọc kín chi tiết, giữ phần còn lại của hệ điều hành trung lập với thiết bị.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> mỗi thiết bị có vài "ô ghi chú" để hệ điều hành đọc và viết vào. Thay vì đứng canh, hệ điều hành để thiết bị tự "gọi điện báo" khi xong (ngắt), nhờ một "anh chuyển hàng" chép dữ liệu (DMA), và giao mọi chi tiết khó cho một "phiên dịch viên" riêng của từng thiết bị (driver). <b>Nhớ nhé: ô ghi chú + gọi điện báo + anh chuyển hàng + phiên dịch viên.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> however diverse devices are, they are integrated through a small, general set of mechanisms — a <b>register interface</b> (status, command, data) plus a <b>protocol</b>; <b>interrupts</b> and <b>DMA</b> so the CPU need not wait or copy data itself; <b>explicit I/O instructions</b> or <b>memory-mapped I/O</b> to reach the registers; and the <b>device driver</b> to encapsulate the details, keeping the rest of the OS device-neutral.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: ở trung tâm là giao diện thiết bị chính tắc với ba thanh ghi trạng thái, lệnh và dữ liệu; ba nút quanh nó là ngắt (thay cho polling), DMA (thay cho PIO) và trình điều khiển thiết bị (bọc kín chi tiết). Diagram: at the centre is the canonical device interface with status, command and data registers; around it are interrupts (instead of polling), DMA (instead of PIO), and the device driver (encapsulating details).">
+    <div class="core">
+      <b>status · command · data</b>
+      <small class="standard-copy">Giao diện chính tắc: ba thanh ghi mà hệ điều hành đọc và ghi để điều khiển thiết bị</small>
+      <small class="easy-only">Ba ô ghi chú: "bạn rảnh chưa?", "làm việc này", "đây là dữ liệu"</small>
+      <small class="en-only" lang="en">The canonical interface: three registers the OS reads and writes to control the device</small>
+    </div>
+
+    <div class="node">
+      <b>interrupt · ngắt</b>
+      <small class="standard-copy">Thiết bị báo xong, CPU khỏi phải hỏi liên tục (polling)</small>
+      <small class="easy-only">Thiết bị tự gọi điện báo "xong rồi"</small>
+      <small class="en-only" lang="en">The device signals completion; the CPU stops asking over and over (polling)</small>
+    </div>
+
+    <div class="node">
+      <b>DMA</b>
+      <small class="standard-copy">Một bộ máy riêng chép dữ liệu giữa bộ nhớ và thiết bị, thay cho PIO</small>
+      <small class="easy-only">Anh chuyển hàng bê dữ liệu giùm CPU</small>
+      <small class="en-only" lang="en">A dedicated engine copies data between memory and device, instead of PIO</small>
+    </div>
+
+    <div class="node">
+      <b>device driver · trình điều khiển</b>
+      <small class="standard-copy">Phần mềm duy nhất biết chi tiết thiết bị; phần còn lại chỉ thấy giao diện chung</small>
+      <small class="easy-only">Phiên dịch viên riêng cho từng thiết bị</small>
+      <small class="en-only" lang="en">The only software that knows device details; the rest sees a generic interface</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#architecture-protocol">
+    <span>01</span>
+    <b class="standard-copy">Kiến trúc bus, thiết bị chính tắc và giao thức polling</b>
+    <b class="easy-only">Đường nối và cách "hỏi thăm" thiết bị</b>
+    <b class="en-only" lang="en">Bus architecture, the canonical device, and the polling protocol</b>
+  </a>
+  <a href="#interrupts-dma">
+    <span>02</span>
+    <b class="standard-copy">Ngắt và DMA: trả CPU về với việc khác</b>
+    <b class="easy-only">Đừng đứng chờ, đừng tự bê hàng</b>
+    <b class="en-only" lang="en">Interrupts and DMA: giving the CPU back</b>
+  </a>
+  <a href="#access-drivers">
+    <span>03</span>
+    <b class="standard-copy">Chạm tới thanh ghi và trình điều khiển thiết bị</b>
+    <b class="easy-only">Gõ cửa thiết bị và người phiên dịch</b>
+    <b class="en-only" lang="en">Reaching the registers, and the device driver</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="architecture-protocol" aria-labelledby="architecture-protocol-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="architecture-protocol-title">
+      <span class="standard-copy">Thiết bị nằm ở đâu, trông ra sao, và được điều khiển thế nào</span>
+      <span class="easy-only">Thiết bị được nối vào máy và được "hỏi thăm" ra sao</span>
+      <span class="en-only" lang="en">Where devices sit, what they look like, and how they are driven</span>
+    </h2>
+    <p class="standard-copy">Sách mở bằng một sơ đồ "cổ điển": một CPU nối với bộ nhớ chính qua <b>bus bộ nhớ</b>; bên dưới là một <b>bus I/O chung</b> (thường là PCI hay họ hàng của nó) cho đồ hoạ và các thiết bị hiệu năng cao; và thấp hơn nữa là các <b>bus ngoại vi</b> như SCSI, SATA, USB cho thiết bị chậm — đĩa, chuột, bàn phím. Rồi sách thu nhỏ một thiết bị thành mô hình "chính tắc" (không phải thiết bị thật) để rút ra giao thức điều khiển chung.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một thành phố: đường cao tốc ngắn nối CPU với bộ nhớ, đường lớn cho card đồ hoạ, và đường làng dài cho bàn phím, chuột, ổ đĩa. Mỗi thiết bị ở cuối đường có vài ô ghi chú để hệ điều hành đọc và viết vào. <b>Nhớ nhé: thiết bị càng nhanh thì càng được đặt gần CPU.</b></p>
+    <p class="en-only" lang="en">The book opens with a "classical" diagram: a CPU attached to main memory via a <b>memory bus</b>; below it a <b>general I/O bus</b> (often PCI or a derivative) for graphics and higher-performance devices; and lower still, <b>peripheral buses</b> such as SCSI, SATA or USB for slow devices — disks, mice, keyboards. The book then reduces a device to a "canonical" model (not a real one) to derive a general control protocol.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một <b>thiết bị chính tắc</b> có hai phần: <b>giao diện phần cứng</b> nó phơi ra cho phần còn lại của hệ thống — ở đây gồm ba thanh ghi <i>trạng thái</i>, <i>lệnh</i> và <i>dữ liệu</i> — và <b>cấu trúc bên trong</b>, phần riêng của từng thiết bị hiện thực trừu tượng đó. Bằng cách đọc và ghi ba thanh ghi, hệ điều hành điều khiển hành vi của thiết bị.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thiết bị giống một quầy dịch vụ: bên ngoài có ba ô — bảng "đang bận / rảnh", khay "đặt việc", và khay "giao nhận đồ". Bên trong quầy làm gì thì khách không cần biết. <b>Nhớ nhé: hệ điều hành chỉ cần ba ô ở mặt tiền là điều khiển được thiết bị.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>canonical device</b> has two parts: the <b>hardware interface</b> it presents to the rest of the system — here three registers, <i>status</i>, <i>command</i> and <i>data</i> — and its <b>internal structure</b>, the implementation-specific part that realises that abstraction. By reading and writing the three registers, the OS controls the device's behaviour.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">while (STATUS == BUSY) ;&nbsp;&nbsp;// chờ rảnh<br>ghi dữ liệu → DATA<br>ghi lệnh → COMMAND&nbsp;&nbsp;// thiết bị bắt đầu<br>while (STATUS == BUSY) ;&nbsp;&nbsp;// chờ xong<br><br>polling = hỏi STATUS lặp lại<br>PIO = CPU tự chép dữ liệu</p>
+      <p class="easy-only">"Rảnh chưa?" … "rảnh chưa?"<br>→ đặt đồ vào khay<br>→ ghi phiếu việc<br>"Xong chưa?" … "xong chưa?"</p>
+      <p class="en-only" lang="en">while (STATUS == BUSY) ;&nbsp;&nbsp;// wait until free<br>write data → DATA<br>write command → COMMAND&nbsp;&nbsp;// device starts<br>while (STATUS == BUSY) ;&nbsp;&nbsp;// wait until done<br><br>polling = reading STATUS repeatedly<br>PIO = the CPU copies the data itself</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">hierarchical buses</span>
+      <h3>
+        <span class="standard-copy">Bus phân cấp — vì vật lý và vì chi phí</span>
+        <span class="easy-only">Đường cao tốc thì ngắn, đường làng thì dài</span>
+        <span class="en-only" lang="en">Hierarchical buses — because of physics and cost</span>
+      </h3>
+      <p class="standard-copy">Vì sao lại phân tầng? Sách trả lời gọn: <i>vật lý và chi phí</i>. Bus càng nhanh thì càng phải ngắn, nên bus bộ nhớ hiệu năng cao không còn mấy chỗ để cắm thiết bị; thiết kế một bus nhanh lại rất tốn kém. Vì vậy thành phần đòi hiệu năng cao (như card đồ hoạ) nằm gần CPU, còn thành phần chậm nằm xa hơn — và đặt đĩa cùng thiết bị chậm trên bus ngoại vi có lợi là cắm được rất nhiều thiết bị.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đường cao tốc chạy nhanh nhưng xây đắt và không thể cho nhà nào cũng mở cổng ra đó. Đường làng chậm hơn nhưng dài, nhà nào cũng nối vào được. Máy tính cũng vậy: thứ cần nhanh thì nối đường ngắn, thứ chậm thì nối đường dài chứa được nhiều. <b>Nhớ nhé: nhanh thì ngắn và đắt, chậm thì dài và chứa được nhiều.</b></p>
+      <p class="en-only" lang="en">Why a hierarchy? The book's short answer: <i>physics and cost</i>. The faster a bus is, the shorter it must be, so a high-performance memory bus has little room to plug devices into; engineering a fast bus is also costly. So components that demand high performance (such as the graphics card) sit near the CPU and slower ones further away — and placing disks and other slow devices on a peripheral bus has the benefit that many devices can be attached.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sơ đồ chipset Intel Z270 trong sách: CPU nối gần nhất với bộ nhớ và có đường nhanh tới card đồ hoạ; một chip I/O nối với CPU qua DMI độc quyền của Intel; ổ cứng qua eSATA, bàn phím và chuột qua USB, card mạng và thiết bị lưu trữ nhanh như NVMe qua PCIe.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Cổng USB cắm chuột, khe M.2/PCIe cho ổ NVMe — mỗi thứ một "con đường" có tốc độ khác nhau.</span>
+        <span class="en-only" lang="en">The book's Intel Z270 chipset diagram: the CPU connects most closely to memory and has a fast link to the graphics card; an I/O chip hangs off the CPU via Intel's proprietary DMI; hard drives attach via eSATA, keyboard and mouse via USB, the network card and fast storage such as NVMe via PCIe.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Từ bus chung tới kết nối điểm–điểm</span><span class="en-only" lang="en">From shared buses to point-to-point links</span></h4>
+          <p><span class="vi-only">Sách lưu ý các hệ hiện đại ngày càng dùng chipset chuyên dụng và kết nối điểm–điểm nhanh hơn. Dòng ATA → SATA → eSATA là một ví dụ: mỗi bước tiến của giao diện lưu trữ đều nhằm theo kịp tốc độ của thiết bị lưu trữ mới. Hình "cổ điển" vẫn hữu ích vì nguyên tắc không đổi: thứ nhanh đặt gần, thứ chậm đặt xa.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes that modern systems increasingly use specialised chipsets and faster point-to-point interconnects. The ATA → SATA → eSATA line is one example: each step in storage interfaces aimed to keep pace with newer storage devices. The "classical" picture remains useful because the principle is unchanged: fast things near, slow things far.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ghi chú phiên bản</span><span class="en-only" lang="en">Version note</span></h4>
+          <p><span class="vi-only">Trang này theo bản 1.00 (2018) của sách; tệp PDF từng chương trên trang chủ hiện là bản 1.10 (tháng 11/2023). Ở chương này hai bản gần như trùng khớp về nội dung — chỉ khác vài chỗ chữ, như tiêu đề mẹo "Interrupts Not Always Better Than PIO" ở bản 1.00 thành "… Than Polling" ở bản 1.10, và một lỗi chính tả ("difference" → "different") được sửa.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">This page follows the book's Version 1.00 (2018); the per-chapter PDFs on the home page are now Version 1.10 (November 2023). For this chapter the two are nearly identical in content — differing only in wording, such as the tip title "Interrupts Not Always Better Than PIO" in v1.00 becoming "… Than Polling" in v1.10, and a typo ("difference" → "different") being fixed.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">interface vs. internals · firmware</span>
+      <h3>
+        <span class="standard-copy">Giao diện và phần bên trong — thiết bị cũng là một trừu tượng</span>
+        <span class="easy-only">Mặt tiền đơn giản, bên trong có thể là cả một cỗ máy</span>
+        <span class="en-only" lang="en">Interface and internals — a device is an abstraction too</span>
+      </h3>
+      <p class="standard-copy">Sách so sánh: giống như một phần mềm, phần cứng cũng phải phơi ra một giao diện để phần mềm hệ thống điều khiển nó, nên mọi thiết bị đều có một giao diện và giao thức tương tác xác định. Phần bên trong thì tuỳ thiết bị: thiết bị rất đơn giản chỉ cần một vài chip, còn thiết bị phức tạp mang cả một CPU đơn giản, bộ nhớ đa dụng và chip chuyên dụng. Ví dụ của sách: bộ điều khiển RAID hiện đại có thể chứa hàng trăm nghìn dòng <b>firmware</b> — tức phần mềm nằm bên trong thiết bị phần cứng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một chiếc máy bán nước chỉ có vài nút bấm và khe nhận tiền, nhưng bên trong có cả máy tính nhỏ đếm tiền, kiểm hàng. Bạn chỉ cần biết các nút. Thiết bị máy tính cũng thế. <b>Nhớ nhé: mặt tiền đơn giản không có nghĩa bên trong đơn giản.</b></p>
+      <p class="en-only" lang="en">The book's comparison: just like a piece of software, hardware must present an interface that lets system software control it, so every device has a specified interface and protocol. The internals are implementation-specific: very simple devices need one or a few chips, while complex ones include a simple CPU, general-purpose memory and device-specific chips. The book's example: a modern RAID controller might consist of hundreds of thousands of lines of <b>firmware</b> — software within a hardware device.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần ổ SSD, card mạng hay bộ điều khiển RAID cần "cập nhật firmware" — đó là phần mềm trong phần "bên trong" mà sách mô tả, nằm sau giao diện thanh ghi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thông báo "cập nhật firmware" cho ổ đĩa hay router — đó là phần mềm sống bên trong thiết bị.</span>
+        <span class="en-only" lang="en">Whenever an SSD, network card or RAID controller needs a "firmware update" — that is the software in the "internals" the book describes, sitting behind the register interface.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">polling · programmed I/O (PIO)</span>
+      <h3>
+        <span class="standard-copy">Giao thức chính tắc — polling và PIO: đơn giản, chạy được, nhưng phí CPU</span>
+        <span class="easy-only">Hỏi đi hỏi lại "xong chưa?" và tự tay bê đồ</span>
+        <span class="en-only" lang="en">The canonical protocol — polling and PIO: simple, working, but wasteful</span>
+      </h3>
+      <p class="standard-copy">Giao thức có bốn bước. Một: hệ điều hành chờ thiết bị sẵn sàng bằng cách đọc thanh ghi trạng thái lặp lại — gọi là <b>polling</b>. Hai: gửi dữ liệu xuống thanh ghi dữ liệu; với một khối đĩa (ví dụ 4KB) sẽ cần nhiều lần ghi. Khi CPU chính trực tiếp chuyển dữ liệu như vậy, ta gọi là <b>I/O lập trình</b> (<span lang="en">programmed I/O</span>, PIO). Ba: ghi lệnh vào thanh ghi lệnh — việc này ngầm báo rằng dữ liệu đã sẵn và thiết bị nên bắt đầu. Bốn: lại polling chờ thiết bị xong (có thể kèm mã lỗi). Giao thức đơn giản và chạy được, nhưng polling phí nhiều thời gian CPU chỉ để chờ một thiết bị có thể rất chậm, thay vì chuyển sang tiến trình khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn gửi đồ giặt ở tiệm rồi đứng ngay quầy hỏi "xong chưa?" mỗi giây, lại còn tự tay nhét từng chiếc áo vào máy. Việc vẫn xong, nhưng cả buổi bạn chẳng làm được gì khác. <b>Nhớ nhé: polling và PIO đúng nhưng lãng phí thời gian của CPU.</b></p>
+      <p class="en-only" lang="en">The protocol has four steps. One: the OS waits for the device to be ready by repeatedly reading the status register — <b>polling</b>. Two: it sends data to the data register; for a disk block (say 4KB) that takes many writes. When the main CPU moves the data like this, it is called <b>programmed I/O</b> (PIO). Three: it writes a command to the command register — implicitly telling the device the data is present and it should begin. Four: it polls again until the device finishes (perhaps with an error code). The protocol is simple and works, but polling wastes a great deal of CPU time waiting for a possibly slow device instead of switching to another ready process.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong trình điều khiển IDE của xv6 mà sách trích ở cuối chương, hàm chờ ổ đĩa sẵn sàng chính là một vòng polling đọc thanh ghi trạng thái ở địa chỉ <code>0x1F7</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Một vòng lặp "đọc trạng thái — còn bận thì đọc lại" là dấu vân tay của polling.</span>
+        <span class="en-only" lang="en">In the xv6 IDE driver the book quotes at the end of the chapter, the wait-for-ready routine is exactly a polling loop reading the status register at address <code>0x1F7</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Giao thức chính tắc lộ ra hai chỗ phí: CPU <i>đứng chờ</i> khi polling, và CPU <i>tự bê dữ liệu</i> khi làm PIO. Cụm tiếp theo là hai phát minh lấp đúng hai chỗ đó — ngắt và DMA.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai cái phí: đứng chờ và tự bê đồ. Phần sau là hai cách để thôi làm cả hai.</p>
+    <p class="en-only" lang="en">The canonical protocol exposes two wastes: the CPU <i>waiting</i> while polling, and the CPU <i>hauling data</i> during PIO. The next cluster is the two inventions that fill exactly those gaps — interrupts and DMA.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="interrupts-dma" aria-labelledby="interrupts-dma-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="interrupts-dma-title">
+      <span class="standard-copy">Ngắt và DMA: cho tính toán và I/O chồng lên nhau</span>
+      <span class="easy-only">Đừng đứng chờ, đừng tự bê hàng</span>
+      <span class="en-only" lang="en">Interrupts and DMA: letting computation and I/O overlap</span>
+    </h2>
+    <p class="standard-copy">Câu hỏi then chốt thứ hai của chương: làm sao hệ điều hành biết trạng thái thiết bị mà không phải polling liên tục? Câu trả lời là thứ người đọc đã gặp từ phần ảo hoá CPU: <b>ngắt</b> (<span lang="en">interrupt</span>). Câu hỏi thứ ba: với PIO, CPU tốn quá nhiều thời gian chép dữ liệu bằng tay — làm sao đẩy việc đó đi? Câu trả lời là <b>truy cập bộ nhớ trực tiếp</b> (<span lang="en">Direct Memory Access</span>, DMA).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thay vì đứng ở quầy hỏi "xong chưa?", bạn để lại số điện thoại và đi làm việc khác — tiệm gọi khi xong. Thay vì tự bê đồ, bạn thuê anh chuyển hàng. <b>Nhớ nhé: ngắt là "gọi khi xong", DMA là "nhờ người bê".</b></p>
+    <p class="en-only" lang="en">The chapter's second crux: how can the OS learn device status without frequent polling? The answer is something the reader met in the CPU-virtualization part: the <b>interrupt</b>. The third crux: with PIO the CPU spends too much time moving data by hand — how can that work be offloaded? The answer is <b>Direct Memory Access</b> (DMA).<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Với <b>ngắt</b>, hệ điều hành phát yêu cầu, cho tiến trình gọi ngủ và chuyển ngữ cảnh sang việc khác; khi thiết bị xong, nó phát một ngắt phần cứng khiến CPU nhảy vào hệ điều hành tại một <b>trình xử lý ngắt</b> (<span lang="en">interrupt service routine</span>, ISR) định sẵn, đoạn mã này hoàn tất yêu cầu và đánh thức tiến trình đang chờ. Với <b>DMA</b>, hệ điều hành lập trình cho một bộ máy DMA biết dữ liệu nằm đâu, chép bao nhiêu và gửi tới thiết bị nào, rồi đi làm việc khác; khi chép xong, bộ điều khiển DMA phát ngắt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Ngắt = thiết bị "bấm chuông" gọi hệ điều hành khi xong việc. DMA = một người phụ chuyên bê dữ liệu giữa bộ nhớ và thiết bị; bê xong cũng bấm chuông. <b>Nhớ nhé: cả hai đều để CPU rảnh tay làm việc khác.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> With <b>interrupts</b>, the OS issues a request, puts the calling process to sleep and context-switches to other work; when the device finishes, it raises a hardware interrupt that makes the CPU jump into the OS at a predetermined <b>interrupt service routine</b> (ISR), which finishes the request and wakes the waiting process. With <b>DMA</b>, the OS programs a DMA engine with where the data lives in memory, how much to copy and which device to send it to, then proceeds with other work; when the copy is done, the DMA controller raises an interrupt.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">polling:&nbsp;CPU 1 1 1 1 1 p p p p p 1 1 1<br>ngắt:&nbsp;&nbsp;&nbsp;&nbsp;CPU 1 1 1 1 1 2 2 2 2 2 1 1 1<br>Đĩa:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1 1 1 1 1<br><br>PIO:&nbsp;CPU … c c c 2 2 …&nbsp;(CPU tự chép)<br>DMA: CPU … 2 2 2 2 2 …&nbsp;(DMA chép c c c)</p>
+      <p class="easy-only">Đứng chờ: bỏ không<br>Gọi khi xong: làm việc khác trong lúc chờ<br>Tự bê: tay bận<br>Nhờ người bê: tay rảnh</p>
+      <p class="en-only" lang="en">polling:&nbsp;&nbsp;&nbsp;CPU 1 1 1 1 1 p p p p p 1 1 1<br>interrupt: CPU 1 1 1 1 1 2 2 2 2 2 1 1 1<br>Disk:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1 1 1 1 1<br><br>PIO:&nbsp;CPU … c c c 2 2 …&nbsp;(CPU copies)<br>DMA: CPU … 2 2 2 2 2 …&nbsp;(DMA copies c c c)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">interrupts · overlap</span>
+      <h3>
+        <span class="standard-copy">Ngắt — để tính toán và I/O chồng lên nhau</span>
+        <span class="easy-only">Để lại số điện thoại rồi đi làm việc khác</span>
+        <span class="en-only" lang="en">Interrupts — overlapping computation and I/O</span>
+      </h3>
+      <p class="standard-copy">Hai dòng thời gian của sách nói lên tất cả. Không có ngắt: tiến trình 1 chạy, phát yêu cầu đọc đĩa, rồi CPU chỉ quay vòng polling (các ô <code>p</code>) cho tới khi đĩa xong. Có ngắt: trong lúc đĩa phục vụ tiến trình 1, hệ điều hành chạy tiến trình 2; khi đĩa xong, ngắt xảy ra và hệ điều hành đánh thức tiến trình 1. Ở đoạn giữa, cả CPU lẫn đĩa đều được dùng đúng mức. Sách gọi sự <b>chồng lấn</b> (<span lang="en">overlap</span>) giữa tính toán và I/O này là chìa khoá để tăng hiệu suất sử dụng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn gửi bánh vào lò của tiệm rồi về nhà làm bài tập; lò chín, tiệm gọi bạn ra lấy. Bạn và lò cùng làm việc một lúc, không ai ngồi không. <b>Nhớ nhé: ngắt cho CPU và thiết bị cùng bận rộn một lúc.</b></p>
+      <p class="en-only" lang="en">The book's two timelines say it all. Without interrupts: process 1 runs, issues a disk read, and the CPU simply spins polling (the <code>p</code> slots) until the disk is done. With interrupts: while the disk services process 1, the OS runs process 2; when the disk finishes, an interrupt occurs and the OS wakes process 1. In the middle stretch both CPU and disk are properly utilized. The book calls this <b>overlap</b> of computation and I/O key to improved utilization.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong trình điều khiển xv6, tiến trình gọi đọc/ghi đĩa sẽ <code>sleep</code> chờ, còn hàm xử lý ngắt của ổ IDE là nơi <code>wakeup</code> nó dậy và khởi động yêu cầu kế tiếp trong hàng đợi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Cặp "ngủ chờ — được đánh thức" trong mã driver chính là cặp "để lại số — được gọi".</span>
+        <span class="en-only" lang="en">In the xv6 driver, the process that requests a disk read/write <code>sleep</code>s, and the IDE interrupt handler is where it is <code>wakeup</code>-ed and the next queued request is started.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">poll vs. interrupt · hybrid · livelock</span>
+      <h3>
+        <span class="standard-copy">Ngắt không phải lúc nào cũng tốt hơn — hybrid và livelock</span>
+        <span class="easy-only">Việc xong ngay thì đứng chờ còn nhanh hơn gọi điện</span>
+        <span class="en-only" lang="en">Interrupts are not always better — hybrids and livelock</span>
+      </h3>
+      <p class="standard-copy">Sách cảnh báo: với thiết bị làm rất nhanh, lần polling đầu tiên thường đã thấy xong; dùng ngắt lúc đó lại làm hệ thống <i>chậm đi</i>, vì chuyển sang tiến trình khác, xử lý ngắt rồi chuyển về đều đắt. Quy tắc: thiết bị nhanh thì polling, thiết bị chậm thì ngắt; nếu tốc độ không biết trước hoặc lúc nhanh lúc chậm, dùng <b>cách lai hai pha</b> — polling một chút, chưa xong thì chuyển sang ngắt. Lý do thứ hai đến từ mạng: khi một dòng gói tin khổng lồ đổ về và gói nào cũng gây ngắt, hệ điều hành có thể rơi vào <b>livelock</b> — chỉ lo xử lý ngắt, không bao giờ cho tiến trình người dùng chạy để thực sự phục vụ yêu cầu.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only">Nếu bạn mua một ly nước mà người bán làm xong trong ba giây, thì cứ đứng chờ — để lại số rồi đi đâu đó còn mất công hơn. Còn nếu điện thoại reo liên tục đến mức bạn chỉ lo nghe máy mà không làm được việc gì, thì thà thỉnh thoảng tự đi kiểm tra còn hơn. <b>Nhớ nhé: thiết bị nhanh thì cứ chờ, thiết bị chậm thì để nó gọi.</b></p>
+      <p class="en-only" lang="en">The book warns: for a device that works very quickly, the first poll usually finds it done; using an interrupt then actually <i>slows</i> the system, because switching to another process, handling the interrupt and switching back are expensive. The rule: fast device, poll; slow device, interrupt; if the speed is unknown or varies, use a <b>two-phase hybrid</b> — poll for a little while, then switch to interrupts if not yet done. A second reason comes from networks: when a huge stream of incoming packets each generate an interrupt, the OS can <b>livelock</b> — only processing interrupts and never letting a user-level process run to actually service the requests.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ví dụ của sách: một máy chủ web bỗng lên đầu Hacker News và chịu một đợt tải dồn dập; lúc đó nên thỉnh thoảng dùng polling để kiểm soát những gì đang diễn ra, cho máy chủ phục vụ một số yêu cầu rồi mới quay lại xem thiết bị có thêm gói tin không.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một trang web đột ngột nổi tiếng, hàng nghìn người vào cùng lúc — đó là lúc ngắt dồn dập có thể "làm nghẹt" máy chủ.</span>
+        <span class="en-only" lang="en">The book's example: a web server suddenly becomes the top entry on Hacker News and faces a load burst; it is then better to occasionally poll, to control what is happening and let the server service some requests before going back to the device to check for more packets.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Polling cho hệ điều hành quyền điều phối</span><span class="en-only" lang="en">Polling gives the OS control of scheduling</span></h4>
+          <p><span class="vi-only">Điểm tinh tế trong mẹo của sách: polling không chỉ "rẻ hơn" với thiết bị nhanh, mà còn trao cho hệ điều hành <i>quyền chủ động</i> — nó tự quyết khi nào nhìn vào thiết bị, thay vì để thiết bị giành CPU bất cứ lúc nào. Bài báo của Mogul và Ramakrishnan (USENIX 1996) mà sách dẫn mô tả đúng hiện tượng livelock khi nhận gói tin trong nhân hướng ngắt và các kỹ thuật để loại bỏ nó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The subtle point in the book's tip: polling is not just "cheaper" for fast devices, it also gives the OS <i>control</i> — it decides when to look at the device instead of letting the device seize the CPU at any moment. The Mogul and Ramakrishnan paper (USENIX 1996) the book cites describes exactly this receive-livelock phenomenon in interrupt-driven kernels and techniques to eliminate it.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Gộp ngắt: đổi độ trễ lấy chi phí</span><span class="en-only" lang="en">Coalescing: trading latency for overhead</span></h4>
+          <p><span class="vi-only">Một tối ưu khác dựa trên ngắt là <b>gộp ngắt</b> (<span lang="en">coalescing</span>): thiết bị đợi một chút trước khi phát ngắt; trong lúc đợi, các yêu cầu khác có thể xong, và nhiều ngắt được gộp thành một, giảm chi phí xử lý ngắt. Nhưng đợi quá lâu thì độ trễ của từng yêu cầu tăng — một sự đánh đổi phổ biến trong hệ thống. Sách giới thiệu bài của Ahmad và cộng sự (USENIX 2011) như một bản tổng quan tốt; bài đó mở đầu bằng nhận xét gộp ngắt là kỹ thuật quen thuộc để giảm tải CPU khi xử lý tốc độ I/O cao.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">Another interrupt-based optimization is <b>coalescing</b>: the device waits a bit before raising the interrupt; meanwhile other requests may complete, and multiple interrupts are merged into one, lowering interrupt-processing overhead. But waiting too long raises each request's latency — a common trade-off in systems. The book recommends Ahmad et al. (USENIX 2011) as a good summary; that paper opens by calling coalescing a well-known technique for reducing CPU utilization at high I/O rates.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">Direct Memory Access (DMA)</span>
+      <h3>
+        <span class="standard-copy">DMA — thôi để CPU chép dữ liệu từng từ một</span>
+        <span class="easy-only">Thuê anh chuyển hàng thay vì tự bê</span>
+        <span class="en-only" lang="en">DMA — no more CPU copying data word by word</span>
+      </h3>
+      <p class="standard-copy">Ngắt giải quyết chuyện chờ, nhưng PIO vẫn còn đó: khi chuyển một khối dữ liệu lớn, CPU phải chép từ bộ nhớ sang thiết bị từng từ một (các ô <code>c</code> trên dòng thời gian) và chỉ rảnh khi chép xong. Một <b>bộ máy DMA</b> là một thiết bị rất chuyên biệt trong hệ thống, điều phối việc chuyển dữ liệu giữa thiết bị và bộ nhớ chính mà không cần CPU can thiệp nhiều. Trên dòng thời gian mới, việc chép do bộ điều khiển DMA đảm nhận, CPU rảnh để chạy tiến trình 2 — và tiến trình 2 được dùng CPU nhiều hơn trước khi tiến trình 1 chạy lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chuyển nhà mà bạn tự bê từng thùng thì cả ngày chẳng làm gì khác. Thuê xe chuyển nhà: bạn chỉ cần nói "đồ ở đâu, bao nhiêu thùng, chở tới đâu", rồi đi làm; chở xong họ gọi báo. <b>Nhớ nhé: DMA chỉ cần biết "ở đâu, bao nhiêu, tới đâu".</b></p>
+      <p class="en-only" lang="en">Interrupts fix the waiting, but PIO remains: to transfer a large chunk of data, the CPU must copy it from memory to the device one word at a time (the <code>c</code> slots on the timeline) and is free only when the copy ends. A <b>DMA engine</b> is a very specific device within the system that orchestrates transfers between devices and main memory without much CPU intervention. In the revised timeline the copying is handled by the DMA controller, the CPU is free to run process 2 — and process 2 gets more CPU before process 1 runs again.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trình điều khiển xv6 đơn giản hoá trong sách vẫn dùng PIO: với yêu cầu ghi, nó chép dữ liệu ra cổng dữ liệu bằng <code>outsl(0x1f0, b-&gt;data, 512/4)</code>, và với yêu cầu đọc thì <code>insl</code> lấy dữ liệu vào trong hàm xử lý ngắt — tức ngắt có, nhưng DMA thì chưa.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một driver dùng ngắt nhưng vẫn tự chép dữ liệu là bằng chứng ngắt và DMA là hai cải tiến riêng biệt.</span>
+        <span class="en-only" lang="en">The book's simplified xv6 driver still uses PIO: for a write it copies data out the data port with <code>outsl(0x1f0, b-&gt;data, 512/4)</code>, and for a read <code>insl</code> pulls it in inside the interrupt handler — interrupts yes, DMA not yet.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Lịch sử: ai có trước?</span><span class="en-only" lang="en">History: who was first?</span></h4>
+          <p><span class="vi-only">Sách kể ngắt là ý tưởng rất cổ: UNIVAC đầu thập niên 1950 đã có một dạng vector ngắt, dù không rõ năm nào. Về DMA, Knuth và một số người chỉ tới DYSEAC (một máy "di động" — nghĩa là kéo đi được bằng rơ-moóc), người khác lại cho là IBM SAGE; dù sao tới giữa thập niên 1950 đã có hệ thống mà thiết bị I/O giao tiếp thẳng với bộ nhớ và ngắt CPU khi xong. Có người cho TX-2 của Lincoln Labs có vector ngắt đầu tiên, nhưng điều đó "khó mà rõ".<span class="cite"><a href="#ref-1">1</a></span> Trang tổng hợp hiện nay của Smotherman (nguồn sách dẫn) nghiêng hẳn về DYSEAC: ông viết rằng không thể xác định SAGE dùng DMA sớm hơn các bài báo DYSEAC năm 1954, nên "DYSEAC có vẻ là thiết kế đầu tiên dùng DMA"; ông cũng ghi nhận lập luận truy vector ngắt về Univac 1103 ở NACA Lewis.<span class="cite"><a href="#ref-8">8</a></span> Thân trang giữ cách kể thận trọng của sách.</span><span class="en-only" lang="en">The book says interrupts are ancient: the UNIVAC of the early 1950s had some form of interrupt vectoring, though the exact year is unclear. For DMA, Knuth and others point to the DYSEAC (a "mobile" machine — it could be hauled in a trailer), while others think the IBM SAGE was first; either way, by the mid-1950s systems existed whose I/O devices talked directly to memory and interrupted the CPU when finished. Some think Lincoln Labs' TX-2 was first with vectored interrupts, but this is "hardly clear".<span class="cite"><a href="#ref-1">1</a></span> Smotherman's current summary page (the book's source) now leans firmly to DYSEAC: he writes he cannot date SAGE's DMA earlier than the 1954 DYSEAC papers, so "DYSEAC thus seems to be the first design to use DMA"; he also records a case for tracing interrupt vectors to the NACA Lewis Univac 1103.<span class="cite"><a href="#ref-8">8</a></span> The body keeps the book's cautious framing.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Không cần bước nhảy kiểu Einstein"</span><span class="en-only" lang="en">"No Einsteinian leap required"</span></h4>
+          <p><span class="vi-only">Kết luận lịch sử của sách đáng nhớ hơn mọi mốc năm: vì các ý tưởng này khá hiển nhiên — để CPU làm việc khác trong lúc chờ một I/O chậm — có lẽ câu hỏi "ai đầu tiên" là lạc hướng. Ngắt, DMA và các ý tưởng liên quan là hệ quả trực tiếp của bản chất "CPU nhanh, thiết bị chậm"; ai sống ở thời đó cũng có thể nghĩ ra.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's historical conclusion is more memorable than any date: because the ideas are relatively obvious — let the CPU do something else while a slow I/O is pending — perhaps the focus on "who first?" is misguided. Interrupts, DMA and related ideas are direct outcomes of the nature of fast CPUs and slow devices; had you been there, you might have had similar ideas.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã có cách để CPU khỏi chờ và khỏi chép. Nhưng sách thừa nhận một lỗ hổng: tới giờ vẫn chưa nói hệ điều hành <i>thực sự</i> giao tiếp với thanh ghi của thiết bị bằng cách nào — và làm sao giữ phần lớn hệ điều hành không phải biết những chi tiết ấy.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">CPU đã rảnh tay. Còn câu hỏi: "gõ cửa" thiết bị thế nào, và ai lo phần chi tiết rắc rối?</p>
+    <p class="en-only" lang="en">The CPU no longer has to wait or copy. But the book admits a gap: so far it has not said how the OS <i>actually</i> communicates with a device's registers — nor how to keep most of the OS from having to know those details.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="access-drivers" aria-labelledby="access-drivers-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="access-drivers-title">
+      <span class="standard-copy">Chạm tới thanh ghi, và giấu thiết bị sau trình điều khiển</span>
+      <span class="easy-only">Cách gõ cửa thiết bị, và người phiên dịch đứng giữa</span>
+      <span class="en-only" lang="en">Reaching the registers, and hiding the device behind a driver</span>
+    </h2>
+    <p class="standard-copy">Hai câu hỏi then chốt cuối cùng. Phần cứng nên giao tiếp với thiết bị thế nào — có lệnh riêng không, hay cách khác? Và làm sao giữ phần lớn hệ điều hành <b>trung lập với thiết bị</b>, giấu chi tiết tương tác khỏi các hệ con lớn? Lời giải cho câu sau là kỹ thuật lâu đời nhất của ngành: <b>trừu tượng hoá</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có hai cách gõ cửa thiết bị: dùng chuông riêng, hoặc gửi thư tới một "địa chỉ" như thể đó là một ô nhớ. Và để hệ thống tệp không phải học tiếng của từng loại ổ đĩa, mỗi thiết bị có một phiên dịch viên riêng. <b>Nhớ nhé: trừu tượng hoá là để phần lớn hệ thống không cần biết chi tiết.</b></p>
+    <p class="en-only" lang="en">The last two cruxes. How should the hardware communicate with a device — explicit instructions, or some other way? And how can most of the OS be kept <b>device-neutral</b>, hiding the details of device interaction from major subsystems? The answer to the latter is the field's age-old technique: <b>abstraction</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Trình điều khiển thiết bị</b> (<span lang="en">device driver</span>) là phần mềm trong hệ điều hành, ở tầng thấp nhất, biết chi tiết thiết bị hoạt động ra sao; mọi đặc thù tương tác với thiết bị được bọc kín bên trong nó. Các tầng trên chỉ phát yêu cầu chung, không cần biết đang nói chuyện với loại đĩa nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Driver là phiên dịch viên: hệ thống tệp nói "đọc khối số 7", driver dịch thành đúng thứ "tiếng" mà ổ đĩa cụ thể đó hiểu. <b>Nhớ nhé: chỉ driver mới cần biết tiếng riêng của thiết bị.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>device driver</b> is the piece of OS software, at the lowest level, that knows in detail how a device works; any specifics of device interaction are encapsulated within it. Higher layers just issue generic requests, unaware of which class of disk they are talking to.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Ứng dụng&nbsp;&nbsp;— chế độ người dùng<br>&nbsp;&nbsp;↓ POSIX API (open, read, write, close)<br>Hệ thống tệp&nbsp;&nbsp;|&nbsp;&nbsp;Raw<br>&nbsp;&nbsp;↓ giao diện khối chung<br>Tầng khối chung (generic block layer)<br>&nbsp;&nbsp;↓ giao diện khối riêng<br>Trình điều khiển (SCSI, ATA, …)</p>
+      <p class="easy-only">Ứng dụng<br>→ hệ thống tệp<br>→ quầy tiếp nhận chung<br>→ phiên dịch viên riêng<br>→ thiết bị</p>
+      <p class="en-only" lang="en">Application&nbsp;&nbsp;— user mode<br>&nbsp;&nbsp;↓ POSIX API (open, read, write, close)<br>File System&nbsp;&nbsp;|&nbsp;&nbsp;Raw<br>&nbsp;&nbsp;↓ generic block interface<br>Generic Block Layer<br>&nbsp;&nbsp;↓ specific block interface<br>Device Driver (SCSI, ATA, …)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">explicit I/O instructions · memory-mapped I/O</span>
+      <h3>
+        <span class="standard-copy">Lệnh I/O riêng và I/O ánh xạ bộ nhớ — hai cách chạm tới thanh ghi</span>
+        <span class="easy-only">Chuông riêng, hay gửi thư tới một địa chỉ</span>
+        <span class="en-only" lang="en">Explicit I/O instructions and memory-mapped I/O — two ways to reach registers</span>
+      </h3>
+      <p class="standard-copy">Cách thứ nhất, lâu đời nhất (máy mainframe IBM dùng nhiều năm), là có <b>lệnh I/O tường minh</b>: trên x86, lệnh <code>in</code> và <code>out</code> — bên gọi đặt dữ liệu vào một thanh ghi và chỉ ra một <i>cổng</i> (<span lang="en">port</span>) định danh thiết bị. Các lệnh này thường là <b>đặc quyền</b>: chỉ hệ điều hành được nói chuyện trực tiếp với thiết bị; nếu chương trình nào cũng đọc ghi đĩa được thì đó là lỗ hổng để chiếm toàn quyền máy. Cách thứ hai là <b>I/O ánh xạ bộ nhớ</b> (<span lang="en">memory-mapped I/O</span>): phần cứng phơi thanh ghi thiết bị ra như những ô nhớ; hệ điều hành chỉ cần <i>load</i> (đọc) hoặc <i>store</i> (ghi) vào địa chỉ đó, và phần cứng chuyển truy cập tới thiết bị thay vì bộ nhớ chính. Sách nhận xét không cách nào vượt trội hẳn: cách ánh xạ bộ nhớ tiện ở chỗ không cần lệnh mới, nhưng cả hai vẫn được dùng ngày nay.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cách một: mỗi thiết bị có một cái chuông riêng, chỉ "người quản lý" (hệ điều hành) được bấm. Cách hai: thiết bị được gán một số nhà giống như các ô nhớ; gửi thư tới số nhà đó là tới thẳng thiết bị. <b>Nhớ nhé: chuông riêng hay số nhà — cả hai cách đều còn được dùng.</b></p>
+      <p class="en-only" lang="en">The first and oldest method (used by IBM mainframes for many years) is <b>explicit I/O instructions</b>: on x86, <code>in</code> and <code>out</code> — the caller puts the data in a register and names a specific <i>port</i> identifying the device. These instructions are usually <b>privileged</b>: only the OS may talk to devices directly; if any program could read or write the disk, it would be a loophole to gain complete control of the machine. The second method is <b>memory-mapped I/O</b>: the hardware makes device registers available as if they were memory locations; the OS just issues a <i>load</i> (to read) or <i>store</i> (to write) to that address, and the hardware routes it to the device instead of main memory. The book notes neither approach has a great advantage: memory-mapped I/O is nice in needing no new instructions, but both are still in use today.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ổ IDE trong sách được điều khiển bằng lệnh <code>in</code>/<code>out</code> tới các "địa chỉ I/O" như <code>0x3F6</code> (thanh ghi điều khiển) và <code>0x1F0</code>–<code>0x1F7</code> (các thanh ghi khối lệnh, trạng thái).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Các con số như 0x1F7 chính là "số chuông" của ổ đĩa IDE.</span>
+        <span class="en-only" lang="en">The book's IDE disk is driven with <code>in</code>/<code>out</code> instructions to "I/O addresses" such as <code>0x3F6</code> (control register) and <code>0x1F0</code>–<code>0x1F7</code> (command-block and status registers).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">device driver · generic block layer · raw interface</span>
+      <h3>
+        <span class="standard-copy">Trình điều khiển và tầng khối chung — hệ thống tệp không biết mình đang dùng đĩa gì</span>
+        <span class="easy-only">Hệ thống tệp chỉ nói "đọc khối", phần còn lại có người lo</span>
+        <span class="en-only" lang="en">Drivers and the generic block layer — the file system does not know which disk it uses</span>
+      </h3>
+      <p class="standard-copy">Ví dụ mục tiêu của sách: ta muốn một hệ thống tệp chạy được trên đĩa SCSI, đĩa IDE, ổ USB… mà gần như không biết gì về cách phát yêu cầu đọc ghi cho từng loại. Ngăn xếp phần mềm hệ thống tệp Linux (vẽ gần đúng) làm đúng điều đó: hệ thống tệp — và chắc chắn ứng dụng ở trên — chỉ phát yêu cầu đọc/ghi khối tới <b>tầng khối chung</b>, tầng này chuyển chúng tới trình điều khiển phù hợp lo chi tiết. Sơ đồ còn có một <b>giao diện thô</b> (<span lang="en">raw interface</span>) cho các ứng dụng đặc biệt như bộ kiểm tra hệ thống tệp hay công cụ chống phân mảnh đĩa đọc ghi khối trực tiếp, không qua trừu tượng tệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn gửi thư ở bưu điện, chỉ cần ghi địa chỉ; bưu điện tự lo thư đi bằng xe máy, ô tô hay máy bay. Hệ thống tệp cũng chỉ ghi "đọc khối số mấy", tầng khối chung và driver lo đường đi. <b>Nhớ nhé: tầng trên chỉ cần nói "cái gì", tầng dưới lo "bằng cách nào".</b></p>
+      <p class="en-only" lang="en">The book's goal example: we want a file system that works on SCSI disks, IDE disks, USB keychain drives and so on while being relatively oblivious to how read or write requests are issued to each. The (approximate) Linux file-system stack does exactly that: the file system — and certainly the application above — just issues block read and write requests to the <b>generic block layer</b>, which routes them to the appropriate device driver to handle the details. The diagram also shows a <b>raw interface</b> letting special applications such as a file-system checker or a disk defragmenter read and write blocks directly, without the file abstraction.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bộ kiểm tra hệ thống tệp mà sách nhắc tới là chủ đề của chương "Crash Consistency: FSCK and Journaling" — một công cụ cần đúng loại truy cập thô này để đọc thẳng các khối trên đĩa.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Công cụ "sửa ổ đĩa" đọc thẳng từng khối, không qua tên tệp — đó là cửa sau "raw".</span>
+        <span class="en-only" lang="en">The file-system checker the book mentions is the subject of the "Crash Consistency: FSCK and Journaling" chapter — a tool that needs exactly this raw access to read on-disk blocks directly.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">cost of encapsulation · driver code</span>
+      <h3>
+        <span class="standard-copy">Cái giá của trừu tượng — năng lực bị che và mã driver khổng lồ</span>
+        <span class="easy-only">Phiên dịch thì đôi khi mất chữ, và phiên dịch viên thì rất đông</span>
+        <span class="en-only" lang="en">The price of abstraction — hidden capabilities and a mountain of driver code</span>
+      </h3>
+      <p class="standard-copy">Sách chỉ ra hai mặt trái. Thứ nhất, một thiết bị có nhiều năng lực đặc biệt nhưng phải phơi ra giao diện chung thì những năng lực đó bị bỏ phí. Ví dụ trên Linux: đĩa SCSI báo lỗi rất phong phú, nhưng vì các thiết bị khối khác (ATA/IDE) xử lý lỗi đơn giản hơn, phần mềm tầng trên chỉ nhận một mã lỗi chung <code>EIO</code>; mọi chi tiết SCSI cung cấp đều mất trước khi tới hệ thống tệp.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Thứ hai, vì thiết bị nào cắm vào cũng cần driver, theo thời gian driver chiếm một phần rất lớn mã nhân: các nghiên cứu về nhân Linux cho thấy hơn 70% mã hệ điều hành nằm trong driver. Nên khi ai đó nói hệ điều hành có hàng triệu dòng mã, thực chất là hàng triệu dòng mã driver — dù với một máy cụ thể, phần lớn không hoạt động vì chỉ vài thiết bị được cắm. Tệ hơn, driver hay do "nghiệp dư" viết nên nhiều lỗi hơn và là nguồn chính gây sập nhân.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Khi phiên dịch, những sắc thái tinh tế dễ bị mất: thiết bị nói "lỗi ở đầu đọc số 3, rãnh 12", tới tai hệ thống tệp chỉ còn "có lỗi". Và vì mỗi loại thiết bị cần một phiên dịch viên, nên trong hệ điều hành, phiên dịch viên đông hơn mọi người khác cộng lại — mà không phải ai cũng giỏi. <b>Nhớ nhé: trừu tượng có giá, và phần lớn mã hệ điều hành là driver.</b></p>
+      <p class="en-only" lang="en">The book points out two downsides. First, a device with many special capabilities that must present a generic interface leaves those capabilities unused. The Linux example: SCSI devices have very rich error reporting, but because other block devices (ATA/IDE) have much simpler error handling, higher-level software only ever receives a generic <code>EIO</code> error code; any extra detail SCSI provided is lost to the file system.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Second, because every device you might plug in needs a driver, drivers have come to represent a huge percentage of kernel code: studies of the Linux kernel reveal that over 70% of OS code is in device drivers. So when people say the OS has millions of lines of code, they really mean millions of lines of driver code — though on any given installation most of it is inactive, since only a few devices are attached. Worse, drivers are often written by "amateurs", so they tend to have many more bugs and are a primary contributor to kernel crashes.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Thông báo lỗi <code>Input/output error</code> trơ trụi khi một ổ USB hỏng — đó là <code>EIO</code>: mọi chi tiết phong phú phía dưới đã bị gói thành một mã chung.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Dòng "Input/output error" chẳng nói rõ hỏng gì — vì chi tiết đã bị "dịch mất" ở tầng dưới.</span>
+        <span class="en-only" lang="en">The bare <code>Input/output error</code> when a USB stick fails — that is <code>EIO</code>: all the rich detail below has been folded into one generic code.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Con số "70%" và "gấp bảy lần" trong nguồn gốc</span><span class="en-only" lang="en">The "70%" and "seven times" figures at the source</span></h4>
+          <p><span class="vi-only">Sách viết "hơn 70%" và, trong chú thích tham khảo, rằng driver có "khoảng gấp bảy lần" số lỗi so với mã nhân chính, dẫn bài của Chou và cộng sự (SOSP 2001).<span class="cite"><a href="#ref-1">1</a></span> Bài gốc nói thận trọng hơn: ở hai đầu dải phiên bản khảo sát (Linux 1.0 và 2.4.1), mã driver chiếm <i>khoảng</i> 70% kích thước mã, còn ở giữa dải thì giảm xuống hơn 50% một chút; và tỉ lệ lỗi của driver cao hơn phần còn lại của nhân <i>từ ba tới bảy lần</i>.<span class="cite"><a href="#ref-3">3</a></span> Thân trang giữ con số của sách; ghi chú này nêu biên độ của nguồn gốc.</span><span class="en-only" lang="en">The book says "over 70%" and, in its reference annotation, that drivers have "something like seven times" more bugs than mainline kernel code, citing Chou et al. (SOSP 2001).<span class="cite"><a href="#ref-1">1</a></span> The original paper is more measured: at the two ends of the versions studied (Linux 1.0 and 2.4.1), driver code accounts for <i>about</i> 70% of code size, dropping to slightly over 50% in the middle; and drivers have error rates <i>three to seven times</i> higher than the rest of the kernel.<span class="cite"><a href="#ref-3">3</a></span> The body keeps the book's figures; this note gives the source's range.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">EIO: lỗi bị nuốt</span><span class="en-only" lang="en">EIO: errors swallowed</span></h4>
+          <p><span class="vi-only">Ví dụ EIO dẫn tới công trình của chính nhóm tác giả: bài "EIO: Error Handling is Occasionally Correct" (FAST 2008) phân tích tĩnh cách các hệ thống tệp và driver lưu trữ trên Linux 2.6 lan truyền mã lỗi, và thấy 1153 lời gọi (13%) bỏ rơi mã lỗi mà không xử lý.<span class="cite"><a href="#ref-6">6</a></span> Một giao diện chung đã nghèo thông tin; mã lỗi còn bị đánh rơi thì tầng trên càng mù.</span><span class="en-only" lang="en">The EIO example leads to the authors' own work: "EIO: Error Handling is Occasionally Correct" (FAST 2008) statically analyses how Linux 2.6 file systems and storage drivers propagate error codes, and finds 1153 calls (13%) dropping an error code without handling it.<span class="cite"><a href="#ref-6">6</a></span> A generic interface is already information-poor; when even that code is dropped, higher layers are blinder still.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">case study: a simple IDE disk driver</span>
+      <h3>
+        <span class="standard-copy">Nghiên cứu tình huống: trình điều khiển đĩa IDE của xv6</span>
+        <span class="easy-only">Nhìn tận mắt một phiên dịch viên làm việc</span>
+        <span class="en-only" lang="en">Case study: the xv6 IDE disk driver</span>
+      </h3>
+      <p class="standard-copy">Để mọi thứ cụ thể, sách xem một ổ đĩa IDE thật. Giao diện của nó có bốn loại thanh ghi — điều khiển, khối lệnh, trạng thái, lỗi — truy cập bằng <code>in</code>/<code>out</code>. Giao thức: chờ ổ sẵn sàng (đọc thanh ghi trạng thái <code>0x1F7</code> tới khi READY và không BUSY); ghi tham số vào các thanh ghi lệnh <code>0x1F2</code>–<code>0x1F6</code> (số sector, địa chỉ khối logic LBA, số ổ — master <code>0x00</code> hay slave <code>0x10</code>, vì IDE chỉ cho hai ổ); khởi động I/O bằng cách ghi lệnh READ/WRITE vào <code>0x1F7</code>; với lệnh ghi, chờ READY và DRQ rồi ghi dữ liệu ra cổng dữ liệu; xử lý ngắt (đơn giản nhất là mỗi sector một ngắt); và sau mỗi thao tác đọc thanh ghi trạng thái, nếu bit ERROR bật thì đọc thanh ghi lỗi.<span class="cite"><a href="#ref-1">1</a></span> Driver xv6 đơn giản hoá gói giao thức này vào bốn hàm: một hàm xếp hàng hoặc phát ngay yêu cầu rồi cho tiến trình ngủ chờ; một hàm gửi yêu cầu (và dữ liệu nếu là ghi); một hàm chờ ổ sẵn sàng; và hàm xử lý ngắt đọc dữ liệu (nếu là đọc), đánh thức tiến trình và khởi động yêu cầu kế tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đây là toàn bộ chương thu nhỏ: hỏi "rảnh chưa?" (polling), ghi phiếu việc vào các ô (thanh ghi), bấm "bắt đầu" (lệnh), đi ngủ chờ, và khi chuông reo (ngắt) thì nhận đồ, đánh thức người chờ, gọi khách tiếp theo. <b>Nhớ nhé: một driver thật chỉ là các ý trong chương ghép lại với nhau.</b></p>
+      <p class="en-only" lang="en">To make things concrete, the book looks at a real IDE disk. Its interface has four types of register — control, command block, status, error — accessed with <code>in</code>/<code>out</code>. The protocol: wait for the drive to be ready (read status register <code>0x1F7</code> until READY and not BUSY); write parameters to command registers <code>0x1F2</code>–<code>0x1F6</code> (sector count, logical block address LBA, drive number — master <code>0x00</code> or slave <code>0x10</code>, as IDE permits just two drives); start the I/O by writing READ/WRITE to <code>0x1F7</code>; for writes, wait for READY and DRQ, then write data to the data port; handle interrupts (in the simplest case one per sector); and after each operation read the status register, and if the ERROR bit is on, read the error register.<span class="cite"><a href="#ref-1">1</a></span> The simplified xv6 driver wraps this protocol in four functions: one that queues or directly issues a request and puts the process to sleep; one that sends the request (and data, for a write); one that waits for the drive to be ready; and the interrupt handler, which reads data (for a read), wakes the process, and launches the next request.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tệp <code>ide.c</code> của xv6 công khai trên GitHub; bản thật có các hàm <code>idewait</code>, <code>idestart</code>, <code>ideintr</code>, <code>iderw</code> tương ứng bốn hàm trong hình của sách.<span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Mở tệp ide.c của xv6 — chưa tới 200 dòng — và bạn sẽ thấy đủ cả chương.</span>
+        <span class="en-only" lang="en">xv6's <code>ide.c</code> is public on GitHub; the real file has <code>idewait</code>, <code>idestart</code>, <code>ideintr</code> and <code>iderw</code>, matching the four functions in the book's figure.<span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hình của sách là bản đơn giản hoá</span><span class="en-only" lang="en">The book's figure is a simplification</span></h4>
+          <p><span class="vi-only">Sách ghi rõ Hình 36.6 là "đơn giản hoá": tên hàm được viết thành <code>ide_rw</code>, <code>ide_start_request</code>, <code>ide_wait_ready</code>, <code>ide_intr</code>.<span class="cite"><a href="#ref-1">1</a></span> Mã xv6 hiện hành gọi là <code>iderw</code>, <code>idestart</code>, <code>idewait</code>, <code>ideintr</code>, và chi tiết khác đi đôi chỗ — chẳng hạn <code>idestart</code> tính số sector mỗi khối thay vì cố định một sector.<span class="cite"><a href="#ref-7">7</a></span> Ý tưởng — chờ, ghi thanh ghi, ngủ, ngắt đánh thức, chạy yêu cầu kế — vẫn y nguyên.</span><span class="en-only" lang="en">The book labels Figure 36.6 "simplified": function names appear as <code>ide_rw</code>, <code>ide_start_request</code>, <code>ide_wait_ready</code>, <code>ide_intr</code>.<span class="cite"><a href="#ref-1">1</a></span> Current xv6 code calls them <code>iderw</code>, <code>idestart</code>, <code>idewait</code>, <code>ideintr</code>, and some details differ — e.g. <code>idestart</code> computes sectors per block rather than fixing one sector.<span class="cite"><a href="#ref-7">7</a></span> The idea — wait, write registers, sleep, interrupt wakes, launch next — is unchanged.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khoá trong driver</span><span class="en-only" lang="en">The lock in the driver</span></h4>
+          <p><span class="vi-only">Trong hình của sách, cả đường gửi yêu cầu lẫn hàm xử lý ngắt đều lấy <code>ide_lock</code>, và tiến trình ngủ chờ bằng <code>sleep(b, &amp;ide_lock)</code>. Đó là chỗ phần Concurrency gặp phần Persistence: hàng đợi yêu cầu đĩa là dữ liệu chia sẻ giữa tiến trình và trình xử lý ngắt, nên phải được bảo vệ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the book's figure, both the request path and the interrupt handler take <code>ide_lock</code>, and the process waits via <code>sleep(b, &amp;ide_lock)</code>. This is where the Concurrency part meets Persistence: the disk request queue is data shared between processes and the interrupt handler, so it must be protected.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tóm lại: hai kỹ thuật vì hiệu quả (ngắt và DMA), hai cách chạm thanh ghi (lệnh I/O tường minh và I/O ánh xạ bộ nhớ), và một khái niệm vì sự đơn giản của hệ điều hành (trình điều khiển thiết bị). Với nền này, chương sau đi vào thiết bị lưu trữ quan trọng nhất: ổ đĩa cứng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai mẹo để nhanh, hai cách gõ cửa, một phiên dịch viên. Giờ thì sẵn sàng tìm hiểu ổ cứng.</p>
+    <p class="en-only" lang="en">The book's summary: two techniques for efficiency (interrupts and DMA), two ways to reach device registers (explicit I/O instructions and memory-mapped I/O), and one notion for the OS's simplicity (the device driver). With this foundation, the next chapter turns to the most important storage device: the hard disk drive.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2>
+        <span class="vi-only">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Ngắt luôn tốt hơn polling”</span>
+          <span class="en-only" lang="en">“Interrupts always beat polling”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> polling là cách lạc hậu, hệ thống hiện đại nên dùng ngắt cho mọi thiết bị.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> ngắt chỉ thật sự đáng với thiết bị chậm; với thiết bị nhanh, chi phí xử lý ngắt và chuyển ngữ cảnh có thể lớn hơn lợi ích, và một cơn lũ ngắt có thể đẩy hệ thống vào livelock. Sách gợi ý cách lai hai pha.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> polling is outdated; modern systems should use interrupts for every device.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> interrupts only really make sense for slow devices; for fast ones, interrupt handling and context switching can outweigh the benefit, and a flood of interrupts can livelock the system. The book suggests a two-phase hybrid.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Có ngắt rồi thì CPU khỏi đụng vào dữ liệu”</span>
+          <span class="en-only" lang="en">“With interrupts, the CPU never touches the data”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> ngắt và DMA là một — đã dùng ngắt là CPU được giải phóng hoàn toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> ngắt giải quyết việc <i>chờ</i>; việc <i>chép</i> vẫn do CPU làm nếu còn dùng PIO. DMA là cải tiến riêng — và ngay cả khi đó, hệ điều hành vẫn phải lập trình bộ máy DMA và xử lý ngắt báo xong.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> interrupts and DMA are the same thing — once interrupts are used, the CPU is fully freed.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> interrupts fix the <i>waiting</i>; the <i>copying</i> is still the CPU's job under PIO. DMA is a separate improvement — and even then the OS must program the DMA engine and handle its completion interrupt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hàng triệu dòng mã hệ điều hành là phần lõi tinh xảo”</span>
+          <span class="en-only" lang="en">“An OS's millions of lines are its intricate core”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> kích thước khổng lồ của nhân phản ánh độ phức tạp của lập lịch, bộ nhớ ảo, hệ thống tệp.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> theo sách, phần lớn là mã driver — hơn 70% trong các nghiên cứu về Linux — và trên một máy cụ thể phần lớn số đó không hoạt động.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the kernel's huge size reflects the complexity of scheduling, virtual memory and file systems.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> per the book, most of it is driver code — over 70% in studies of Linux — and on any given machine most of that is inactive.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cách hệ điều hành làm việc với thiết bị</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped how the OS works with devices</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có "hiểu biết rất cơ bản" về cách hệ điều hành tương tác với thiết bị mà phần tóm tắt của sách đặt làm mục tiêu — và sẵn sàng cho chương ổ đĩa cứng.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you have the "very basic understanding" of how an OS interacts with a device that the book's summary sets as the goal — and are ready for the hard-disk chapter.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao hệ thống dùng nhiều tầng bus thay vì cắm mọi thứ vào bus bộ nhớ?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trong sơ đồ chipset hiện đại, thiết bị nào nằm sát CPU và vì sao?</p>
+      </li>
+      <li>
+        <p>Kể bốn bước của giao thức chính tắc. Polling và PIO xuất hiện ở bước nào, và phí ở đâu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: việc ghi vào thanh ghi lệnh "ngầm" báo cho thiết bị điều gì?</p>
+      </li>
+      <li>
+        <p>Ngắt giúp chồng tính toán với I/O ra sao? Khi nào polling lại tốt hơn ngắt?</p>
+        <p class="deep-only">Gợi ý sâu hơn: livelock là gì, và gộp ngắt đánh đổi cái gì lấy cái gì?</p>
+      </li>
+      <li>
+        <p>DMA giải quyết vấn đề nào mà ngắt không giải quyết? Hệ điều hành phải cho bộ máy DMA biết những gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: driver xv6 trong sách dùng ngắt nhưng có dùng DMA không?</p>
+      </li>
+      <li>
+        <p>Lệnh I/O tường minh khác I/O ánh xạ bộ nhớ thế nào? Trình điều khiển thiết bị giúp giữ hệ điều hành trung lập với thiết bị ra sao, và cái giá là gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao lệnh <code>in</code>/<code>out</code> thường là đặc quyền, và EIO cho thấy điều gì về giới hạn của giao diện chung?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao thiết bị nhanh được đặt gần CPU, thiết bị chậm đặt xa?</p></li>
+      <li><p>Ba "ô ghi chú" của một thiết bị là gì?</p></li>
+      <li><p>Khi nào nên đứng chờ, khi nào nên để thiết bị "gọi điện báo"?</p></li>
+      <li><p>"Anh chuyển hàng" DMA giúp CPU việc gì?</p></li>
+      <li><p>Vì sao mỗi thiết bị cần một "phiên dịch viên" riêng?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why do systems use a hierarchy of buses instead of plugging everything into the memory bus?</p></li>
+      <li><p>List the four steps of the canonical protocol. Where do polling and PIO appear, and where is the waste?</p></li>
+      <li><p>How do interrupts let computation and I/O overlap? When is polling better than interrupts?</p></li>
+      <li><p>What problem does DMA solve that interrupts do not? What must the OS tell the DMA engine?</p></li>
+      <li><p>How do explicit I/O instructions differ from memory-mapped I/O? How does the device driver keep the OS device-neutral, and at what cost?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Mọi cơ chế trong chương đều mọc lên từ một sự thật: <span class="closing-accent">CPU nhanh, thiết bị chậm</span>. Ngắt để CPU <span class="closing-accent">khỏi đứng chờ</span>, DMA để CPU <span class="closing-accent">khỏi tự chép</span>, và trình điều khiển để phần còn lại của hệ điều hành <span class="closing-accent">khỏi phải biết</span> thiết bị nói thứ tiếng gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">CPU chạy rất nhanh, thiết bị thì chậm. Nên ta để thiết bị <span class="closing-accent">gọi điện khi xong</span>, thuê <span class="closing-accent">anh chuyển hàng</span> bê dữ liệu, và mời <span class="closing-accent">phiên dịch viên</span> lo phần tiếng riêng. <b>Nhớ nhé: đừng chờ, đừng tự bê, đừng học hết mọi thứ tiếng.</b></p>
+    <p class="en-only" lang="en">Every mechanism in the chapter grows from one fact: <span class="closing-accent">fast CPUs, slow devices</span>. Interrupts so the CPU <span class="closing-accent">need not wait</span>, DMA so it <span class="closing-accent">need not copy</span>, and the driver so the rest of the OS <span class="closing-accent">need not know</span> which language the device speaks.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-32-common-concurrency-problems.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 32 · Các lỗi đồng thời thường gặp</span>
+    <span class="nav-title en-only" lang="en">Chapter 32 · Common Concurrency Problems</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-39-interlude-files-and-directories.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 39 · Xen giữa: Tệp và thư mục</span>
+    <span class="nav-title en-only" lang="en">Chapter 39 · Interlude: Files and Directories</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 36, “I/O Devices”, trang 419–431 (phần III · Persistence). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; các tệp PDF trực tuyến hiện là bản 1.10 (tháng 11/2023), còn trang này theo bản 1.00 — chỗ nào hai bản khác nhau được ghi chú ở lớp Đầy đủ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 36, “I/O Devices”, pp. 419–431 (Part III · Persistence). The book is free online, one PDF per chapter; the online PDFs are now Version 1.10 (November 2023), while this page follows Version 1.00 — where the two differ, the Deep layer notes it.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (quầy dịch vụ, tiệm giặt, gọi điện báo, anh chuyển hàng, phiên dịch viên) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the service counter, the laundry, the phone call, the mover, the interpreter) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 36 “I/O Devices” (per-chapter PDF; the online copy is Version 1.10, Nov 2023 — this page follows Version 1.00, Aug 2018, pp. 419–431; includes the chapter's own references to Chou et al., Mogul &amp; Ramakrishnan, Ahmad et al., Gunawi et al., Smotherman, and xv6). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-devices.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-devices.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs (lists “November, 2023 (Version 1.10)” at the time of writing this page). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Andy Chou, Junfeng Yang, Benjamin Chelf, Seth Hallem &amp; Dawson Engler, “An Empirical Study of Operating Systems Errors”, SOSP 2001 (cited by the book as [C01]). — <a href="https://pdos.csail.mit.edu/archive/6.097/readings/osbugs.pdf" target="_blank" rel="noopener noreferrer">pdos.csail.mit.edu/archive/6.097/readings/osbugs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">Jeffrey C. Mogul &amp; K. K. Ramakrishnan, “Eliminating Receive Livelock in an Interrupt-Driven Kernel”, USENIX 1996 Annual Technical Conference (cited by the book as [MR96]). — <a href="https://www.usenix.org/legacy/publications/library/proceedings/sd96/mogul.html" target="_blank" rel="noopener noreferrer">usenix.org/legacy/publications/library/proceedings/sd96/mogul.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Irfan Ahmad, Ajay Gulati &amp; Ali Mashtizadeh, “vIC: Interrupt Coalescing for Virtual Machine Storage Device IO”, USENIX ATC 2011 (cited by the book as [A+11]). — <a href="https://www.usenix.org/legacy/event/atc11/tech/final_files/Ahmad.pdf" target="_blank" rel="noopener noreferrer">usenix.org/legacy/event/atc11/tech/final_files/Ahmad.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Haryadi S. Gunawi, Cindy Rubio-González, Andrea C. Arpaci-Dusseau, Remzi H. Arpaci-Dusseau &amp; Ben Liblit, “EIO: Error Handling is Occasionally Correct”, FAST 2008 (cited by the book as [G08]). — <a href="https://www.usenix.org/legacy/event/fast08/tech/gunawi.html" target="_blank" rel="noopener noreferrer">usenix.org/legacy/event/fast08/tech/gunawi.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">MIT PDOS, xv6 (x86 edition), <code>ide.c</code> — the IDE disk driver the book simplifies in Figure 36.6 (cited by the book as [CK+08]). — <a href="https://raw.githubusercontent.com/mit-pdos/xv6-public/master/ide.c" target="_blank" rel="noopener noreferrer">raw.githubusercontent.com/mit-pdos/xv6-public/master/ide.c</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">Mark Smotherman, “Interrupts” — history of interrupts and DMA (cited by the book as [S08]; the old people.cs.clemson.edu URL now redirects here). — <a href="https://mark.people.clemson.edu/interrupts.html" target="_blank" rel="noopener noreferrer">mark.people.clemson.edu/interrupts.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-32-common-concurrency-problems.html">chapter 32</a>
+      <a href="chapter-39-interlude-files-and-directories.html">chapter 39</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 4 · Trừu tượng: Tiến trình — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 4 “The Abstraction: The Process” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, Version 1.00, 2018): tiến trình là chương trình đang chạy, ảo hoá CPU bằng chia sẻ thời gian, tách cơ chế khỏi chính sách, trạng thái máy (bộ nhớ, thanh ghi, I/O), API tiến trình tối thiểu, các bước tạo tiến trình, ba trạng thái Running/Ready/Blocked, danh sách tiến trình và PCB. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.04";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 4 · The Abstraction: The Process</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="process-intro" aria-labelledby="process-intro-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 4 · Trừu tượng: Tiến trình</span>
+      <span class="en-only" lang="en">Chapter 4 · The Abstraction: The Process</span>
+    </p>
+
+    <h1 id="process-intro-title">
+      <span class="standard-copy">Tiến trình: chương trình đang chạy, và ảo giác có rất nhiều CPU</span>
+      <span class="easy-only">Tiến trình là gì, và làm sao một CPU "giả vờ" thành nhiều CPU</span>
+      <span class="en-only" lang="en">The process: a running program, and the illusion of many CPUs</span>
+    </h1>
+
+    <p class="standard-copy">Hai tác giả mở chương bằng một định nghĩa giản dị: <b>tiến trình</b> (<span lang="en">process</span>) là <i>một chương trình đang chạy</i>. Bản thân chương trình chỉ là thứ "vô hồn" nằm trên đĩa — một mớ lệnh và chút dữ liệu tĩnh chờ được đánh thức; chính hệ điều hành biến những byte ấy thành thứ đang hoạt động.<span class="cite"><a href="#ref-1">1</a></span> Từ đó chương đặt ra câu hỏi cốt lõi (<span lang="en">the crux</span>) của cả phần Ảo hoá: chỉ có vài CPU vật lý, làm sao hệ điều hành tạo được ảo giác về một nguồn CPU gần như vô tận? Câu trả lời là <b>ảo hoá CPU</b> bằng <b>chia sẻ theo thời gian</b> (<span lang="en">time sharing</span>), dựa trên hai tầng: <i>cơ chế</i> (<span lang="en">mechanism</span>) ở dưới và <i>chính sách</i> (<span lang="en">policy</span>) ở trên. Phần còn lại của chương phác hoạ tiến trình gồm những gì (trạng thái máy), được tạo ra sao, có thể ở những trạng thái nào, và hệ điều hành ghi sổ về nó bằng cấu trúc dữ liệu gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một cuốn sách dạy nấu ăn nằm trên kệ thì chẳng nấu được gì — phải có người mở ra và làm theo thì mới thành món. Chương trình trên đĩa cũng vậy: nó chỉ "sống dậy" khi hệ điều hành cho nó chạy, và lúc đó ta gọi nó là một <b>tiến trình</b>. Máy tính của bạn có thể chỉ có vài "đầu bếp" (CPU) nhưng vẫn nấu cùng lúc hàng chục món, nhờ cho mỗi món một chút thời gian rồi đổi sang món khác thật nhanh. <b>Nhớ nhé: chương trình là công thức nằm yên; tiến trình là công thức đang được nấu.</b></p>
+    <p class="en-only" lang="en">The authors open with a plain definition: a <b>process</b> is <i>a running program</i>. The program itself is a lifeless thing sitting on disk — a bunch of instructions and some static data waiting to spring into action; it is the operating system that takes those bytes and gets them running.<span class="cite"><a href="#ref-1">1</a></span> From there the chapter states the crux of the whole Virtualization piece: with only a few physical CPUs, how can the OS provide the illusion of a nearly endless supply of them? The answer is <b>virtualizing the CPU</b> through <b>time sharing</b>, built in two layers: low-level <i>mechanisms</i> underneath and higher-level <i>policies</i> on top. The rest of the chapter sketches what a process consists of (its machine state), how it is created, which states it can be in, and which data structures the OS uses to keep track of it.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Đây là chương mở màn của "mảnh dễ" thứ nhất — Ảo hoá. Chương cố ý giữ mọi thứ ở mức khái niệm: cơ chế cụ thể để dừng một tiến trình và chạy tiến trình khác (chuyển ngữ cảnh — <span lang="en">context switch</span>) được hẹn sang các chương sau, còn API tiến trình thật của UNIX được dành cho chương "xen giữa" ngay kế tiếp. Vì thế, đọc chương này nên coi như học <i>từ vựng</i>: tiến trình, trạng thái máy, trạng thái tiến trình, danh sách tiến trình, PCB — những từ mà mọi chương về lập lịch và bộ nhớ sau đó đều dùng lại.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This is the opening chapter of the first "easy piece" — Virtualization. It deliberately stays conceptual: the concrete mechanism for stopping one process and running another (the context switch) is deferred to later chapters, and the real UNIX process API is saved for the interlude chapter that follows. So read this chapter as learning <i>vocabulary</i>: process, machine state, process state, process list, PCB — words that every later chapter on scheduling and memory reuses.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> tiến trình là trừu tượng nền tảng nhất mà hệ điều hành cung cấp — một chương trình đang chạy, mô tả trọn vẹn bằng <i>trạng thái máy</i> của nó (bộ nhớ, thanh ghi, I/O); bằng cách luân phiên các tiến trình trên CPU qua cơ chế chia sẻ thời gian và để chính sách quyết định "chạy ai", hệ điều hành dựng nên ảo giác có nhiều CPU, đồng thời theo dõi từng tiến trình bằng trạng thái (đang chạy, sẵn sàng, bị chặn) và danh sách tiến trình.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> hệ điều hành biến chương trình thành tiến trình, rồi cho các tiến trình thay phiên nhau dùng CPU thật nhanh để ai cũng tưởng mình có CPU riêng. Nó ghi lại từng tiến trình đang làm gì: đang chạy, đang đợi tới lượt, hay đang chờ việc khác xong. <b>Nhớ nhé: một CPU thay phiên thật nhanh trông như nhiều CPU.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> the process is the most fundamental abstraction the OS provides — a running program, fully described by its <i>machine state</i> (memory, registers, I/O); by rotating processes on the CPU through a time-sharing mechanism and letting policies decide "who runs next", the OS builds the illusion of many CPUs, while tracking each process by its state (running, ready, blocked) in a process list.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: tiến trình là chương trình đang chạy; ba mặt của nó là trạng thái máy (bộ nhớ, thanh ghi, I/O), trạng thái tiến trình (đang chạy, sẵn sàng, bị chặn), và danh sách tiến trình cùng PCB mà hệ điều hành dùng để theo dõi. Diagram: a process is a running program; its three facets are machine state (memory, registers, I/O), process state (running, ready, blocked), and the process list with PCBs the OS uses to track it.">
+    <div class="core">
+      <b>process</b>
+      <small class="standard-copy">Chương trình đang chạy — trừu tượng nền tảng của hệ điều hành</small>
+      <small class="easy-only">Một chương trình đã "sống dậy" và đang làm việc</small>
+      <small class="en-only" lang="en">A running program — the OS's most basic abstraction</small>
+    </div>
+
+    <div class="node">
+      <b>machine state · trạng thái máy</b>
+      <small class="standard-copy">Không gian địa chỉ, thanh ghi (PC, SP), tệp đang mở</small>
+      <small class="easy-only">Những gì chương trình đang nhớ và đang cầm trong tay</small>
+      <small class="en-only" lang="en">Address space, registers (PC, SP), open files</small>
+    </div>
+
+    <div class="node">
+      <b>running · ready · blocked</b>
+      <small class="standard-copy">Ba trạng thái; chuyển qua lại khi được lập lịch hoặc chờ I/O</small>
+      <small class="easy-only">Đang chạy, đang đợi lượt, hay đang chờ việc khác xong</small>
+      <small class="en-only" lang="en">Three states; transitions on scheduling or I/O</small>
+    </div>
+
+    <div class="node">
+      <b>process list · PCB</b>
+      <small class="standard-copy">Sổ ghi chép của hệ điều hành về mọi tiến trình</small>
+      <small class="easy-only">Cuốn sổ hệ điều hành ghi tên và tình trạng từng tiến trình</small>
+      <small class="en-only" lang="en">The OS's bookkeeping record of every process</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#virtualizing-cpu">
+    <span>01</span>
+    <b class="standard-copy">Ảo hoá CPU: chia sẻ thời gian, cơ chế và chính sách</b>
+    <b class="easy-only">Một CPU giả vờ thành nhiều CPU</b>
+    <b class="en-only" lang="en">Virtualizing the CPU: time sharing, mechanism and policy</b>
+  </a>
+  <a href="#machine-state">
+    <span>02</span>
+    <b class="standard-copy">Tiến trình gồm gì, API tối thiểu, và được tạo ra sao</b>
+    <b class="easy-only">Bên trong một tiến trình và cách nó ra đời</b>
+    <b class="en-only" lang="en">What a process is made of, its minimal API, and its creation</b>
+  </a>
+  <a href="#states-structures">
+    <span>03</span>
+    <b class="standard-copy">Trạng thái tiến trình và cấu trúc dữ liệu theo dõi nó</b>
+    <b class="easy-only">Tiến trình đang làm gì, và hệ điều hành ghi sổ thế nào</b>
+    <b class="en-only" lang="en">Process states and the data structures that track them</b>
+  </a>
+  <a href="#self-check">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="virtualizing-cpu" aria-labelledby="virtualizing-cpu-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="virtualizing-cpu-title">
+      <span class="standard-copy">Ảo hoá CPU: luân phiên thật nhanh để mỗi chương trình tưởng mình độc chiếm CPU</span>
+      <span class="easy-only">Thay phiên thật nhanh để ai cũng tưởng có CPU riêng</span>
+      <span class="en-only" lang="en">Virtualizing the CPU: rotate fast enough that each program seems to own a CPU</span>
+    </h2>
+    <p class="standard-copy">Người dùng muốn chạy nhiều chương trình cùng lúc — trình duyệt, thư điện tử, trò chơi, máy nghe nhạc; sách nhận xét một hệ thống điển hình có thể <i>trông như</i> đang chạy hàng chục, thậm chí hàng trăm tiến trình cùng lúc.<span class="cite"><a href="#ref-1">1</a></span> Điều đó khiến hệ thống dễ dùng: người dùng không bao giờ phải bận tâm CPU có rảnh không, cứ việc chạy chương trình. Để làm được, hệ điều hành chạy một tiến trình, dừng nó, chạy tiến trình khác, cứ thế — kỹ thuật <b>chia sẻ thời gian</b>; cái giá tiềm tàng là hiệu năng, vì mỗi tiến trình sẽ chạy chậm hơn khi phải chia CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một thầy giáo dạy kèm năm học trò cùng một buổi: thầy giảng cho em này vài phút, rồi quay sang em khác, cứ xoay vòng. Nếu thầy đổi đủ nhanh, em nào cũng thấy như mình được kèm riêng — chỉ là mỗi em học chậm hơn một chút. CPU cũng "dạy kèm" các chương trình theo cách ấy. <b>Nhớ nhé: chia sẻ thời gian là xoay vòng thật nhanh, đổi lại mỗi người chậm đi một chút.</b></p>
+    <p class="en-only" lang="en">Users want to run many programs at once — a web browser, mail, a game, a music player; the book observes that a typical system may seemingly be running tens or even hundreds of processes at the same time.<span class="cite"><a href="#ref-1">1</a></span> That makes the system easy to use: one never has to worry whether a CPU is free, one simply runs programs. To deliver it, the OS runs one process, stops it, runs another, and so on — the technique of <b>time sharing</b>; the potential cost is performance, since each process runs more slowly when the CPU must be shared.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Tiến trình</b> là trừu tượng mà hệ điều hành cung cấp cho một chương trình đang chạy. Tại bất kỳ thời điểm nào, có thể tóm tắt một tiến trình bằng cách kiểm kê những phần của hệ thống mà nó truy cập hoặc tác động trong khi thực thi.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Tiến trình là "một chương trình đang làm việc", kèm theo mọi thứ nó đang dùng lúc ấy. Muốn biết một tiến trình là gì, hãy nhìn xem nó đang cầm những gì trong tay. <b>Nhớ nhé: tiến trình = chương trình + mọi thứ nó đang dùng khi chạy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>process</b> is the abstraction the OS provides for a running program. At any instant, a process can be summarized by taking an inventory of the pieces of the system it accesses or affects during its execution.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">vài CPU vật lý<br>&nbsp;&nbsp;+ chia sẻ thời gian (cơ chế)<br>&nbsp;&nbsp;+ chọn ai chạy (chính sách)<br>&nbsp;&nbsp;&nbsp;↓<br>ảo giác: rất nhiều CPU ảo<br>giá phải trả: mỗi tiến trình chậm hơn</p>
+      <p class="easy-only">một CPU<br>&nbsp;&nbsp;→ chạy A một chút<br>&nbsp;&nbsp;→ chạy B một chút<br>&nbsp;&nbsp;→ chạy C một chút …<br>= trông như ba CPU</p>
+      <p class="en-only" lang="en">a few physical CPUs<br>&nbsp;&nbsp;+ time sharing (mechanism)<br>&nbsp;&nbsp;+ choosing who runs (policy)<br>&nbsp;&nbsp;&nbsp;↓<br>illusion: many virtual CPUs<br>cost: each process runs slower</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">process vs program</span>
+      <h3>
+        <span class="standard-copy">Tiến trình — chương trình đã được "thổi hồn"</span>
+        <span class="easy-only">Tiến trình — chương trình đã thức dậy</span>
+        <span class="en-only" lang="en">Process — a program brought to life</span>
+      </h3>
+      <p class="standard-copy">Chương trình là thứ tĩnh trên đĩa; tiến trình là chương trình ấy khi đang chạy. Sự phân biệt này quan trọng vì mọi việc hệ điều hành làm — chia CPU, cấp bộ nhớ, theo dõi tệp đang mở — đều nhắm vào tiến trình, không nhắm vào tệp chương trình.<span class="cite"><a href="#ref-1">1</a></span> Định nghĩa "chương trình đang chạy" được sách dẫn về những công trình hệ điều hành rất sớm: bài về bộ giám sát của Multics (1965) và hạt nhân <i lang="en">Nucleus</i> của Brinch Hansen (1970).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tệp chương trình giống bản nhạc in trên giấy; tiến trình giống buổi biểu diễn bản nhạc ấy. Cùng một bản nhạc có thể được nhiều nhóm biểu diễn cùng lúc — mỗi buổi là một tiến trình riêng. <b>Nhớ nhé: bản nhạc là chương trình, buổi diễn là tiến trình.</b></p>
+      <p class="en-only" lang="en">A program is a static thing on disk; a process is that program while it runs. The distinction matters because everything the OS does — sharing the CPU, granting memory, tracking open files — targets the process, not the program file.<span class="cite"><a href="#ref-1">1</a></span> The book traces the "running program" definition back to very early OS work: a paper on the Multics supervisor (1965) and Brinch Hansen's <i>Nucleus</i> kernel (1970).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mở hai cửa sổ của cùng một trình soạn thảo: chỉ có một tệp chương trình, nhưng hệ điều hành đang quản lý hai tiến trình (hoặc nhiều hơn) độc lập.</span>
+        <span class="easy-only">Mở cùng một ứng dụng hai lần — một chương trình, nhưng hai tiến trình.</span>
+        <span class="en-only" lang="en">Open two windows of the same editor: there is one program file, yet the OS is managing two (or more) independent processes.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">time sharing / space sharing</span>
+      <h3>
+        <span class="standard-copy">Chia theo thời gian và chia theo không gian</span>
+        <span class="easy-only">Thay phiên nhau dùng, hoặc chia phần mà giữ</span>
+        <span class="en-only" lang="en">Sharing in time and sharing in space</span>
+      </h3>
+      <p class="standard-copy">Trong một mục "Mẹo", sách định nghĩa <b>chia sẻ theo thời gian</b> là cho một thực thể dùng tài nguyên một lúc, rồi đến thực thể khác, cứ thế — để nhiều bên cùng dùng được một tài nguyên như CPU hay một đường mạng. Đối ứng của nó là <b>chia sẻ theo không gian</b> (<span lang="en">space sharing</span>): tài nguyên được chia thành phần cho từng bên. Ví dụ của sách là dung lượng đĩa: một khối đã gán cho một tệp thì thường không gán cho tệp khác cho tới khi tệp gốc bị xoá.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có hai cách chia đồ chơi: thay phiên nhau chơi cùng một món (chia theo thời gian), hoặc mỗi bạn giữ hẳn một góc hộp đồ chơi (chia theo không gian). CPU được chia kiểu thay phiên; ổ đĩa được chia kiểu mỗi tệp giữ một phần. <b>Nhớ nhé: CPU thì thay phiên, đĩa thì chia phần.</b></p>
+      <p class="en-only" lang="en">In a "Tip" box, the book defines <b>time sharing</b> as letting one entity use a resource for a little while, then another, and so forth — so that a resource such as the CPU or a network link can be shared by many. Its counterpart is <b>space sharing</b>: the resource is divided, in space, among those who want it. The book's example is disk space: once a block is assigned to a file, it is normally not assigned to another file until the original is deleted.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi máy nặng tải, mọi ứng dụng đều "ì" đi một chút — đó chính là cái giá hiệu năng mà sách nói tới khi CPU phải chia cho quá nhiều tiến trình.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mở quá nhiều ứng dụng thì cái nào cũng chậm đi — vì phải chờ lượt dùng CPU.</span>
+        <span class="en-only" lang="en">When a machine is heavily loaded, every app gets a little sluggish — the performance cost the book names when the CPU is shared among too many processes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao CPU hợp với chia theo thời gian</span><span class="en-only" lang="en">Why the CPU suits time sharing</span></h4>
+          <p><span class="vi-only">Một CPU tại mỗi thời điểm chỉ thực thi lệnh của một luồng điều khiển; không có cách "cắt đôi" nó trong không gian như cắt đôi ổ đĩa. Vì vậy cách duy nhất để nhiều tiến trình cùng tiến triển là cắt <i>thời gian</i> của nó. Sách cho biết cơ chế chuyển ngữ cảnh — thứ cho phép dừng một chương trình và chạy chương trình khác trên một CPU — được mọi hệ điều hành hiện đại sử dụng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">At any moment a CPU executes the instructions of a single thread of control; there is no way to "split it in half" in space the way a disk can be split. So the only way for many processes to make progress is to slice its <i>time</i>. The book notes that the context-switch mechanism — which lets the OS stop one program and start another on a given CPU — is employed by all modern OSes.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bộ nhớ sẽ dùng cả hai</span><span class="en-only" lang="en">Memory will use both</span></h4>
+          <p><span class="vi-only">Cặp khái niệm này sẽ trở lại khi sách bàn ảo hoá bộ nhớ: bộ nhớ vật lý được chia không gian cho nhiều tiến trình, và khi không đủ chỗ, các trang có thể bị đẩy ra đĩa rồi nạp lại — một dạng luân phiên theo thời gian. Đây là diễn giải nối mạch của trang này; chương 4 chỉ đặt nền khái niệm.</span><span class="en-only" lang="en">This pair returns when the book turns to memory virtualization: physical memory is divided in space among processes, and when room runs out, pages can be pushed to disk and brought back — a form of rotation in time. That linkage is this page's own interpretation; chapter 4 only lays the conceptual ground.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">mechanism vs policy</span>
+      <h3>
+        <span class="standard-copy">Cơ chế trả lời "làm thế nào", chính sách trả lời "chọn cái nào"</span>
+        <span class="easy-only">Cơ chế là "cách làm", chính sách là "quyết định"</span>
+        <span class="en-only" lang="en">Mechanism answers "how", policy answers "which"</span>
+      </h3>
+      <p class="standard-copy"><b>Cơ chế</b> là các phương pháp hay giao thức tầng thấp hiện thực một chức năng cần thiết — ví dụ chuyển ngữ cảnh. <b>Chính sách</b> là các thuật toán ra quyết định bên trong hệ điều hành — ví dụ, khi có nhiều chương trình có thể chạy, nên chạy cái nào. Một chính sách lập lịch có thể dựa vào thông tin lịch sử (chương trình nào đã chạy nhiều hơn trong phút vừa qua?), hiểu biết về khối lượng công việc, và thước đo hiệu năng (tối ưu cho tương tác hay cho thông lượng?).<span class="cite"><a href="#ref-1">1</a></span> Sách khuyên tách hai thứ này ra — một mô thức thiết kế phổ biến — để có thể đổi chính sách mà không phải nghĩ lại cơ chế; đó là một dạng mô-đun hoá.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ở một quán ăn, "cơ chế" là cách đầu bếp chuyển từ món này sang món khác (cất nồi, lấy chảo). "Chính sách" là quyết định nên nấu món nào trước: món của khách chờ lâu nhất, hay món nấu nhanh nhất? Tách hai việc ra thì quán có thể đổi cách chọn món mà không phải đổi cách nấu. <b>Nhớ nhé: cơ chế là "làm sao đổi", chính sách là "đổi sang ai".</b></p>
+      <p class="en-only" lang="en"><b>Mechanisms</b> are low-level methods or protocols that implement a needed piece of functionality — a context switch, for example. <b>Policies</b> are algorithms for making some kind of decision within the OS — for example, given several programs that could run, which one should run. A scheduling policy may draw on historical information (which program has run more over the last minute?), workload knowledge, and performance metrics (optimize for interactivity or for throughput?).<span class="cite"><a href="#ref-1">1</a></span> The book advises separating the two — a common design paradigm — so that policies can change without rethinking the mechanism; it is a form of modularity.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Toàn bộ cấu trúc của phần Ảo hoá đi theo cặp này: chương 6 bàn cơ chế (thực thi trực tiếp có giới hạn), chương 7–8 bàn chính sách lập lịch.</span>
+        <span class="easy-only">Các chương sau sẽ tách đôi: một chương học "cách đổi", vài chương học "chọn ai".</span>
+        <span class="en-only" lang="en">The whole Virtualization piece follows this pair: chapter 6 covers mechanism (limited direct execution), chapters 7–8 cover scheduling policy.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nguồn gốc của nguyên tắc</span><span class="en-only" lang="en">Where the principle comes from</span></h4>
+          <p><span class="vi-only">Sách dẫn nguyên tắc tách chính sách khỏi cơ chế về bài báo SOSP 1975 về hệ điều hành nghiên cứu Hydra; Hydra không thành hệ điều hành phổ biến, nhưng một số ý tưởng của nó đã ảnh hưởng tới các nhà thiết kế sau này.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book traces the policy/mechanism separation to a 1975 SOSP paper on the Hydra research OS; Hydra never became mainstream, but some of its ideas influenced later OS designers.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phép thử "how / which"</span><span class="en-only" lang="en">The "how / which" test</span></h4>
+          <p><span class="vi-only">Mẹo phân loại sách đưa ra rất dễ dùng: nếu câu hỏi bắt đầu bằng "làm thế nào" (hệ điều hành chuyển ngữ cảnh <i>thế nào</i>?), đó là cơ chế; nếu bắt đầu bằng "cái nào" (nên chạy tiến trình <i>nào</i> ngay bây giờ?), đó là chính sách.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's classification tip is easy to apply: if the question starts with "how" (<i>how</i> does the OS perform a context switch?), it is mechanism; if it starts with "which" (<i>which</i> process should run right now?), it is policy.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Muốn dừng một tiến trình rồi sau đó cho nó chạy tiếp như chưa hề bị gián đoạn, hệ điều hành phải biết chính xác "tiến trình" gồm những gì. Câu hỏi đó dẫn sang khái niệm <b>trạng thái máy</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Muốn cho một tiến trình "ngủ" rồi đánh thức nó dậy làm tiếp đúng chỗ cũ, máy phải nhớ hết những gì nó đang dở dang. Vậy tiến trình đang "cầm" những gì? <b>Nhớ nhé: muốn tạm dừng được thì phải biết cần nhớ những gì.</b></p>
+    <p class="en-only" lang="en">To stop a process and later resume it as if nothing had happened, the OS must know exactly what a "process" consists of. That question leads to the notion of <b>machine state</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="machine-state" aria-labelledby="machine-state-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="machine-state-title">
+      <span class="standard-copy">Tiến trình gồm gì, giao diện tối thiểu của nó, và cách hệ điều hành dựng nó lên từ đĩa</span>
+      <span class="easy-only">Bên trong một tiến trình, và nó ra đời thế nào</span>
+      <span class="en-only" lang="en">What a process consists of, its minimal interface, and how the OS builds it from disk</span>
+    </h2>
+    <p class="standard-copy">Để hiểu tiến trình, sách đề nghị nhìn vào <b>trạng thái máy</b> của nó: những gì chương trình có thể đọc hoặc cập nhật khi đang chạy.<span class="cite"><a href="#ref-1">1</a></span> Từ đó chương đi tiếp hai bước: liệt kê những nhóm lời gọi mà <i>bất kỳ</i> giao diện tiến trình nào cũng phải có, rồi vén màn một chút về cách một chương trình trên đĩa được biến thành tiến trình.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nếu tiến trình là một người thợ đang làm việc, thì "trạng thái máy" là mọi thứ trên bàn làm việc của người đó: giấy ghi chú, dụng cụ đang cầm, trang sách đang mở. Phần này kể bàn làm việc ấy có gì, và hệ điều hành bày nó ra sao trước khi người thợ bắt tay vào việc. <b>Nhớ nhé: trạng thái máy là "cái bàn làm việc" của tiến trình.</b></p>
+    <p class="en-only" lang="en">To understand a process, the book suggests looking at its <b>machine state</b>: what a program can read or update when it is running.<span class="cite"><a href="#ref-1">1</a></span> From there the chapter takes two further steps: it lists the groups of calls that <i>any</i> process interface must include, then lifts the veil a little on how a program on disk is transformed into a process.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Trạng thái máy</b> (<span lang="en">machine state</span>) của một tiến trình gồm: <i>bộ nhớ</i> nó có thể đánh địa chỉ — gọi là <b>không gian địa chỉ</b> (<span lang="en">address space</span>), nơi chứa cả lệnh lẫn dữ liệu; các <i>thanh ghi</i>, trong đó có những thanh ghi đặc biệt như bộ đếm chương trình (<span lang="en">program counter</span>, PC), con trỏ ngăn xếp và con trỏ khung; và thông tin <i>I/O</i>, như danh sách các tệp tiến trình đang mở.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Trạng thái máy gồm ba thứ: trí nhớ của chương trình (bộ nhớ), vài "ô ghi nhớ nhanh" ngay trong CPU (thanh ghi — trong đó có ô ghi "đang làm tới dòng nào"), và danh sách tệp đang mở. <b>Nhớ nhé: bộ nhớ + thanh ghi + tệp đang mở = trạng thái máy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A process's <b>machine state</b> comprises: the <i>memory</i> it can address — its <b>address space</b>, holding both instructions and data; its <i>registers</i>, including special ones such as the program counter (PC), the stack pointer and the frame pointer; and <i>I/O</i> information, such as the list of files the process currently has open.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">tiến trình =<br>&nbsp;&nbsp;không gian địa chỉ (code · dữ liệu tĩnh · heap · stack)<br>&nbsp;&nbsp;+ thanh ghi (PC/IP, SP, FP, …)<br>&nbsp;&nbsp;+ I/O (tệp đang mở)<br><br>API tối thiểu: Create · Destroy · Wait<br>&nbsp;&nbsp;· Misc. Control · Status</p>
+      <p class="easy-only">tiến trình =<br>&nbsp;&nbsp;trí nhớ<br>&nbsp;&nbsp;+ ô ghi "đang ở dòng nào"<br>&nbsp;&nbsp;+ tệp đang mở<br><br>việc làm được: tạo · huỷ · chờ<br>&nbsp;&nbsp;· tạm dừng/tiếp · hỏi tình trạng</p>
+      <p class="en-only" lang="en">process =<br>&nbsp;&nbsp;address space (code · static data · heap · stack)<br>&nbsp;&nbsp;+ registers (PC/IP, SP, FP, …)<br>&nbsp;&nbsp;+ I/O (open files)<br><br>minimal API: Create · Destroy · Wait<br>&nbsp;&nbsp;· Misc. Control · Status</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">machine state</span>
+      <h3>
+        <span class="standard-copy">Bộ nhớ, thanh ghi, I/O — ba thành phần của trạng thái máy</span>
+        <span class="easy-only">Ba thứ tiến trình "đang cầm" trong tay</span>
+        <span class="en-only" lang="en">Memory, registers, I/O — the three parts of machine state</span>
+      </h3>
+      <p class="standard-copy">Lệnh nằm trong bộ nhớ, dữ liệu mà chương trình đọc ghi cũng nằm trong bộ nhớ — nên không gian địa chỉ là một phần của tiến trình. Nhiều lệnh đọc hoặc cập nhật thanh ghi một cách tường minh — nên thanh ghi cũng thuộc về tiến trình. Đặc biệt, <b>PC</b> (còn gọi là <span lang="en">instruction pointer</span>, IP) cho biết lệnh nào đang được thực thi; con trỏ ngăn xếp và con trỏ khung quản lý ngăn xếp chứa tham số hàm, biến cục bộ và địa chỉ trả về. Cuối cùng, chương trình thường truy cập thiết bị lưu trữ bền vững, nên thông tin I/O như danh sách tệp đang mở cũng là một phần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hãy tưởng tượng bạn đang đọc sách thì phải đi nấu cơm. Để quay lại đọc tiếp, bạn cần: cuốn sách (bộ nhớ), cái kẹp đánh dấu trang đang đọc (thanh ghi PC), và nhớ là mình đang mở những cuốn nào trên bàn (tệp đang mở). Thiếu một thứ là đọc tiếp sai chỗ. <b>Nhớ nhé: PC chính là cái kẹp đánh dấu "đang đọc tới đâu".</b></p>
+      <p class="en-only" lang="en">Instructions live in memory, and the data the program reads and writes lives in memory too — so the address space is part of the process. Many instructions explicitly read or update registers — so registers are part of it as well. In particular, the <b>PC</b> (also called the instruction pointer, IP) says which instruction is currently executing; a stack pointer and associated frame pointer manage the stack holding function parameters, local variables and return addresses. Finally, programs often access persistent storage, so I/O information such as the list of open files is also part of the process.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần trình gỡ lỗi dừng chương trình ở một điểm dừng và cho bạn xem biến, ngăn xếp lời gọi, thanh ghi — bạn đang nhìn thẳng vào trạng thái máy của một tiến trình.</span>
+        <span class="easy-only">Khi trình gỡ lỗi "đóng băng" chương trình để bạn xem bên trong — đó là trạng thái máy.</span>
+        <span class="en-only" lang="en">Whenever a debugger halts a program at a breakpoint and shows you variables, the call stack and registers, you are looking straight at a process's machine state.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao phải "kiểm kê" đầy đủ</span><span class="en-only" lang="en">Why the inventory must be complete</span></h4>
+          <p><span class="vi-only">Toàn bộ ảo giác chia sẻ thời gian dựa vào việc lưu và khôi phục trạng thái máy cho đúng. Phần cấu trúc dữ liệu cuối chương nói rõ: khi một tiến trình bị dừng, các thanh ghi của nó được lưu vào một vùng nhớ (ngữ cảnh thanh ghi); đặt chúng trở lại thanh ghi vật lý là cách hệ điều hành cho tiến trình chạy tiếp — kỹ thuật chuyển ngữ cảnh.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The whole time-sharing illusion rests on saving and restoring machine state correctly. The chapter's data-structures section makes this explicit: when a process is stopped, its registers are saved to a memory location (the register context); placing them back into the physical registers is how the OS resumes it — the context-switch technique.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Không gian địa chỉ — một lời hứa cho sau</span><span class="en-only" lang="en">The address space — a promise for later</span></h4>
+          <p><span class="vi-only">Ở đây "không gian địa chỉ" mới chỉ được giới thiệu như "bộ nhớ mà tiến trình đánh địa chỉ được". Hình 4.1 của sách cho thấy bố cục quen thuộc: code, dữ liệu tĩnh, heap, stack.<span class="cite"><a href="#ref-1">1</a></span> Cách hệ điều hành cho mỗi tiến trình một không gian riêng là chủ đề của chương 13 trở đi.</span><span class="en-only" lang="en">Here the "address space" is introduced only as "the memory the process can address". The book's Figure 4.1 shows the familiar layout: code, static data, heap, stack.<span class="cite"><a href="#ref-1">1</a></span> How the OS gives every process a private space is the subject of chapter 13 onward.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">process API</span>
+      <h3>
+        <span class="standard-copy">Năm nhóm lời gọi mà mọi hệ điều hành đều phải có</span>
+        <span class="easy-only">Năm việc bạn luôn làm được với một tiến trình</span>
+        <span class="en-only" lang="en">Five groups of calls every OS must offer</span>
+      </h3>
+      <p class="standard-copy">Trước khi bàn API thật ở chương sau, sách phác hoạ những gì mọi giao diện tiến trình đều phải có, dưới dạng này hay dạng khác: <b>Create</b> — tạo tiến trình mới, ví dụ khi bạn gõ lệnh vào <span lang="en">shell</span> hay nhấp đúp biểu tượng ứng dụng; <b>Destroy</b> — huỷ cưỡng bức một tiến trình "chạy mất kiểm soát"; <b>Wait</b> — chờ một tiến trình dừng; <b>Miscellaneous Control</b> — chẳng hạn tạm dừng rồi cho chạy tiếp; và <b>Status</b> — lấy thông tin như tiến trình đã chạy bao lâu, đang ở trạng thái nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Với một tiến trình, bạn luôn có năm "nút bấm": bật lên (tạo), tắt ngay (huỷ), ngồi đợi nó xong (chờ), bấm tạm dừng rồi chạy tiếp, và hỏi "đang thế nào rồi?" (trạng thái). Mọi hệ điều hành đều có đủ năm nút này, chỉ khác tên gọi. <b>Nhớ nhé: tạo, huỷ, chờ, điều khiển, hỏi tình trạng.</b></p>
+      <p class="en-only" lang="en">Before covering a real API in the next chapter, the book sketches what any process interface must include in some form: <b>Create</b> — make a new process, e.g. when you type a command into the shell or double-click an application icon; <b>Destroy</b> — forcefully halt a runaway process; <b>Wait</b> — wait for a process to stop running; <b>Miscellaneous Control</b> — such as suspending a process and later resuming it; and <b>Status</b> — get information such as how long it has run or what state it is in.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trình quản lý tác vụ (Task Manager, Activity Monitor) chính là một giao diện người dùng cho các nhóm Status và Destroy: nó liệt kê tiến trình cùng thời gian CPU, và có nút buộc thoát.</span>
+        <span class="easy-only">Trình quản lý tác vụ trên máy bạn: xem danh sách tiến trình và bấm "buộc thoát".</span>
+        <span class="en-only" lang="en">A task manager (Task Manager, Activity Monitor) is a user interface over the Status and Destroy groups: it lists processes with their CPU time and offers a force-quit button.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">process creation</span>
+      <h3>
+        <span class="standard-copy">Từ chương trình tới tiến trình: nạp, cấp stack và heap, mở I/O, nhảy vào main()</span>
+        <span class="easy-only">Các bước "đánh thức" một chương trình</span>
+        <span class="en-only" lang="en">From program to process: load, set up stack and heap, prepare I/O, jump to main()</span>
+      </h3>
+      <p class="standard-copy">Sách liệt kê các bước. <i>Một</i>, nạp mã và dữ liệu tĩnh (ví dụ biến đã khởi tạo) từ tệp thực thi trên đĩa hoặc SSD vào không gian địa chỉ của tiến trình. <i>Hai</i>, cấp bộ nhớ cho <b>ngăn xếp</b> thời gian chạy và khởi tạo nó với tham số của <code>main()</code> — tức <code>argc</code> và mảng <code>argv</code>. <i>Ba</i>, có thể cấp một ít bộ nhớ cho <b>heap</b>, nơi chương trình C xin cấp động bằng <code>malloc()</code> và trả bằng <code>free()</code>; heap ban đầu nhỏ và hệ điều hành có thể cấp thêm khi chương trình xin. <i>Bốn</i>, khởi tạo I/O — trên UNIX, mỗi tiến trình mặc định có ba bộ mô tả tệp mở sẵn cho vào chuẩn, ra chuẩn và lỗi chuẩn. Cuối cùng, hệ điều hành nhảy tới điểm vào <code>main()</code>, trao quyền điều khiển CPU cho tiến trình mới.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trước khi một diễn viên bước lên sân khấu, đoàn kịch phải: mang kịch bản ra (nạp mã), dọn sẵn một cái bàn nhỏ để ghi chú (ngăn xếp), chừa một khoảng sân để bày đạo cụ khi cần (heap), bật sẵn micro và loa (vào/ra chuẩn), rồi mới hô "Diễn!" (nhảy vào <code>main()</code>). <b>Nhớ nhé: nạp, dọn stack, chừa heap, mở I/O, rồi mới chạy.</b></p>
+      <p class="en-only" lang="en">The book lists the steps. <i>First</i>, load the code and static data (e.g. initialized variables) from the executable on disk or SSD into the process's address space. <i>Second</i>, allocate memory for the run-time <b>stack</b> and initialize it with the parameters to <code>main()</code> — namely <code>argc</code> and the <code>argv</code> array. <i>Third</i>, possibly allocate some memory for the <b>heap</b>, where C programs request dynamic memory via <code>malloc()</code> and release it via <code>free()</code>; the heap starts small and the OS may grant more as the program asks. <i>Fourth</i>, initialize I/O — in UNIX each process by default has three open file descriptors, for standard input, output and error. Finally, the OS jumps to the entry point, <code>main()</code>, transferring control of the CPU to the new process.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bất kỳ chương trình C nào đọc <code>argv[1]</code> hay in ra <code>stdout</code> mà không cần tự mở gì — đó là nhờ hệ điều hành đã chuẩn bị sẵn ngăn xếp và ba bộ mô tả tệp trước khi <code>main()</code> chạy.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Chương trình in được chữ ra màn hình ngay từ dòng đầu tiên — vì "loa" đã được bật sẵn.</span>
+        <span class="en-only" lang="en">Any C program that reads <code>argv[1]</code> or prints to <code>stdout</code> without opening anything itself — the OS prepared the stack and the three file descriptors before <code>main()</code> ran.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nạp háo hức và nạp lười</span><span class="en-only" lang="en">Eager versus lazy loading</span></h4>
+          <p><span class="vi-only">Hệ điều hành đời đầu (hoặc đơn giản) nạp <i>háo hức</i> (<span lang="en">eagerly</span>) — toàn bộ chương trình trước khi chạy; hệ điều hành hiện đại nạp <i>lười</i> (<span lang="en">lazily</span>) — chỉ nạp từng mảnh mã hay dữ liệu khi cần trong lúc chạy. Sách nói rõ muốn hiểu thật sự cách nạp lười hoạt động thì phải đợi tới phân trang và hoán đổi (<span lang="en">swapping</span>) trong phần ảo hoá bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Early (or simple) operating systems load <i>eagerly</i> — the whole program before it runs; modern OSes load <i>lazily</i> — pieces of code or data only as they are needed during execution. The book says that truly understanding lazy loading requires the paging and swapping machinery covered later under memory virtualization.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cú nhảy vào main() không tầm thường</span><span class="en-only" lang="en">The jump to main() is not trivial</span></h4>
+          <p><span class="vi-only">Sách ghi rằng việc nhảy vào <code>main()</code> diễn ra "qua một cơ chế chuyên biệt" sẽ được bàn ở chương kế tiếp về cơ chế. Lý do: hệ điều hành phải trao CPU cho mã người dùng nhưng vẫn giữ được khả năng giành lại quyền điều khiển — đúng đề tài "thực thi trực tiếp có giới hạn".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes that jumping to <code>main()</code> happens "through a specialized mechanism" discussed in the next mechanism chapter. The reason: the OS must hand the CPU to user code while keeping the ability to take control back — precisely the topic of "limited direct execution".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tiến trình đã ra đời và bắt đầu chạy. Nhưng nó không chạy liền một mạch: có lúc nó giữ CPU, có lúc phải nhường, có lúc phải đứng chờ đĩa. Sách gọi những tình huống ấy là <b>trạng thái tiến trình</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Diễn viên đã lên sân khấu. Nhưng không phải lúc nào cũng đang nói: có lúc đứng chờ tới lượt thoại, có lúc phải đợi người mang đạo cụ ra. <b>Nhớ nhé: tiến trình không chạy liên tục — nó đổi qua lại giữa vài trạng thái.</b></p>
+    <p class="en-only" lang="en">The process is born and running. But it does not run in one unbroken stretch: sometimes it holds the CPU, sometimes it must yield, sometimes it must wait for the disk. The book calls these situations <b>process states</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="states-structures" aria-labelledby="states-structures-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="states-structures-title">
+      <span class="standard-copy">Ba trạng thái, các bước chuyển, và cuốn sổ mà hệ điều hành ghi về mỗi tiến trình</span>
+      <span class="easy-only">Tiến trình đang làm gì, và hệ điều hành ghi sổ ra sao</span>
+      <span class="en-only" lang="en">Three states, the transitions between them, and the ledger the OS keeps on every process</span>
+    </h2>
+    <p class="standard-copy">Theo sách, ý niệm rằng tiến trình có thể ở một trong vài trạng thái đã xuất hiện từ các hệ thống máy tính rất sớm. Trong cách nhìn đơn giản hoá, có ba trạng thái: <b>Running</b> (đang thực thi lệnh trên một bộ xử lý), <b>Ready</b> (sẵn sàng chạy nhưng hệ điều hành chưa chọn nó lúc này), và <b>Blocked</b> (đã thực hiện một thao tác khiến nó không sẵn sàng cho tới khi một sự kiện khác xảy ra — ví dụ điển hình là gửi yêu cầu I/O tới đĩa).<span class="cite"><a href="#ref-1">1</a></span> Để theo dõi tất cả, hệ điều hành — vốn cũng là một chương trình — giữ những cấu trúc dữ liệu riêng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ở phòng khám, mỗi bệnh nhân luôn ở một trong ba tình trạng: đang được bác sĩ khám (đang chạy), đang ngồi ghế chờ gọi tên (sẵn sàng), hoặc đang đi chụp X-quang chưa có kết quả (bị chặn). Cô y tá giữ một cuốn sổ ghi ai đang ở đâu. <b>Nhớ nhé: đang khám, chờ gọi tên, chờ kết quả — và một cuốn sổ ghi tất cả.</b></p>
+    <p class="en-only" lang="en">According to the book, the idea that a process can be in one of several states arose in very early computer systems. In a simplified view there are three: <b>Running</b> (executing instructions on a processor), <b>Ready</b> (ready to run but the OS has chosen not to run it at this moment), and <b>Blocked</b> (it has performed an operation that makes it not ready until some other event occurs — the classic example is initiating an I/O request to a disk).<span class="cite"><a href="#ref-1">1</a></span> To keep track of everything, the OS — itself a program — maintains its own data structures.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Chuyển từ Ready sang Running nghĩa là tiến trình được <b>lập lịch</b> (<span lang="en">scheduled</span>); chuyển ngược lại là bị <b>bỏ lịch</b> (<span lang="en">descheduled</span>) — cả hai do hệ điều hành tuỳ ý quyết định. Khi đã Blocked (chẳng hạn vì khởi tạo I/O), tiến trình nằm yên tới khi sự kiện xảy ra (I/O hoàn tất); lúc đó nó chuyển về <i>Ready</i>, và có thể ngay lập tức sang Running nếu hệ điều hành quyết định vậy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Hệ điều hành gọi tên ai thì người đó vào khám; hết lượt thì ra ghế chờ. Ai đi chụp X-quang thì khi có kết quả sẽ quay về <i>ghế chờ</i>, chứ không tự xông vào phòng khám. <b>Nhớ nhé: xong việc chờ thì về ghế chờ, không chen thẳng vào chạy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Moving from Ready to Running means the process has been <b>scheduled</b>; moving back means it has been <b>descheduled</b> — both at the OS's discretion. Once Blocked (e.g. by initiating I/O), the process stays so until the event occurs (I/O completion); it then moves to <i>Ready</i>, and potentially straight to Running if the OS so decides.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Ready ──scheduled──▶ Running<br>Running ──descheduled──▶ Ready<br>Running ──I/O: initiate──▶ Blocked<br>Blocked ──I/O: done──▶ Ready</p>
+      <p class="easy-only">ghế chờ → được gọi → đang khám<br>đang khám → hết lượt → ghế chờ<br>đang khám → đi chụp phim → chờ kết quả<br>có kết quả → về ghế chờ</p>
+      <p class="en-only" lang="en">Ready ──scheduled──▶ Running<br>Running ──descheduled──▶ Ready<br>Running ──I/O: initiate──▶ Blocked<br>Blocked ──I/O: done──▶ Ready</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">running · ready · blocked</span>
+      <h3>
+        <span class="standard-copy">Đọc hai bản vết: chỉ CPU, và CPU xen I/O</span>
+        <span class="easy-only">Hai ví dụ: có chờ I/O và không chờ I/O</span>
+        <span class="en-only" lang="en">Reading two traces: CPU only, and CPU mixed with I/O</span>
+      </h3>
+      <p class="standard-copy">Sách dùng hai bảng vết với hai tiến trình. Ở Hình 4.3, cả hai chỉ dùng CPU: Process<sub>0</sub> chạy bốn nhịp trong khi Process<sub>1</sub> ở Ready, rồi Process<sub>1</sub> chạy bốn nhịp — tổng cộng tám nhịp. Ở Hình 4.4, Process<sub>0</sub> chạy ba nhịp rồi khởi tạo I/O và bị Blocked; hệ điều hành nhận ra nó không dùng CPU nên cho Process<sub>1</sub> chạy; trong lúc đó I/O hoàn tất, Process<sub>0</sub> về Ready; Process<sub>1</sub> xong thì Process<sub>0</sub> chạy nốt — hết mười nhịp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai người cùng dùng một máy tính. Nếu cả hai chỉ cần máy tính, người này làm xong thì tới người kia. Nhưng nếu người thứ nhất phải đi in tài liệu (chờ máy in), người thứ hai tranh thủ dùng máy tính luôn, không để máy ngồi không. <b>Nhớ nhé: ai đang phải chờ thì nhường CPU cho người khác dùng.</b></p>
+      <p class="en-only" lang="en">The book uses two traces with two processes. In Figure 4.3 both only use the CPU: Process<sub>0</sub> runs for four ticks while Process<sub>1</sub> sits Ready, then Process<sub>1</sub> runs four ticks — eight in total. In Figure 4.4, Process<sub>0</sub> runs three ticks, then initiates an I/O and becomes Blocked; the OS sees it is not using the CPU and runs Process<sub>1</sub>; meanwhile the I/O completes and Process<sub>0</sub> returns to Ready; when Process<sub>1</sub> finishes, Process<sub>0</sub> runs to completion — ten ticks in all.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập mô phỏng <code>process-run.py</code> đi kèm chương cho bạn tự dựng những bản vết như vậy, với các trạng thái RUNNING, READY, BLOCKED và DONE.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Có một chương trình mô phỏng nhỏ đi kèm chương để bạn tự thử các trạng thái này.</span>
+        <span class="en-only" lang="en">The chapter's simulation homework, <code>process-run.py</code>, lets you build such traces yourself, with the states RUNNING, READY, BLOCKED and DONE.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai quyết định ẩn trong bản vết</span><span class="en-only" lang="en">Two decisions hidden in the trace</span></h4>
+          <p><span class="vi-only">Sách chỉ ra ngay ví dụ đơn giản này đã chứa hai quyết định của hệ điều hành. Thứ nhất, chạy Process<sub>1</sub> khi Process<sub>0</sub> chờ I/O — tăng mức sử dụng tài nguyên vì giữ CPU bận. Thứ hai, <i>không</i> chuyển lại sang Process<sub>0</sub> khi I/O của nó xong — và sách thừa nhận không rõ đó có phải quyết định tốt hay không, để ngỏ cho người đọc. Những quyết định này thuộc về bộ lập lịch, chủ đề của vài chương sau.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book points out that even this simple example contains two OS decisions. First, running Process<sub>1</sub> while Process<sub>0</sub> waits on I/O — improving resource utilization by keeping the CPU busy. Second, <i>not</i> switching back to Process<sub>0</sub> when its I/O completes — and the book admits it is not clear whether that is a good decision, leaving the question to the reader. Such decisions belong to the scheduler, the topic of a few chapters later.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bài tập biến câu hỏi thành thí nghiệm</span><span class="en-only" lang="en">The homework turns the question into an experiment</span></h4>
+          <p><span class="vi-only">Phần bài tập của sách cho phép bật cờ <code>-I IO_RUN_IMMEDIATE</code> hoặc <code>IO_RUN_LATER</code> để so sánh chính hai lựa chọn trên, và cờ <code>-S SWITCH_ON_IO</code> / <code>SWITCH_ON_END</code> để thấy điều gì xảy ra khi hệ thống không chịu chuyển tiến trình lúc một tiến trình đang chờ I/O.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">The book's homework lets you set <code>-I IO_RUN_IMMEDIATE</code> or <code>IO_RUN_LATER</code> to compare exactly those two choices, and <code>-S SWITCH_ON_IO</code> / <code>SWITCH_ON_END</code> to see what happens when the system refuses to switch while a process waits on I/O.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">process list · PCB</span>
+      <h3>
+        <span class="standard-copy">Danh sách tiến trình và khối điều khiển tiến trình (PCB)</span>
+        <span class="easy-only">Cuốn sổ ghi tên mọi tiến trình</span>
+        <span class="en-only" lang="en">The process list and the process control block (PCB)</span>
+      </h3>
+      <p class="standard-copy">Hệ điều hành giữ một <b>danh sách tiến trình</b> (<span lang="en">process list</span>, còn gọi là <span lang="en">task list</span>) cho mọi tiến trình đang sẵn sàng, cùng thông tin về tiến trình đang chạy; nó cũng phải theo dõi các tiến trình bị chặn để khi một sự kiện I/O hoàn tất thì đánh thức đúng tiến trình. Sách gọi đây là cấu trúc dữ liệu quan trọng đầu tiên trong sách. Cấu trúc lưu thông tin về <i>một</i> tiến trình đôi khi được gọi là <b>Process Control Block</b> (PCB) — "một cách gọi hoa mỹ cho một <span lang="en">struct</span> C" — hay <b>process descriptor</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only">Mỗi tiến trình có một "hồ sơ bệnh án" (PCB) ghi: tên, số thứ tự, đang ở tình trạng nào, và nó đang dở tay ở đâu. Tất cả hồ sơ gom lại thành một cuốn sổ (danh sách tiến trình). Khi kết quả X-quang về, y tá lật sổ tìm đúng người mà gọi. <b>Nhớ nhé: PCB là hồ sơ của một tiến trình; danh sách tiến trình là cả chồng hồ sơ.</b></p>
+      <p class="en-only" lang="en">The OS keeps a <b>process list</b> (also called a task list) of all ready processes, plus information about which one is running; it must also track blocked processes so that when an I/O event completes it wakes the right one. The book calls this the first important data structure of its notes. The structure holding information about a <i>single</i> process is sometimes called a <b>Process Control Block</b> (PCB) — "a fancy way of talking about a C structure" — or a <b>process descriptor</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lệnh <code>ps</code> hay trình quản lý tác vụ chỉ đơn giản là đọc và hiển thị cuốn sổ này: PID, trạng thái, thời gian CPU của từng tiến trình.</span>
+        <span class="easy-only">Mở trình quản lý tác vụ là đang lật cuốn sổ của hệ điều hành.</span>
+        <span class="en-only" lang="en">The <code>ps</code> command or a task manager simply reads and displays this ledger: each process's PID, state and CPU time.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Cấu trúc proc của xv6</span><span class="en-only" lang="en">xv6's proc structure</span></h4>
+          <p><span class="vi-only">Hình 4.5 của sách trích cấu trúc <code>struct proc</code> của hạt nhân dạy học xv6: vùng nhớ và kích thước của tiến trình, ngăn xếp nhân, trạng thái, <code>pid</code>, con trỏ tới tiến trình cha, kênh đang ngủ, cờ đã bị giết, mảng tệp đang mở, thư mục hiện hành, <b>ngữ cảnh thanh ghi</b> (<code>struct context</code>) và <span lang="en">trap frame</span>. Sách lưu ý các cấu trúc tương tự trong Linux, Mac OS X hay Windows phức tạp hơn nhiều.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's Figure 4.5 reproduces the <code>struct proc</code> of the teaching kernel xv6: the process's memory and size, kernel stack, state, <code>pid</code>, parent pointer, sleep channel, killed flag, open-file array, current directory, <b>register context</b> (<code>struct context</code>) and trap frame. The book notes the equivalent structures in Linux, Mac OS X or Windows are much more complex.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ghi chú phiên bản: hình trong sách và mã xv6 hiện tại</span><span class="en-only" lang="en">Version note: the book's figure vs current xv6 source</span></h4>
+          <p><span class="vi-only">Sách nói rõ mình dùng một phiên bản xv6 cũ (2012), nên ví dụ có thể không khớp mã mới nhất.<span class="cite"><a href="#ref-1">1</a></span> Thật vậy: Hình 4.5 liệt kê tám thanh ghi trong <code>struct context</code> và trường <code>char *mem</code>, còn tệp <code>proc.h</code> trong kho <span lang="en">xv6-public</span> hiện tại chỉ lưu năm thanh ghi (<code>edi, esi, ebx, ebp, eip</code>), thay <code>mem</code> bằng con trỏ bảng trang <code>pgdir</code>, và đặt tên enum là <code>procstate</code>.<span class="cite"><a href="#ref-3">3</a></span> Trang này theo hình của sách ở thân bài; danh sách sáu trạng thái (<code>UNUSED, EMBRYO, SLEEPING, RUNNABLE, RUNNING, ZOMBIE</code>) thì giống nhau ở cả hai.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book states it uses an older xv6 version (2012), so examples may not match the latest source.<span class="cite"><a href="#ref-1">1</a></span> Indeed: Figure 4.5 lists eight registers in <code>struct context</code> and a <code>char *mem</code> field, while <code>proc.h</code> in the current xv6-public repository saves only five registers (<code>edi, esi, ebx, ebp, eip</code>), replaces <code>mem</code> with a page-table pointer <code>pgdir</code>, and names the enum <code>procstate</code>.<span class="cite"><a href="#ref-3">3</a></span> This page follows the book's figure in the main text; the list of six states (<code>UNUSED, EMBRYO, SLEEPING, RUNNABLE, RUNNING, ZOMBIE</code>) is the same in both.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">initial · zombie</span>
+      <h3>
+        <span class="standard-copy">Ngoài ba trạng thái: trạng thái khởi tạo và trạng thái "zombie"</span>
+        <span class="easy-only">Lúc mới sinh và lúc đã xong nhưng chưa dọn</span>
+        <span class="en-only" lang="en">Beyond three states: the initial state and the "zombie" state</span>
+      </h3>
+      <p class="standard-copy">Cấu trúc xv6 cho thấy còn những trạng thái khác. Một hệ thống có thể có trạng thái <i>khởi tạo</i> khi tiến trình đang được tạo ra. Và có trạng thái <i>cuối</i>: tiến trình đã thoát nhưng chưa được dọn dẹp — trên các hệ UNIX gọi là trạng thái <b>zombie</b>. Trạng thái này hữu ích vì cho phép tiến trình khác (thường là tiến trình cha) xem mã trả về để biết tiến trình con chạy thành công hay không — trên UNIX thường trả 0 khi thành công, khác 0 khi không. Khi xong, tiến trình cha gọi một lệnh cuối như <code>wait()</code> để chờ con kết thúc và báo hệ điều hành dọn các cấu trúc dữ liệu liên quan.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi một bạn học sinh làm bài xong, bạn ấy chưa về ngay mà ngồi chờ cô giáo đến xem điểm. Chỉ khi cô giáo (tiến trình cha) đến xem kết quả rồi gật đầu, bạn mới được về và chỗ ngồi mới được dọn. Lúc "đã xong nhưng chưa về" ấy chính là trạng thái zombie. <b>Nhớ nhé: zombie là đã xong việc, chỉ chờ cha mẹ đến nhận kết quả.</b></p>
+      <p class="en-only" lang="en">The xv6 structure shows there are other states. A system may have an <i>initial</i> state the process is in while being created. And there is a <i>final</i> state: the process has exited but has not yet been cleaned up — in UNIX-based systems, the <b>zombie</b> state. It is useful because it lets another process (usually the parent) examine the return code to see whether the child succeeded — UNIX programs usually return zero on success and non-zero otherwise. When done, the parent makes one final call such as <code>wait()</code> to wait for the child's completion and tell the OS it may clean up the related data structures.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một tiến trình đã thoát mà vẫn chiếm một mục trong bảng tiến trình — đó là zombie, còn nằm đó cho tới khi tiến trình cha gọi <code>wait()</code> đọc trạng thái thoát; nếu cha không bao giờ gọi, mục ấy bị rò rỉ.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Một tiến trình đã xong mà vẫn còn tên trong danh sách — đó là zombie đang chờ cha đến nhận.</span>
+        <span class="en-only" lang="en">When a process has exited yet still occupies an entry in the process table — a zombie, which stays until its parent calls <code>wait()</code> to read the exit status; if the parent never does, that entry leaks.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ba trạng thái hay năm? Các sách đếm khác nhau</span><span class="en-only" lang="en">Three states or five? Texts count differently</span></h4>
+          <p><span class="vi-only">OSTEP chủ ý dùng một mô hình <i>giản lược</i> ba trạng thái (Running, Ready, Blocked), rồi mới nói thêm trạng thái khởi tạo và trạng thái cuối.<span class="cite"><a href="#ref-1">1</a></span> Nhiều tài liệu khác trình bày mô hình năm trạng thái — <i>created/new, ready, running, blocked, terminated</i> — và còn thêm các trạng thái "bị hoán ra" (<span lang="en">swapped out</span>) ở hệ có bộ nhớ ảo.<span class="cite"><a href="#ref-4">4</a></span> Hai cách đếm không mâu thuẫn: đó là hai mức chi tiết của cùng một ý. Trang này theo cách trình bày của sách ở thân bài.</span><span class="en-only" lang="en">OSTEP deliberately uses a <i>simplified</i> three-state model (Running, Ready, Blocked), then adds the initial and final states.<span class="cite"><a href="#ref-1">1</a></span> Many other sources present a five-state model — <i>created/new, ready, running, blocked, terminated</i> — and add "swapped out" states on virtual-memory systems.<span class="cite"><a href="#ref-4">4</a></span> The two counts do not conflict: they are two levels of detail of one idea. This page follows the book's presentation in the main text.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Một chú thích hài hước</span><span class="en-only" lang="en">A humorous footnote</span></h4>
+          <p><span class="vi-only">Sách đùa trong chú thích rằng zombie trong hệ điều hành, cũng như zombie thật, khá dễ "hạ", dù người ta thường khuyên dùng những kỹ thuật khác nhau. Câu đùa có ý: dọn một zombie chỉ cần tiến trình cha thu nhận trạng thái thoát của nó.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book jokes in a footnote that OS zombies, like real ones, are relatively easy to kill, though different techniques are usually recommended. The joke has a point: clearing a zombie just requires the parent to collect its exit status.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="misconceptions-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chương trình và tiến trình là một”</span>
+          <span class="en-only" lang="en">“A program and a process are the same thing”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> tệp thực thi trên đĩa chính là tiến trình.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> chương trình là thứ "vô hồn" trên đĩa; tiến trình là chương trình đang chạy, cùng toàn bộ trạng thái máy — bộ nhớ, thanh ghi, tệp đang mở — mà hệ điều hành dựng lên cho nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the executable on disk is the process.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> a program is a lifeless thing on disk; a process is the program running, together with all the machine state — memory, registers, open files — the OS sets up for it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“I/O xong thì tiến trình chạy lại ngay”</span>
+          <span class="en-only" lang="en">“When I/O completes, the process runs again at once”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> Blocked chuyển thẳng sang Running khi I/O hoàn tất.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> tiến trình chuyển về <i>Ready</i>; chạy lại lúc nào là quyết định của hệ điều hành. Ở Hình 4.4, Process<sub>0</sub> phải chờ tới khi Process<sub>1</sub> xong.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> Blocked goes straight to Running when the I/O finishes.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the process moves to <i>Ready</i>; when it runs again is the OS's decision. In Figure 4.4, Process<sub>0</sub> waits until Process<sub>1</sub> is done.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hệ điều hành nạp hết chương trình rồi mới chạy”</span>
+          <span class="en-only" lang="en">“The OS loads the whole program before running it”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mọi byte của chương trình phải vào bộ nhớ trước lệnh đầu tiên.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> đó là cách nạp háo hức của hệ đời đầu; hệ điều hành hiện đại nạp lười, chỉ đưa mảnh mã hay dữ liệu vào khi cần.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> every byte of the program must be in memory before the first instruction.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> that is the eager loading of early systems; modern OSes load lazily, bringing in pieces of code or data only as needed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="self-check" aria-labelledby="self-check-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="self-check-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm trừu tượng tiến trình</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the process abstraction</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã có bộ từ vựng nền cho phần Ảo hoá — đủ để bước sang API tiến trình thật của UNIX ở chương kế tiếp.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you hold the basic vocabulary of the Virtualization piece — enough to move on to the real UNIX process API in the next chapter.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Tiến trình khác chương trình ở điểm nào? Ba thành phần của trạng thái máy là gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao PC và con trỏ ngăn xếp được sách gọi là những thanh ghi "đặc biệt"?</p>
+      </li>
+      <li>
+        <p>Chia sẻ theo thời gian khác chia sẻ theo không gian thế nào? Cho một tài nguyên ví dụ cho mỗi loại.</p>
+        <p class="deep-only">Gợi ý sâu hơn: cái giá của việc chia sẻ CPU theo thời gian là gì?</p>
+      </li>
+      <li>
+        <p>Phân biệt cơ chế và chính sách bằng phép thử "làm thế nào" / "cái nào". Chuyển ngữ cảnh thuộc loại nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: tách hai thứ này mang lại lợi ích gì khi muốn đổi thuật toán lập lịch?</p>
+      </li>
+      <li>
+        <p>Kể các bước hệ điều hành làm để biến một chương trình trên đĩa thành tiến trình đang chạy.</p>
+        <p class="deep-only">Gợi ý sâu hơn: nạp háo hức và nạp lười khác nhau thế nào, và vì sao muốn hiểu nạp lười phải đợi tới phân trang?</p>
+      </li>
+      <li>
+        <p>Vẽ sơ đồ ba trạng thái và bốn bước chuyển. Khi I/O hoàn tất, tiến trình chuyển sang trạng thái nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trạng thái zombie dùng để làm gì, và ai kết thúc nó?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Chương trình nằm trên đĩa và tiến trình khác nhau ra sao?</p></li>
+      <li><p>Làm sao một CPU có thể trông như nhiều CPU?</p></li>
+      <li><p>"Cách đổi" và "chọn ai" — cái nào là cơ chế, cái nào là chính sách?</p></li>
+      <li><p>Hệ điều hành chuẩn bị những gì trước khi cho chương trình chạy?</p></li>
+      <li><p>Ba trạng thái của một tiến trình là gì?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>How does a process differ from a program? What are the three parts of machine state?</p></li>
+      <li><p>How does time sharing differ from space sharing? Give an example resource for each.</p></li>
+      <li><p>Distinguish mechanism from policy with the "how" / "which" test. Which one is a context switch?</p></li>
+      <li><p>List the steps the OS takes to turn a program on disk into a running process.</p></li>
+      <li><p>Draw the three states and four transitions. When an I/O completes, which state does the process enter?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="closing-thoughts" aria-labelledby="closing-thoughts-title">
+  <p class="eyebrow" id="closing-thoughts-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Tiến trình, nói gọn, là <span class="closing-accent">một chương trình đang chạy</span>: được mô tả trọn bằng bộ nhớ, thanh ghi và I/O của nó, được sinh ra khi hệ điều hành nạp mã và dọn sẵn stack, heap, I/O, và luôn ở một trong các trạng thái <span class="closing-accent">Running, Ready, Blocked</span>. Bằng cách luân phiên các tiến trình — <span class="closing-accent">cơ chế lo "làm thế nào", chính sách lo "chạy ai"</span> — hệ điều hành ảo hoá CPU. Các chương kế tiếp sẽ đi vào từng nửa của cặp ấy.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Tiến trình là <span class="closing-accent">chương trình đã thức dậy</span>. Nó có bàn làm việc riêng, lúc thì đang làm, lúc thì chờ lượt, lúc thì chờ việc khác xong — <span class="closing-accent">đang chạy, sẵn sàng, bị chặn</span>. Hệ điều hành cho chúng thay phiên thật nhanh để một CPU trông như nhiều CPU, và ghi tất cả vào một cuốn sổ. <b>Nhớ nhé: một CPU thay phiên thật nhanh trông như nhiều CPU.</b></p>
+    <p class="en-only" lang="en">A process, in short, is <span class="closing-accent">a running program</span>: fully described by its memory, registers and I/O, born when the OS loads its code and prepares a stack, a heap and I/O, and always in one of the states <span class="closing-accent">Running, Ready, Blocked</span>. By rotating processes — <span class="closing-accent">mechanism handles "how", policy handles "which"</span> — the OS virtualizes the CPU. The coming chapters take up each half of that pair.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-2-introduction-to-operating-systems.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 2 · Giới thiệu hệ điều hành</span>
+    <span class="nav-title en-only" lang="en">Chapter 2 · Introduction to Operating Systems</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-5-interlude-process-api.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 5 · Xen giữa: API tiến trình</span>
+    <span class="nav-title en-only" lang="en">Chapter 5 · Interlude: Process API</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 4, “The Abstraction: The Process” (Phần I · Ảo hoá). Sách được tác giả cung cấp miễn phí theo từng chương tại pages.cs.wisc.edu/~remzi/OSTEP/.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 4, “The Abstraction: The Process” (Part I · Virtualization). The authors make the book freely available chapter by chapter at pages.cs.wisc.edu/~remzi/OSTEP/.<span class="cite"><a href="#ref-1">1</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn chương và việc chia ba cụm khái niệm trên trang này là của trang, không phải của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the chapter selection and this page's three concept clusters are the page's own arrangement, not the authors'.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018 — ch. 4 “The Abstraction: The Process” (per-chapter PDF, 13 pp.; includes the homework questions). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Remzi H. Arpaci-Dusseau, “ostep-homework / cpu-intro — process-run.py README” (simulator for process states RUNNING, READY, BLOCKED, DONE). GitHub. <a href="https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/cpu-intro" target="_blank" rel="noopener noreferrer">github.com/remzi-arpacidusseau/ostep-homework/tree/master/cpu-intro</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Russ Cox, Frans Kaashoek, Robert Morris et al., “xv6-public — proc.h” (current <code>struct context</code>, <code>enum procstate</code>, <code>struct proc</code>; repository state at time of access). GitHub. <a href="https://github.com/mit-pdos/xv6-public/blob/master/proc.h" target="_blank" rel="noopener noreferrer">github.com/mit-pdos/xv6-public/blob/master/proc.h</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Process state” (created, ready, running, blocked, terminated; zombie until the parent calls wait; swapped-out states). Wikipedia. <a href="https://en.wikipedia.org/wiki/Process_state" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Process_state</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“Process control block” (PCB, also called a process descriptor; stored by the kernel in a process table). Wikipedia. <a href="https://en.wikipedia.org/wiki/Process_control_block" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Process_control_block</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-2-introduction-to-operating-systems.html">chapter 2</a>
+      <a href="chapter-5-interlude-process-api.html">chapter 5</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

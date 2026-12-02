@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 30 · Biến điều kiện — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 30 “Condition Variables” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): vì sao quay vòng chờ là lãng phí, wait() và signal() cùng khoá và biến trạng thái, ngữ nghĩa Mesa và quy tắc luôn dùng while, bài toán sản xuất/tiêu thụ (bộ đệm có giới hạn) qua bốn bước từ hỏng đến đúng với hai biến điều kiện, điều kiện bao phủ và broadcast, đánh thức giả. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.30";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 30 · Condition Variables</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 30 · Biến điều kiện</span>
+      <span class="en-only" lang="en">Chapter 30 · Condition Variables</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Chờ cho đúng cách: ngủ trên một hàng đợi, thức dậy thì kiểm lại</span>
+      <span class="easy-only">Đừng đứng canh mãi — hãy đi ngủ và nhờ người gọi dậy</span>
+      <span class="en-only" lang="en">Waiting the right way: sleep on a queue, re-check when you wake</span>
+    </h1>
+
+    <p class="standard-copy">Chương 28 đã dựng xong <b>khoá</b> (<span lang="en">lock</span>). Nhưng hai tác giả mở chương 30 bằng một nhận xét: khoá không phải là nguyên thuỷ duy nhất cần có để viết chương trình đồng thời. Rất thường xuyên, một luồng cần <i>chờ</i> cho một điều kiện trở thành đúng rồi mới đi tiếp — ví dụ luồng cha chờ luồng con chạy xong, việc thường gọi là <code>join()</code>.<span class="cite"><a href="#ref-1">1</a></span> Cách ngây thơ là quay vòng kiểm tra một biến chung; nó "nói chung là chạy", nhưng cực kỳ lãng phí vì luồng cha đốt thời gian CPU trong khi chờ. Câu hỏi trung tâm (<span lang="en">the crux</span>) của chương vì thế là: một luồng nên chờ một điều kiện như thế nào?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bạn chờ bánh trong lò nướng. Cách dở là đứng dán mắt vào cửa lò suốt nửa tiếng — mỏi chân, chẳng làm được gì khác. Cách hay là đi nghỉ, và cài chuông để lò "gọi" bạn khi bánh chín. Biến điều kiện chính là cái chuông đó cho các luồng trong máy tính. <b>Nhớ nhé: đừng đứng canh — hãy ngủ và nhờ người gọi dậy.</b></p>
+    <p class="en-only" lang="en">Chapter 28 finished building the <b>lock</b>. Yet the authors open Chapter 30 by noting that locks are not the only primitive needed to build concurrent programs. Very often a thread must <i>wait</i> for some condition to become true before it continues — for example, a parent thread waiting for a child to finish, often called a <code>join()</code>.<span class="cite"><a href="#ref-1">1</a></span> The naive approach spins on a shared variable; it "will generally work", but it is hugely inefficient because the parent burns CPU time while waiting. The chapter's crux is therefore: how should a thread wait for a condition?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Sách nói rõ việc quay vòng không chỉ lãng phí mà "trong một số trường hợp, có thể sai".<span class="cite"><a href="#ref-1">1</a></span> Lý do sâu nhất là ở chương 28: trên một CPU, luồng đang quay vòng chiếm đúng tài nguyên mà luồng con cần để làm cho điều kiện thành đúng. Biến điều kiện giải quyết bằng cách đưa luồng chờ <i>ra khỏi</i> danh sách sẵn sàng chạy, để CPU dành cho luồng sẽ thay đổi trạng thái. Về lịch sử, sách lần ý tưởng về tới "private semaphores" của Dijkstra, còn cái tên "condition variable" do Hoare đặt trong công trình về <span lang="en">monitor</span>.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book states that spinning is not only wasteful but "in some cases, can be incorrect".<span class="cite"><a href="#ref-1">1</a></span> The deepest reason goes back to Chapter 28: on one CPU, a spinning thread occupies exactly the resource the child needs to make the condition true. A condition variable fixes this by taking the waiting thread <i>off</i> the ready list, leaving the CPU to the thread that will change the state. Historically, the book traces the idea to Dijkstra's "private semaphores", while the name "condition variable" came from Hoare's work on monitors.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> biến điều kiện là một <b>hàng đợi tường minh</b> để luồng tự ngủ khi trạng thái chưa như ý và được đánh thức khi luồng khác thay đổi trạng thái; nó chỉ dùng đúng khi đi cùng ba thứ — một <b>biến trạng thái</b> ghi lại điều đang được chờ, một <b>khoá</b> được giữ khi gọi <code>wait</code>/<code>signal</code>, và một vòng <b><code>while</code></b> kiểm lại điều kiện sau khi thức dậy, vì theo ngữ nghĩa Mesa tín hiệu chỉ là một <i>gợi ý</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> muốn chờ, hãy ghi rõ mình chờ cái gì (một tờ giấy ghi chú), khoá cửa khi xem tờ giấy, rồi đi ngủ. Khi được gọi dậy, <i>đọc lại tờ giấy</i> trước khi làm — vì có thể ai đó đã lấy mất phần của bạn. <b>Nhớ nhé: ghi chú + khoá + đọc lại sau khi thức = chờ đúng cách.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a condition variable is an <b>explicit queue</b> on which a thread puts itself to sleep when program state is not as desired and from which it is woken when another thread changes that state; it is used correctly only together with three things — a <b>state variable</b> recording what is being waited for, a <b>lock</b> held when calling <code>wait</code>/<code>signal</code>, and a <b><code>while</code></b> loop that re-checks the condition after waking, because under Mesa semantics a signal is only a <i>hint</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: biến điều kiện ở trung tâm; nó cần biến trạng thái ghi điều đang chờ, khoá được giữ khi wait và signal, và vòng while kiểm lại điều kiện sau khi thức. Diagram: the condition variable sits at the centre; it needs a state variable recording what is awaited, a lock held across wait and signal, and a while loop that re-checks the condition after waking.">
+    <div class="core">
+      <b>condition variable</b>
+      <small class="standard-copy">Hàng đợi tường minh: <code>wait()</code> để ngủ, <code>signal()</code> để đánh thức</small>
+      <small class="easy-only">Phòng chờ có chuông gọi</small>
+      <small class="en-only" lang="en">An explicit queue: <code>wait()</code> to sleep, <code>signal()</code> to wake</small>
+    </div>
+
+    <div class="node">
+      <b>state variable · biến trạng thái</b>
+      <small class="standard-copy">Ghi lại điều luồng đang chờ (<code>done</code>, <code>count</code>) — tín hiệu không có trí nhớ</small>
+      <small class="easy-only">Tờ giấy ghi "bánh chín chưa"</small>
+      <small class="en-only" lang="en">Records what threads wait for (<code>done</code>, <code>count</code>) — signals have no memory</small>
+    </div>
+
+    <div class="node">
+      <b>mutex · khoá</b>
+      <small class="standard-copy">Giữ khi gọi <code>wait</code> và <code>signal</code>; <code>wait</code> nhả và lấy lại nó</small>
+      <small class="easy-only">Khoá cửa khi đọc và sửa tờ giấy</small>
+      <small class="en-only" lang="en">Held when calling <code>wait</code> and <code>signal</code>; <code>wait</code> releases and re-acquires it</small>
+    </div>
+
+    <div class="node">
+      <b>while, not if</b>
+      <small class="standard-copy">Thức dậy thì kiểm lại — ngữ nghĩa Mesa không bảo đảm gì</small>
+      <small class="easy-only">Dậy rồi thì đọc lại tờ giấy</small>
+      <small class="en-only" lang="en">Re-check on waking — Mesa semantics guarantee nothing</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#wait-and-signal">
+    <span>01</span>
+    <b class="standard-copy">wait() và signal(): ngủ thay vì quay vòng</b>
+    <b class="easy-only">Đi ngủ và nhờ gọi dậy</b>
+    <b class="en-only" lang="en">wait() and signal(): sleep instead of spin</b>
+  </a>
+  <a href="#bounded-buffer">
+    <span>02</span>
+    <b class="standard-copy">Bài toán sản xuất/tiêu thụ: từ hỏng đến đúng</b>
+    <b class="easy-only">Người làm bánh và người ăn bánh</b>
+    <b class="en-only" lang="en">The producer/consumer problem: from broken to correct</b>
+  </a>
+  <a href="#covering-conditions">
+    <span>03</span>
+    <b class="standard-copy">Điều kiện bao phủ và broadcast</b>
+    <b class="easy-only">Không biết gọi ai thì gọi tất cả</b>
+    <b class="en-only" lang="en">Covering conditions and broadcast</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="wait-and-signal" aria-labelledby="wait-and-signal-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="wait-and-signal-title">
+      <span class="standard-copy">wait() và signal(): ngủ trên một hàng đợi thay vì quay vòng</span>
+      <span class="easy-only">Đi ngủ trong phòng chờ, có người bấm chuông gọi dậy</span>
+      <span class="en-only" lang="en">wait() and signal(): sleeping on a queue instead of spinning</span>
+    </h2>
+    <p class="standard-copy">Sách định nghĩa <b>biến điều kiện</b> (<span lang="en">condition variable</span>) là một hàng đợi tường minh: luồng tự xếp mình vào đó khi một trạng thái thực thi nào đó chưa như mong muốn (<i>chờ</i> trên điều kiện); một luồng khác, khi thay đổi trạng thái ấy, có thể đánh thức một (hoặc nhiều) luồng đang chờ (<i>báo hiệu</i> trên điều kiện).<span class="cite"><a href="#ref-1">1</a></span> Trong POSIX, nó được khai báo bằng kiểu <code>pthread_cond_t</code> (và phải khởi tạo đúng cách), với hai thao tác <code>pthread_cond_wait(c, m)</code> và <code>pthread_cond_signal(c)</code> — sách gọi tắt là <code>wait()</code> và <code>signal()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Biến điều kiện giống một phòng chờ. Ai chưa đến lượt thì vào phòng ngồi ngủ (<code>wait</code>). Ai làm xong việc khiến tình hình thay đổi thì bấm chuông (<code>signal</code>) để gọi một người trong phòng dậy. <b>Nhớ nhé: wait = vào phòng chờ ngủ; signal = bấm chuông gọi một người dậy.</b></p>
+    <p class="en-only" lang="en">The book defines a <b>condition variable</b> as an explicit queue: threads put themselves on it when some state of execution is not as desired (<i>waiting</i> on the condition); another thread, when it changes that state, can wake one (or more) of the waiting threads (<i>signaling</i> on the condition).<span class="cite"><a href="#ref-1">1</a></span> In POSIX it is declared with the type <code>pthread_cond_t</code> (and must be properly initialized), with two operations, <code>pthread_cond_wait(c, m)</code> and <code>pthread_cond_signal(c)</code> — which the book shortens to <code>wait()</code> and <code>signal()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>wait()</code> nhận thêm một khoá và giả định khoá đó <i>đang được giữ</i> khi gọi. Nhiệm vụ của nó là <b>nhả khoá và đưa luồng gọi vào ngủ — một cách nguyên tử</b>; khi luồng thức dậy (sau khi bị luồng khác báo hiệu), nó phải <b>lấy lại khoá</b> trước khi trả về.<span class="cite"><a href="#ref-1">1</a></span> Đặc tả POSIX nói đúng điều này: hàm "nhả mutex một cách nguyên tử" rồi chặn trên biến điều kiện, và khi trả về thành công thì mutex lại thuộc về luồng gọi.<span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Bạn đang giữ chìa khoá phòng làm việc. Khi vào phòng chờ ngủ, bạn <i>cùng một động tác</i> trả chìa khoá ra ngoài cho người khác dùng. Khi được gọi dậy, bạn phải xin lại chìa khoá rồi mới làm tiếp. <b>Nhớ nhé: wait trả chìa khoá lúc ngủ và lấy lại chìa khoá lúc dậy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>wait()</code> also takes a lock and assumes that lock is <i>held</i> when it is called. Its job is to <b>release the lock and put the calling thread to sleep — atomically</b>; when the thread wakes up (after another thread has signaled it), it must <b>re-acquire the lock</b> before returning.<span class="cite"><a href="#ref-1">1</a></span> The POSIX specification says exactly this: the function shall "atomically release mutex" and block on the condition variable, and on successful return the mutex is again owned by the caller.<span class="cite"><a href="#ref-4">4</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">// luồng chờ (thr_join)<br>lock(m);<br>while (done == 0)<br>&nbsp;&nbsp;wait(c, m);&nbsp;&nbsp;// nhả m + ngủ; dậy thì lấy lại m<br>unlock(m);<br><br>// luồng báo (thr_exit)<br>lock(m);<br>done = 1;&nbsp;&nbsp;// đổi trạng thái TRƯỚC<br>signal(c);<br>unlock(m);</p>
+      <p class="easy-only">khoá cửa → xem giấy → chưa xong thì ngủ<br>người kia: khoá cửa → ghi "xong" → bấm chuông</p>
+      <p class="en-only" lang="en">// waiting thread (thr_join)<br>lock(m);<br>while (done == 0)<br>&nbsp;&nbsp;wait(c, m);&nbsp;&nbsp;// release m + sleep; re-acquire on wake<br>unlock(m);<br><br>// signaling thread (thr_exit)<br>lock(m);<br>done = 1;&nbsp;&nbsp;// change state FIRST<br>signal(c);<br>unlock(m);</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">spin-based waiting</span>
+      <h3>
+        <span class="standard-copy">Quay vòng chờ — chạy được, nhưng đốt CPU</span>
+        <span class="easy-only">Đứng canh cửa lò — mỏi mà vô ích</span>
+        <span class="en-only" lang="en">Spin-based waiting — it works, but it burns CPU</span>
+      </h3>
+      <p class="standard-copy">Lời giải đầu tiên sách thử là một biến chung <code>volatile int done</code>: luồng con đặt <code>done = 1</code>, còn luồng cha lặp <code>while (done == 0) ;</code>. Đầu ra mong muốn — "parent: begin", "child", "parent: end" — xuất hiện đúng thứ tự, nhưng luồng cha quay vòng và phí thời gian CPU. Điều ta muốn là đưa luồng cha <i>đi ngủ</i> cho tới khi điều kiện đang chờ trở thành đúng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Luồng cha cứ hỏi liên tục: "Xong chưa? Xong chưa? Xong chưa?" — giống đứa trẻ trên ghế sau ô tô. Câu trả lời rồi cũng đúng, nhưng cả xe mệt. Tốt hơn là ngủ một giấc và nhờ người gọi khi tới nơi. <b>Nhớ nhé: hỏi liên tục thì vẫn biết kết quả, nhưng phí sức của cả hệ thống.</b></p>
+      <p class="en-only" lang="en">The book's first attempt is a shared <code>volatile int done</code>: the child sets <code>done = 1</code>, and the parent loops <code>while (done == 0) ;</code>. The desired output — "parent: begin", "child", "parent: end" — appears in the right order, but the parent spins and wastes CPU time. What we want instead is to put the parent <i>to sleep</i> until the condition it is waiting for comes true.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bất cứ khi nào bạn thấy một vòng lặp rỗng chờ một cờ do luồng khác đặt — đó là chỗ nên thay bằng khoá + biến điều kiện, như sách làm với <code>thr_join()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một vòng lặp chỉ để "đợi cờ bật" là dấu hiệu nên dùng chuông gọi thay vì đứng canh.</span>
+        <span class="en-only" lang="en">Whenever you see an empty loop waiting for a flag set by another thread — that is the spot to replace with a lock plus a condition variable, as the book does with <code>thr_join()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">atomic release-and-sleep</span>
+      <h3>
+        <span class="standard-copy">wait() nhận cả khoá — để nhả khoá và ngủ trong một bước</span>
+        <span class="easy-only">Trả chìa khoá và vào phòng chờ trong cùng một bước</span>
+        <span class="en-only" lang="en">wait() takes the lock too — to release it and sleep in one step</span>
+      </h3>
+      <p class="standard-copy">Vì sao <code>wait()</code> lại phức tạp như vậy? Sách nói sự phức tạp này đến từ mong muốn ngăn những <b>tranh chấp</b> (<span lang="en">race condition</span>) có thể xảy ra khi một luồng đang cố tự đưa mình đi ngủ.<span class="cite"><a href="#ref-1">1</a></span> Lời giải đúng cho <code>join</code> có hai kịch bản. Kịch bản 1: cha gọi <code>thr_join()</code> trước, thấy <code>done == 0</code>, ngủ (và nhả khoá); con chạy, đặt <code>done = 1</code> và báo hiệu; cha dậy với khoá trong tay, mở khoá, in "parent: end". Kịch bản 2: con chạy ngay, đặt <code>done = 1</code>, báo hiệu nhưng không ai ngủ nên tín hiệu chẳng làm gì; cha sau đó thấy <code>done == 1</code> và không cần chờ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn trả chìa khoá rồi mới đi vào phòng chờ, sẽ có một khe hở: người kia có thể chạy vào, làm xong việc, bấm chuông — đúng lúc bạn chưa kịp vào phòng nên không nghe thấy. Gộp hai việc làm một thì khe hở biến mất. <b>Nhớ nhé: nhả khoá và ngủ phải là một động tác không thể chen ngang.</b></p>
+      <p class="en-only" lang="en">Why is <code>wait()</code> so involved? The book says the complexity stems from the desire to prevent certain <b>race conditions</b> from occurring when a thread is trying to put itself to sleep.<span class="cite"><a href="#ref-1">1</a></span> The correct <code>join</code> solution has two cases. Case 1: the parent calls <code>thr_join()</code> first, sees <code>done == 0</code>, sleeps (releasing the lock); the child runs, sets <code>done = 1</code> and signals; the parent wakes with the lock held, unlocks, and prints "parent: end". Case 2: the child runs immediately, sets <code>done = 1</code>, signals with no sleeper so the signal simply returns; the parent then sees <code>done == 1</code> and does not wait.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả POSIX định nghĩa "nguyên tử" ở đây rất cụ thể: nếu một luồng khác lấy được mutex sau khi luồng sắp ngủ đã nhả nó, thì lệnh <code>signal</code>/<code>broadcast</code> của luồng đó phải hành xử như thể được phát <i>sau khi</i> luồng kia đã ngủ.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Thư viện luồng hứa: không ai có thể bấm chuông vào cái khe giữa "trả chìa khoá" và "nằm xuống ngủ".</span>
+        <span class="en-only" lang="en">The POSIX specification defines "atomic" here precisely: if another thread acquires the mutex after the about-to-block thread has released it, that thread's <code>signal</code>/<code>broadcast</code> must behave as if issued <i>after</i> the other thread has blocked.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ba bổn phận của wait()</span><span class="en-only" lang="en">The three duties of wait()</span></h4>
+          <p><span class="vi-only">Sách tóm gọn ngữ nghĩa của <code>wait</code> thành ba điều: (a) giả định khoá đang được giữ khi gọi; (b) nhả khoá khi đưa luồng gọi vào ngủ; (c) lấy lại khoá ngay trước khi trả về. Vì thế "giữ khoá khi gọi <code>wait</code>" không phải lời khuyên mà là điều bắt buộc.<span class="cite"><a href="#ref-1">1</a></span> POSIX cũng yêu cầu ứng dụng gọi hàm với mutex đã khoá bởi chính luồng gọi; nếu không thì là lỗi hoặc hành vi không xác định, tuỳ loại mutex.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book boils the semantics of <code>wait</code> down to three points: (a) it assumes the lock is held when called; (b) it releases the lock when putting the caller to sleep; (c) it re-acquires the lock just before returning. That is why "hold the lock when calling <code>wait</code>" is not a tip but a mandate.<span class="cite"><a href="#ref-1">1</a></span> POSIX likewise requires the application to call the function with the mutex locked by the calling thread; otherwise the result is an error or undefined behaviour, depending on the mutex type.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao cha vẫn dùng while</span><span class="en-only" lang="en">Why the parent still uses while</span></h4>
+          <p><span class="vi-only">Trong lời giải <code>join</code>, cha kiểm <code>done</code> bằng <code>while</code> chứ không phải <code>if</code>. Sách thừa nhận theo logic của chương trình này thì điều đó không thật sự cần, nhưng "luôn là ý hay" — và phần sản xuất/tiêu thụ sẽ cho thấy vì sao.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the <code>join</code> solution the parent checks <code>done</code> with <code>while</code>, not <code>if</code>. The book concedes that by the logic of this program it is not strictly necessary, but it is "always a good idea" — and the producer/consumer part shows why.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">the state variable</span>
+      <h3>
+        <span class="standard-copy">Biến trạng thái — vì tín hiệu không có trí nhớ</span>
+        <span class="easy-only">Phải có tờ giấy ghi lại — chuông reo khi không ai nghe là mất</span>
+        <span class="en-only" lang="en">The state variable — because a signal has no memory</span>
+      </h3>
+      <p class="standard-copy">Sách thử bỏ biến <code>done</code>: <code>thr_exit()</code> chỉ khoá, báo hiệu, mở khoá; <code>thr_join()</code> chỉ khoá, chờ, mở khoá. Cách này hỏng: nếu con chạy ngay và gọi <code>thr_exit()</code>, nó báo hiệu khi chưa có luồng nào ngủ; khi cha chạy, cha gọi <code>wait</code> và kẹt mãi, không ai đánh thức. Bài học: biến trạng thái ghi lại giá trị mà các luồng quan tâm — việc ngủ, đánh thức và khoá <i>đều xoay quanh nó</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Lò nướng reo chuông lúc bạn còn chưa vào phòng nghỉ. Bạn không nghe thấy, rồi vào phòng ngủ chờ chuông — mãi mãi. Nếu lò có thêm một tấm biển "ĐÃ CHÍN", bạn chỉ cần nhìn biển trước khi đi ngủ là biết. <b>Nhớ nhé: chuông thì qua đi, tấm biển thì còn đó — hãy luôn có tấm biển.</b></p>
+      <p class="en-only" lang="en">The book tries dropping the <code>done</code> variable: <code>thr_exit()</code> just locks, signals, unlocks; <code>thr_join()</code> just locks, waits, unlocks. This is broken: if the child runs first and calls <code>thr_exit()</code>, it signals while no thread is asleep; when the parent runs, it calls <code>wait</code> and is stuck forever, with nobody to wake it. The lesson: the state variable records the value the threads are interested in knowing — sleeping, waking and locking are <i>all built around it</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">POSIX nói luôn có một "vị từ Boolean" (<span lang="en">Boolean predicate</span>) trên các biến chung đi kèm mỗi lần chờ — chính là biến trạng thái của sách dưới một tên khác.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Mỗi chỗ gọi <code>wait</code> đều phải trả lời được: "mình đang chờ biến nào đổi giá trị?"</span>
+        <span class="en-only" lang="en">POSIX says there is always a "Boolean predicate" over shared variables associated with each wait — the book's state variable under another name.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">hold the lock while signaling</span>
+      <h3>
+        <span class="standard-copy">Giữ khoá khi báo hiệu — nếu không, một tranh chấp tinh vi làm cha ngủ mãi</span>
+        <span class="easy-only">Khoá cửa khi đọc và sửa tấm biển</span>
+        <span class="en-only" lang="en">Hold the lock while signaling — otherwise a subtle race leaves the parent asleep forever</span>
+      </h3>
+      <p class="standard-copy">Biến thể hỏng thứ hai: bỏ khoá, cha dùng <code>if (done == 0) wait(c)</code>. Tranh chấp xảy ra thế này: cha thấy <code>done</code> bằng 0 và định đi ngủ, nhưng <i>ngay trước khi</i> gọi <code>wait</code> thì bị ngắt; con chạy, đặt <code>done = 1</code> và báo hiệu, nhưng chưa ai chờ nên không ai được đánh thức. Khi cha chạy lại, nó ngủ vĩnh viễn — "thật buồn", sách viết.<span class="cite"><a href="#ref-1">1</a></span> Từ đó có lời khuyên: dù không phải lúc nào cũng bắt buộc, cách đơn giản và tốt nhất là <b>giữ khoá khi báo hiệu</b>; tổng quát hơn, giữ khoá khi gọi cả <code>signal</code> lẫn <code>wait</code>, "và bạn sẽ luôn ổn".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn vừa nhìn biển thấy "CHƯA CHÍN", đang bước về phòng nghỉ thì bị ai đó gọi lại hỏi chuyện. Trong lúc đó bánh chín, chuông reo, biển đổi — bạn không biết. Rồi bạn vào phòng ngủ chờ chuông mãi. Khoá cửa khi xem biển và khi đổi biển là chặn được cái khe nhỏ ấy. <b>Nhớ nhé: xem biển, đổi biển, bấm chuông — đều làm khi đang giữ khoá.</b></p>
+      <p class="en-only" lang="en">The second broken variant: drop the lock, and the parent uses <code>if (done == 0) wait(c)</code>. The race goes like this: the parent sees <code>done</code> is 0 and is about to sleep, but <i>just before</i> calling <code>wait</code> it is interrupted; the child runs, sets <code>done = 1</code> and signals, but nobody is waiting, so nobody is woken. When the parent runs again it sleeps forever — "which is sad", the book says.<span class="cite"><a href="#ref-1">1</a></span> Hence the tip: although not strictly necessary in all cases, it is likely simplest and best to <b>hold the lock while signaling</b>; more generally, hold the lock when calling both <code>signal</code> and <code>wait</code>, "and you will always be in good shape".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phần bài tập của sách có tệp <code>main-two-cvs-while-extra-unlock.c</code>, nhả khoá trước khi <code>put</code>/<code>get</code>, để người đọc tự tạo ra loại lỗi này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Muốn thấy lỗi này tận mắt, chạy thử mã bài tập của sách có "nhả khoá sớm".</span>
+        <span class="en-only" lang="en">The book's homework ships <code>main-two-cvs-while-extra-unlock.c</code>, which releases the lock before doing a <code>put</code>/<code>get</code>, so the reader can provoke this class of bug.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa bản 1.00 và 1.10</span><span class="en-only" lang="en">Difference between versions 1.00 and 1.10</span></h4>
+          <p><span class="vi-only">Trang này theo bản in 1.00 (2018). Bản PDF trực tuyến hiện tại của chương (1.10, 11/2023) thêm một chú thích cho ví dụ "không khoá" này: đó không phải mã "thật", vì <code>pthread_cond_wait()</code> luôn đòi một mutex cùng với biến điều kiện — ở đây chỉ giả vờ là giao diện không đòi, để làm phản ví dụ. Bản 1.10 cũng đánh số hai biến thể hỏng của <code>join</code> thành Hình 30.4 và 30.5, nên các hình sau lệch đi hai số so với bản 1.00 (ví dụ lời giải "một CV và if" là Hình 30.6 ở bản 1.00, Hình 30.8 ở bản 1.10).<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This page follows printed version 1.00 (2018). The chapter's current online PDF (1.10, Nov 2023) adds a footnote to this "no lock" example: it is not "real" code, because <code>pthread_cond_wait()</code> always requires a mutex as well as a condition variable — the interface is just pretended not to, for the sake of the negative example. Version 1.10 also numbers the two broken <code>join</code> variants as Figures 30.4 and 30.5, so later figures are shifted by two relative to 1.00 (e.g. the "single CV and if" solution is Figure 30.6 in 1.00 and Figure 30.8 in 1.10).<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lời khuyên và mệnh lệnh</span><span class="en-only" lang="en">Tip versus mandate</span></h4>
+          <p><span class="vi-only">Sách phân biệt rõ: giữ khoá khi <code>signal</code> là <i>lời khuyên</i> (có trường hợp không giữ cũng ổn, nhưng nên tránh); giữ khoá khi <code>wait</code> là <i>bắt buộc</i> bởi ngữ nghĩa của <code>wait</code>. Gộp lại thành một quy tắc duy nhất dễ nhớ là cách sách chọn để người mới khỏi phải phân tích từng trường hợp.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book draws a clear line: holding the lock on <code>signal</code> is a <i>tip</i> (some cases are fine without it, but it is best avoided); holding it on <code>wait</code> is <i>mandated</i> by the semantics of <code>wait</code>. Folding both into one rule is the book's way of sparing newcomers a case-by-case analysis.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Ví dụ <code>join</code> đã cho thấy các yêu cầu cơ bản: có biến trạng thái, giữ khoá, kiểm bằng <code>while</code>. Để chắc người đọc đã hiểu, sách chuyển sang một ví dụ phức tạp hơn — bài toán sản xuất/tiêu thụ — nơi chính những yêu cầu này bị thử thách.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một người chờ một người thì dễ. Khi có nhiều người làm và nhiều người chờ, mọi chuyện rối hơn nhiều. <b>Nhớ nhé: quy tắc chờ đúng cách chỉ lộ hết giá trị khi đông người.</b></p>
+    <p class="en-only" lang="en">The <code>join</code> example has shown the basic requirements: a state variable, holding the lock, checking with <code>while</code>. To make sure the reader understands, the book moves to a more complicated example — the producer/consumer problem — where exactly these requirements are put to the test.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="bounded-buffer" aria-labelledby="bounded-buffer-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="bounded-buffer-title">
+      <span class="standard-copy">Bài toán sản xuất/tiêu thụ: bốn bước từ hỏng đến đúng</span>
+      <span class="easy-only">Người làm bánh, người ăn bánh và cái khay ở giữa</span>
+      <span class="en-only" lang="en">The producer/consumer problem: four steps from broken to correct</span>
+    </h2>
+    <p class="standard-copy">Bài toán <b>sản xuất/tiêu thụ</b> (<span lang="en">producer/consumer</span>), còn gọi là <b>bộ đệm có giới hạn</b> (<span lang="en">bounded buffer</span>), do Dijkstra đặt ra đầu tiên; sách kể chính bài toán này đã dẫn Dijkstra và cộng sự tới việc phát minh ra semaphore tổng quát.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> Một hoặc nhiều luồng sản xuất tạo dữ liệu và đặt vào bộ đệm; một hoặc nhiều luồng tiêu thụ lấy dữ liệu ra dùng. Vì bộ đệm là tài nguyên dùng chung, phải đồng bộ việc truy cập nó. Sách đi từng bước qua các lời giải hỏng để rút ra lời giải đúng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một người làm bánh đặt bánh lên khay, một người ăn bánh lấy bánh khỏi khay. Khay đầy thì người làm phải chờ; khay trống thì người ăn phải chờ. Nghe đơn giản, nhưng khi có hai người ăn, mọi thứ dễ hỏng một cách bất ngờ. <b>Nhớ nhé: khay đầy thì người làm chờ, khay trống thì người ăn chờ.</b></p>
+    <p class="en-only" lang="en">The <b>producer/consumer</b> problem, also called the <b>bounded buffer</b> problem, was first posed by Dijkstra; the book recounts that this very problem led Dijkstra and his co-workers to invent the generalized semaphore.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> One or more producer threads generate data items and place them in a buffer; one or more consumer threads take items out and consume them. Because the buffer is shared, access to it must be synchronized. The book walks through broken solutions step by step to arrive at the correct one.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Theo cách hiểu mà sách gọi là <b>ngữ nghĩa Mesa</b> (<span lang="en">Mesa semantics</span>), báo hiệu cho một luồng chỉ đánh thức nó; đó là một <i>gợi ý</i> rằng trạng thái đã đổi, nhưng không có gì bảo đảm khi luồng được đánh thức chạy thì trạng thái vẫn như mong muốn. Ngược lại, <b>ngữ nghĩa Hoare</b> bảo đảm mạnh hơn — luồng được đánh thức chạy ngay lập tức — nhưng khó xây hơn. Sách khẳng định: hầu như mọi hệ thống từng được xây dựng đều dùng ngữ nghĩa Mesa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Chuông reo nghĩa là "có thể đã có bánh", chứ không phải "bánh đang chờ bạn". Từ lúc chuông reo tới lúc bạn ra tới khay, người khác có thể đã ăn mất. <b>Nhớ nhé: chuông chỉ là gợi ý — ra tới nơi phải nhìn lại khay.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Under what the book calls <b>Mesa semantics</b>, signaling a thread only wakes it up; it is a <i>hint</i> that the state has changed, with no guarantee that when the woken thread runs the state will still be as desired. By contrast, <b>Hoare semantics</b> gives a stronger guarantee — the woken thread runs immediately — but is harder to build. The book states that virtually every system ever built employs Mesa semantics.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">v1&nbsp;&nbsp;1 CV + if&nbsp;&nbsp;&nbsp;&nbsp;→ hỏng khi ≥ 2 consumer (bị chen chân)<br>v2&nbsp;&nbsp;1 CV + while → hỏng: tất cả cùng ngủ<br>v3&nbsp;&nbsp;2 CV (empty, fill) + while → đúng, 1 ô<br>v4&nbsp;&nbsp;v3 + bộ đệm MAX ô → đúng, đồng thời hơn<br><br>producer: while (count == MAX) wait(empty)<br>consumer: while (count == 0)&nbsp;&nbsp;&nbsp;wait(fill)</p>
+      <p class="easy-only">1 chuông + "nhìn 1 lần" → hỏng<br>1 chuông + "nhìn lại" → vẫn hỏng<br>2 chuông + "nhìn lại" → đúng<br>khay to hơn → nhanh hơn</p>
+      <p class="en-only" lang="en">v1&nbsp;&nbsp;1 CV + if&nbsp;&nbsp;&nbsp;&nbsp;→ broken with ≥ 2 consumers (snuck in)<br>v2&nbsp;&nbsp;1 CV + while → broken: everyone asleep<br>v3&nbsp;&nbsp;2 CVs (empty, fill) + while → correct, 1 slot<br>v4&nbsp;&nbsp;v3 + MAX-slot buffer → correct, more concurrent<br><br>producer: while (count == MAX) wait(empty)<br>consumer: while (count == 0)&nbsp;&nbsp;&nbsp;wait(fill)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">bounded buffer</span>
+      <h3>
+        <span class="standard-copy">Bộ đệm có giới hạn — có mặt khắp nơi trong hệ thống thật</span>
+        <span class="easy-only">Cái khay có giới hạn — hệ thống nào cũng có</span>
+        <span class="en-only" lang="en">The bounded buffer — everywhere in real systems</span>
+      </h3>
+      <p class="standard-copy">Sách đưa hai ví dụ. Một là máy chủ web đa luồng: luồng sản xuất đặt các yêu cầu HTTP vào một hàng đợi công việc (chính là bộ đệm có giới hạn), các luồng tiêu thụ lấy yêu cầu ra xử lý. Hai là ống dẫn Unix, như <code>grep foo file.txt | wc -l</code>: <code>grep</code> là bên sản xuất, <code>wc</code> là bên tiêu thụ, và giữa chúng là một bộ đệm có giới hạn nằm trong nhân — còn bạn chỉ là "người dùng vui vẻ".<span class="cite"><a href="#ref-1">1</a></span> Để dễ phân tích, sách bắt đầu với một bộ đệm chỉ gồm <i>một số nguyên</i>: <code>put()</code> giả định bộ đệm trống (kiểm bằng <code>assert</code>) rồi đặt <code>count = 1</code>; <code>get()</code> làm ngược lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi bạn gõ <code>grep … | wc -l</code>, một chương trình rót chữ vào ống, chương trình kia hút chữ ra đếm. Ống có sức chứa giới hạn, nên nếu bên rót quá nhanh thì phải chờ bên hút. <b>Nhớ nhé: ống dẫn giữa hai chương trình chính là một bài toán sản xuất/tiêu thụ.</b></p>
+      <p class="en-only" lang="en">The book gives two examples. One is a multi-threaded web server: a producer puts HTTP requests into a work queue (the bounded buffer), and consumer threads take requests out and process them. The other is a Unix pipe, as in <code>grep foo file.txt | wc -l</code>: <code>grep</code> is the producer, <code>wc</code> the consumer, and between them sits an in-kernel bounded buffer — while you are "just the happy user".<span class="cite"><a href="#ref-1">1</a></span> To keep things analysable, the book starts with a buffer of a <i>single integer</i>: <code>put()</code> assumes the buffer is empty (checked with an <code>assert</code>) and sets <code>count = 1</code>; <code>get()</code> does the opposite.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trang <code>pipe(7)</code> của Linux nói ống có sức chứa giới hạn: ống đầy thì <code>write</code> sẽ chặn (hoặc thất bại nếu đặt <code>O_NONBLOCK</code>). Tại thời điểm viết trang này, trang đó ghi sức chứa mặc định là 16 trang (65.536 byte với trang 4096 byte) kể từ Linux 2.6.11, và khuyên ứng dụng không dựa vào một con số cụ thể.<span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Trên Linux, ống dẫn đầy thì chương trình đang ghi vào ống phải dừng lại chờ — đúng như người làm bánh chờ khay trống.</span>
+        <span class="en-only" lang="en">Linux's <code>pipe(7)</code> page says a pipe has a limited capacity: if it is full, a <code>write</code> blocks (or fails if <code>O_NONBLOCK</code> is set). At the time of writing, that page gives the default capacity as 16 pages (65,536 bytes with a 4096-byte page) since Linux 2.6.11, and advises applications not to rely on a particular capacity.<span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">while, not if</span>
+      <h3>
+        <span class="standard-copy">while, không phải if — vì có kẻ chen chân giữa lúc được gọi và lúc chạy</span>
+        <span class="easy-only">Ra tới khay thì nhìn lại — có thể người khác đã ăn mất</span>
+        <span class="en-only" lang="en">While, not if — because someone can sneak in between being woken and running</span>
+      </h3>
+      <p class="standard-copy">Lời giải thử đầu tiên dùng một biến điều kiện <code>cond</code>, một khoá <code>mutex</code> và <code>if</code> trước <code>wait</code>. Với một sản xuất và một tiêu thụ, nó chạy. Với hai tiêu thụ <i>T<sub>c1</sub></i>, <i>T<sub>c2</sub></i> và một sản xuất <i>T<sub>p</sub></i>: <i>T<sub>c1</sub></i> thấy bộ đệm trống và ngủ; <i>T<sub>p</sub></i> đổ đầy bộ đệm và báo hiệu, đưa <i>T<sub>c1</sub></i> sang hàng sẵn sàng (chưa chạy); trước khi <i>T<sub>c1</sub></i> kịp chạy, <i>T<sub>c2</sub></i> "lẻn vào" lấy mất giá trị duy nhất. Khi <i>T<sub>c1</sub></i> trở lại từ <code>wait</code> và gọi <code>get()</code>, bộ đệm trống — <code>assert</code> kích hoạt.<span class="cite"><a href="#ref-1">1</a></span> Sửa rất dễ: đổi <code>if</code> thành <code>while</code> (ở cả hai phía), để luồng vừa thức kiểm lại trạng thái trong khi giữ khoá. Sách tóm thành quy tắc: với biến điều kiện, <b>luôn dùng vòng while</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chuông reo, bạn A đứng dậy đi ra khay. Nhưng bạn B ngồi gần hơn, chạy ra trước lấy mất cái bánh. A tới nơi, cứ thế đưa tay lấy — khay trống trơn! Nếu A nhìn lại khay trước khi lấy, A sẽ biết mà quay về chờ tiếp. <b>Nhớ nhé: thức dậy rồi thì nhìn lại — dùng while, đừng dùng if.</b></p>
+      <p class="en-only" lang="en">The first attempt uses one condition variable <code>cond</code>, a lock <code>mutex</code>, and an <code>if</code> before <code>wait</code>. With one producer and one consumer it works. With two consumers <i>T<sub>c1</sub></i>, <i>T<sub>c2</sub></i> and one producer <i>T<sub>p</sub></i>: <i>T<sub>c1</sub></i> finds the buffer empty and sleeps; <i>T<sub>p</sub></i> fills the buffer and signals, moving <i>T<sub>c1</sub></i> to the ready queue (not yet running); before <i>T<sub>c1</sub></i> runs, <i>T<sub>c2</sub></i> "sneaks in" and consumes the only value. When <i>T<sub>c1</sub></i> returns from <code>wait</code> and calls <code>get()</code>, the buffer is empty — the <code>assert</code> fires.<span class="cite"><a href="#ref-1">1</a></span> The fix is easy: change <code>if</code> to <code>while</code> (on both sides), so the woken thread re-checks the state while holding the lock. The book's rule: with condition variables, <b>always use while loops</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">POSIX cảnh báo rằng việc trở về từ <code>pthread_cond_wait()</code> không ngụ ý gì về giá trị của vị từ, nên vị từ phải được đánh giá lại sau mỗi lần trở về — tức là đúng mẫu <code>while</code>.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Mọi đoạn mã dùng biến điều kiện đúng cách đều có dạng "trong khi chưa được thì chờ tiếp".</span>
+        <span class="en-only" lang="en">POSIX warns that a return from <code>pthread_cond_wait()</code> does not imply anything about the value of the predicate, so the predicate should be re-evaluated on every return — exactly the <code>while</code> pattern.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Mesa, Hoare và cái tên</span><span class="en-only" lang="en">Mesa, Hoare, and the names</span></h4>
+          <p><span class="vi-only">Tên "Mesa" đến từ nghiên cứu đầu tiên xây biến điều kiện theo cách này — bài báo của Lampson và Redell, viết bằng ngôn ngữ Mesa; ngữ nghĩa cũ hơn, của Hoare, từ đó được gọi là ngữ nghĩa "Hoare".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Tóm tắt của chính bài báo liệt kê "các cách khác nhau để định nghĩa ý nghĩa của <span lang="en">wait</span>" là một trong những vấn đề nảy sinh khi dùng monitor trong hệ thống thật cỡ lớn.<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The name "Mesa" comes from the first research to build condition variables this way — Lampson and Redell's paper, written in the Mesa language; the older semantics, Hoare's, thereafter became known as "Hoare" semantics.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> The paper's own abstract lists "the various ways of defining the meaning of wait" among the problems that arise when monitors are used in real systems of any size.<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc bảng vết như đọc lịch trình</span><span class="en-only" lang="en">Reading the trace like a schedule</span></h4>
+          <p><span class="vi-only">Sách trình bày lỗi bằng bảng vết luồng: mỗi dòng ghi luồng nào đang ở nhãn mã nào (<code>c1…c6</code>, <code>p1…p6</code>), trạng thái lập lịch (Ready, Running, Sleep) và giá trị <code>count</code>. Mấu chốt nằm ở cột trạng thái: <code>signal</code> chỉ đổi <i>T<sub>c1</sub></i> từ Sleep sang Ready; còn ai chạy trước là quyền của bộ lập lịch.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book presents the bug as a thread trace: each row shows which code label each thread is at (<code>c1…c6</code>, <code>p1…p6</code>), its scheduler state (Ready, Running, Sleep) and the value of <code>count</code>. The key is the state column: <code>signal</code> only moves <i>T<sub>c1</sub></i> from Sleep to Ready; who runs first is up to the scheduler.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">two condition variables</span>
+      <h3>
+        <span class="standard-copy">Hai biến điều kiện — để tiêu thụ không bao giờ đánh thức nhầm tiêu thụ</span>
+        <span class="easy-only">Hai cái chuông — một gọi người làm, một gọi người ăn</span>
+        <span class="en-only" lang="en">Two condition variables — so a consumer never wakes another consumer</span>
+      </h3>
+      <p class="standard-copy">Đổi sang <code>while</code> vẫn còn lỗi thứ hai, do chỉ có <i>một</i> biến điều kiện. Hai tiêu thụ chạy trước và cùng ngủ; sản xuất đặt một giá trị, đánh thức <i>T<sub>c1</sub></i>, rồi thấy bộ đệm đầy nên cũng ngủ. <i>T<sub>c1</sub></i> lấy giá trị và báo hiệu — nhưng đánh thức ai? Lẽ ra phải là sản xuất; nếu lại đánh thức <i>T<sub>c2</sub></i> (hoàn toàn có thể, tuỳ cách quản lý hàng đợi chờ), <i>T<sub>c2</sub></i> thấy trống và ngủ tiếp, <i>T<sub>c1</sub></i> cũng ngủ — cả ba luồng cùng ngủ.<span class="cite"><a href="#ref-1">1</a></span> Lời giải: dùng hai biến điều kiện. Sản xuất chờ trên <code>empty</code> và báo hiệu <code>fill</code>; tiêu thụ chờ trên <code>fill</code> và báo hiệu <code>empty</code>. Nhờ thiết kế, tiêu thụ không bao giờ vô tình đánh thức tiêu thụ, sản xuất cũng vậy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chỉ có một cái chuông chung, nên khi người ăn bấm chuông để gọi người làm bánh, có khi lại đánh thức một người ăn khác. Người đó thấy khay trống, ngủ tiếp — và chẳng ai gọi người làm bánh nữa. Cả nhà ngủ say, khay trống mãi. Dùng hai chuông riêng là hết nhầm. <b>Nhớ nhé: chờ những điều khác nhau thì dùng những chuông khác nhau.</b></p>
+      <p class="en-only" lang="en">Switching to <code>while</code> still leaves a second bug, caused by having only <i>one</i> condition variable. Two consumers run first and both sleep; the producer puts a value, wakes <i>T<sub>c1</sub></i>, then finds the buffer full and sleeps too. <i>T<sub>c1</sub></i> consumes the value and signals — but whom does it wake? It should be the producer; if it wakes <i>T<sub>c2</sub></i> instead (quite possible, depending on how the wait queue is managed), <i>T<sub>c2</sub></i> finds the buffer empty and sleeps again, and <i>T<sub>c1</sub></i> sleeps too — all three threads are asleep.<span class="cite"><a href="#ref-1">1</a></span> The fix: use two condition variables. Producers wait on <code>empty</code> and signal <code>fill</code>; consumers wait on <code>fill</code> and signal <code>empty</code>. By design, a consumer can never accidentally wake a consumer, nor a producer a producer.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mã bài tập của sách có sẵn cả <code>main-one-cv-while.c</code> lẫn <code>main-two-cvs-while.c</code>; câu hỏi bài tập mời bạn dựng chuỗi "ngủ" để làm bản một-CV hỏng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi thấy một hàng đợi có cả hai loại người chờ chung một chuông, hãy nghi ngờ.</span>
+        <span class="en-only" lang="en">The book's homework ships both <code>main-one-cv-while.c</code> and <code>main-two-cvs-while.c</code>; its questions invite you to craft sleep strings that break the one-CV version.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">multi-slot buffer</span>
+      <h3>
+        <span class="standard-copy">Bộ đệm nhiều ô — thay đổi nhỏ, đồng thời hơn</span>
+        <span class="easy-only">Khay to hơn — ít phải chờ nhau hơn</span>
+        <span class="en-only" lang="en">A multi-slot buffer — a small change, more concurrency</span>
+      </h3>
+      <p class="standard-copy">Bước cuối: thêm nhiều ô vào bộ đệm (mảng <code>buffer[MAX]</code> với <code>fill_ptr</code>, <code>use_ptr</code> và <code>count</code> quay vòng), để nhiều giá trị có thể được sản xuất trước khi phải ngủ, và nhiều giá trị được tiêu thụ trước khi phải ngủ. Với một sản xuất và một tiêu thụ, cách này hiệu quả hơn vì giảm chuyển ngữ cảnh; với nhiều luồng, nó cho phép sản xuất hoặc tiêu thụ diễn ra đồng thời. Điều kiện ngủ đổi thành: sản xuất chỉ ngủ khi mọi ô đều đầy (<code>count == MAX</code>), tiêu thụ chỉ ngủ khi mọi ô đều trống (<code>count == 0</code>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khay chỉ để được một cái bánh thì người làm và người ăn phải thay phiên nhau từng chiếc. Khay để được mười cái thì người làm cứ làm, người ăn cứ ăn, chỉ chờ khi khay đầy hẳn hoặc trống hẳn. <b>Nhớ nhé: khay to giúp hai bên ít phải chờ nhau.</b></p>
+      <p class="en-only" lang="en">The last step: add more slots to the buffer (an array <code>buffer[MAX]</code> with wrapping <code>fill_ptr</code>, <code>use_ptr</code> and <code>count</code>), so multiple values can be produced before sleeping, and multiple consumed before sleeping. With one producer and one consumer this is more efficient because it reduces context switches; with several threads it allows concurrent producing or consuming. The sleep conditions become: a producer sleeps only if all buffers are full (<code>count == MAX</code>), a consumer only if all are empty (<code>count == 0</code>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Các câu hỏi bài tập 4–7 của sách đo thời gian chạy với bộ đệm 1 ô so với 3 ô, khi tiêu thụ ngủ ở <code>c3</code> hoặc <code>c6</code> — một cách tự thấy khi nào kích thước bộ đệm thật sự quan trọng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thử chạy mã bài tập với khay 1 ô rồi 3 ô và so thời gian.</span>
+        <span class="en-only" lang="en">The book's homework questions 4–7 time runs with a 1-slot versus 3-slot buffer while consumers sleep at <code>c3</code> or <code>c6</code> — a way to see for yourself when buffer size really matters.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao không chỉ bọc khoá quanh put/get</span><span class="en-only" lang="en">Why not just wrap put/get in a lock</span></h4>
+          <p><span class="vi-only">Sách nói rõ <code>put()</code> và <code>get()</code> có đoạn găng, nhưng chỉ bọc một khoá quanh chúng là không đủ: khoá bảo đảm loại trừ lẫn nhau, còn ở đây cần thêm khả năng <i>chờ</i> cho tới khi bộ đệm ở trạng thái phù hợp — chính là việc của biến điều kiện.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book makes clear that <code>put()</code> and <code>get()</code> contain critical sections, but putting a lock around them is not enough: a lock provides mutual exclusion, while here we also need to <i>wait</i> until the buffer is in a suitable state — which is the condition variable's job.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cùng một khung, bốn chỗ thay</span><span class="en-only" lang="en">One skeleton, four edits</span></h4>
+          <p><span class="vi-only">Đặt bốn phiên bản cạnh nhau sẽ thấy khung mã gần như không đổi: khoá → kiểm điều kiện → chờ → thao tác → báo hiệu → mở khoá. Chỉ có ba thứ thay đổi: <code>if</code> thành <code>while</code>, một CV thành hai, và điều kiện "1 ô" thành "<code>MAX</code> ô". Đây là cách đọc mang tính diễn giải của trang này, không phải lời sách.</span><span class="en-only" lang="en">Laid side by side, the four versions share almost the same skeleton: lock → check condition → wait → operate → signal → unlock. Only three things change: <code>if</code> becomes <code>while</code>, one CV becomes two, and the "1 slot" condition becomes "<code>MAX</code> slots". This reading is this page's interpretation, not the book's words.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Hai biến điều kiện chạy được vì bên báo hiệu <i>biết</i> phải đánh thức loại luồng nào. Nhưng có những bài toán mà bên báo hiệu không biết luồng nào đang chờ điều gì — và khi ấy cần một công cụ khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai chuông chỉ dùng được khi bạn biết cần gọi ai. Nếu không biết thì sao? Phần sau trả lời. <b>Nhớ nhé: chuông riêng chỉ hữu ích khi biết rõ ai đang chờ gì.</b></p>
+    <p class="en-only" lang="en">Two condition variables work because the signaler <i>knows</i> which kind of thread to wake. But some problems leave the signaler unable to tell which thread is waiting for what — and then a different tool is needed.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="covering-conditions" aria-labelledby="covering-conditions-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="covering-conditions-title">
+      <span class="standard-copy">Điều kiện bao phủ: khi không biết đánh thức ai, hãy đánh thức tất cả</span>
+      <span class="easy-only">Không biết gọi ai thì gọi cả phòng</span>
+      <span class="en-only" lang="en">Covering conditions: when you can't tell whom to wake, wake everyone</span>
+    </h2>
+    <p class="standard-copy">Ví dụ cuối của chương lấy từ bài báo của Lampson và Redell về Pilot — cũng chính nhóm đầu tiên hiện thực ngữ nghĩa Mesa.<span class="cite"><a href="#ref-1">1</a></span> Đó là một thư viện cấp phát bộ nhớ đa luồng: luồng gọi <code>allocate(size)</code> có thể phải chờ tới khi đủ bộ nhớ trống; luồng gọi <code>free()</code> báo hiệu rằng đã có thêm bộ nhớ. Vấn đề: nếu có nhiều luồng đang chờ, nên đánh thức luồng nào?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một kho hàng có nhiều người đang chờ, mỗi người cần một lượng hàng khác nhau. Khi có hàng về, thủ kho không biết người nào sẽ đủ. Gọi nhầm một người thì người đó vẫn không đủ, còn người đáng được nhận lại vẫn ngủ. <b>Nhớ nhé: khi người chờ cần những thứ khác nhau, gọi một người có thể gọi nhầm.</b></p>
+    <p class="en-only" lang="en">The chapter's last example is drawn from Lampson and Redell's paper on Pilot — the same group that first implemented Mesa semantics.<span class="cite"><a href="#ref-1">1</a></span> It is a multi-threaded memory-allocation library: a thread calling <code>allocate(size)</code> may have to wait until enough memory is free; a thread calling <code>free()</code> signals that more memory is available. The problem: if several threads are waiting, which one should be woken?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Điều kiện bao phủ</b> (<span lang="en">covering condition</span>), theo cách gọi của Lampson và Redell, là điều kiện bao trùm mọi trường hợp một luồng cần được đánh thức (một cách thận trọng): thay <code>pthread_cond_signal()</code> bằng <code>pthread_cond_broadcast()</code>, đánh thức <i>mọi</i> luồng đang chờ. Cái giá là có thể đánh thức quá nhiều luồng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thay vì gọi một người, thủ kho gọi cả phòng. Ai đủ hàng thì nhận, ai chưa đủ thì quay lại ngủ. Tốn công một chút, nhưng không ai bị bỏ quên. <b>Nhớ nhé: broadcast = gọi cả phòng, chắc chắn nhưng tốn.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>covering condition</b>, in Lampson and Redell's term, is one that covers all the cases where a thread needs to wake up (conservatively): replace <code>pthread_cond_signal()</code> with <code>pthread_cond_broadcast()</code>, which wakes <i>all</i> waiting threads. The cost is that too many threads might be woken.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">bytesLeft = 0<br>T<sub>a</sub>: allocate(100) → ngủ<br>T<sub>b</sub>: allocate(10)&nbsp;&nbsp;→ ngủ<br>T<sub>c</sub>: free(50)&nbsp;&nbsp;→ signal: đánh thức ai?<br>&nbsp;&nbsp;T<sub>a</sub>? vẫn thiếu → ngủ tiếp; T<sub>b</sub> bị bỏ quên<br><br>broadcast → T<sub>a</sub>, T<sub>b</sub> cùng dậy, cùng kiểm lại<br>&nbsp;&nbsp;T<sub>b</sub> chạy tiếp; T<sub>a</sub> ngủ lại</p>
+      <p class="easy-only">kho trống · A cần 100 · B cần 10<br>về 50 → gọi một người? có thể gọi nhầm A<br>gọi cả phòng → B nhận, A chờ tiếp</p>
+      <p class="en-only" lang="en">bytesLeft = 0<br>T<sub>a</sub>: allocate(100) → sleeps<br>T<sub>b</sub>: allocate(10)&nbsp;&nbsp;→ sleeps<br>T<sub>c</sub>: free(50)&nbsp;&nbsp;→ signal: wake whom?<br>&nbsp;&nbsp;T<sub>a</sub>? still short → back to sleep; T<sub>b</sub> forgotten<br><br>broadcast → T<sub>a</sub>, T<sub>b</sub> both wake, both re-check<br>&nbsp;&nbsp;T<sub>b</sub> proceeds; T<sub>a</sub> sleeps again</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">whom to signal?</span>
+      <h3>
+        <span class="standard-copy">"Báo hiệu cho ai?" — bộ cấp phát bộ nhớ không thể biết</span>
+        <span class="easy-only">Thủ kho không biết ai sẽ đủ hàng</span>
+        <span class="en-only" lang="en">"Whom to signal?" — the memory allocator cannot know</span>
+      </h3>
+      <p class="standard-copy">Kịch bản của sách: bộ nhớ trống bằng 0; luồng <i>T<sub>a</sub></i> gọi <code>allocate(100)</code>, rồi <i>T<sub>b</sub></i> xin ít hơn với <code>allocate(10)</code>; cả hai ngủ vì không đủ. Luồng thứ ba <i>T<sub>c</sub></i> gọi <code>free(50)</code> và báo hiệu — nhưng có thể không đánh thức đúng luồng <i>T<sub>b</sub></i> (chỉ cần 10 byte); <i>T<sub>a</sub></i> lẽ ra phải tiếp tục chờ. Mã không chạy đúng, vì luồng đánh thức không biết nên đánh thức luồng nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">A cần 100 cái hộp, B cần 10 cái. Về 50 cái, thủ kho gọi đúng một người — xui là gọi A. A thấy chưa đủ, ngủ tiếp. B đủ hàng mà chẳng ai gọi. <b>Nhớ nhé: một tiếng gọi đến nhầm người thì cũng như không gọi.</b></p>
+      <p class="en-only" lang="en">The book's scenario: zero bytes are free; thread <i>T<sub>a</sub></i> calls <code>allocate(100)</code>, then <i>T<sub>b</sub></i> asks for less with <code>allocate(10)</code>; both sleep for lack of memory. A third thread <i>T<sub>c</sub></i> calls <code>free(50)</code> and signals — but it might not wake the right thread, <i>T<sub>b</sub></i> (which needs only 10 bytes); <i>T<sub>a</sub></i> should keep waiting. The code does not work, because the waking thread does not know which thread to wake.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi những luồng chờ trên <i>cùng</i> một biến điều kiện lại chờ những ngưỡng <i>khác nhau</i> của cùng một tài nguyên — bộ nhớ, dung lượng, số chỗ — thì <code>signal</code> đơn lẻ dễ đánh thức nhầm. Đây là khái quát của trang này từ ví dụ của sách.</span>
+        <span class="easy-only">Cùng chờ một chuông nhưng mỗi người cần một lượng khác nhau — đó là lúc cần nghĩ tới việc gọi cả phòng.</span>
+        <span class="en-only" lang="en">Whenever threads waiting on the <i>same</i> condition variable are waiting for <i>different</i> thresholds of one resource — memory, capacity, slots — a single <code>signal</code> easily wakes the wrong one. This is this page's generalisation of the book's example.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">broadcast</span>
+      <h3>
+        <span class="standard-copy">broadcast — đánh thức tất cả, để mỗi luồng tự kiểm lại</span>
+        <span class="easy-only">Gọi cả phòng — ai đủ thì nhận, ai chưa thì ngủ lại</span>
+        <span class="en-only" lang="en">broadcast — wake them all, and let each re-check</span>
+      </h3>
+      <p class="standard-copy">Lời giải Lampson và Redell đề xuất rất thẳng: dùng <code>pthread_cond_broadcast()</code> để đánh thức mọi luồng đang chờ, nhờ đó bảo đảm mọi luồng <i>cần</i> được đánh thức đều được đánh thức. Mặt trái là ảnh hưởng tiêu cực đến hiệu năng: nhiều luồng chưa nên dậy cũng bị đánh thức, chỉ để kiểm lại điều kiện rồi ngủ lại ngay.<span class="cite"><a href="#ref-1">1</a></span> Lời giải này chỉ an toàn vì mọi luồng đều chờ bằng <code>while</code> — quy tắc ở cụm 02 trở thành nền móng cho cụm 03.</p>
+      <p class="easy-only">Gọi cả phòng thì chắc chắn B sẽ nghe. A cũng dậy, nhìn kho, thấy chưa đủ, lại nằm xuống. Mất chút công của A, nhưng không ai bị bỏ quên. Và chỉ vì ai cũng "nhìn lại kho" nên cách này mới an toàn. <b>Nhớ nhé: broadcast chỉ an toàn khi ai cũng kiểm lại bằng while.</b></p>
+      <p class="en-only" lang="en">The solution Lampson and Redell suggest is straightforward: use <code>pthread_cond_broadcast()</code> to wake all waiting threads, thereby guaranteeing that every thread that <i>should</i> wake does. The downside is a negative performance impact: many threads that should not yet be awake are woken, only to re-check the condition and go straight back to sleep.<span class="cite"><a href="#ref-1">1</a></span> This solution is safe only because every thread waits with <code>while</code> — the rule of cluster 02 becomes the foundation of cluster 03.</p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">POSIX phân biệt hai hàm: <code>pthread_cond_broadcast()</code> bỏ chặn <i>mọi</i> luồng đang chờ trên biến điều kiện, còn <code>pthread_cond_signal()</code> bỏ chặn <i>ít nhất một</i> luồng.<span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Thư viện luồng POSIX có sẵn cả hai: "gọi một người" và "gọi cả phòng".</span>
+        <span class="en-only" lang="en">POSIX distinguishes the two calls: <code>pthread_cond_broadcast()</code> unblocks <i>all</i> threads blocked on the condition variable, while <code>pthread_cond_signal()</code> unblocks <i>at least one</i>.<span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Phải dùng broadcast thì có thể là có lỗi</span><span class="en-only" lang="en">Needing broadcast may mean a bug</span></h4>
+          <p><span class="vi-only">Sách nhắc: lẽ ra đã có thể dùng cách này cho bài sản xuất/tiêu thụ một-CV, nhưng ở đó có lời giải tốt hơn (hai CV) nên chọn cách ấy. Nguyên tắc chung của sách: nếu chương trình chỉ chạy được khi đổi <code>signal</code> thành <code>broadcast</code> mà bạn không nghĩ nó cần thế, nhiều khả năng bạn có lỗi — hãy sửa. Còn với trường hợp như bộ cấp phát bộ nhớ, <code>broadcast</code> có thể là lời giải thẳng nhất.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes that this approach could have been used for the one-CV producer/consumer problem, but a better solution (two CVs) was available there, so it was chosen instead. The book's general rule: if your program only works when you change signals to broadcasts (and you don't think it should need to), you probably have a bug — fix it. But in cases like the memory allocator, <code>broadcast</code> may be the most straightforward solution.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Ít nhất một" và đánh thức giả</span><span class="en-only" lang="en">"At least one" and spurious wakeups</span></h4>
+          <p><span class="vi-only">Chữ "ít nhất một" trong đặc tả POSIX của <code>signal</code> khớp với lời khuyên trong sách: ở một số thư viện luồng, do chi tiết hiện thực, có thể hai luồng cùng bị đánh thức dù chỉ có một tín hiệu — gọi là <b>đánh thức giả</b> (<span lang="en">spurious wakeup</span>). Đó là thêm một lý do nữa để luôn kiểm lại điều kiện.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> POSIX cũng nói thẳng rằng đánh thức giả từ <code>pthread_cond_wait()</code> có thể xảy ra.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The words "at least one" in the POSIX specification of <code>signal</code> match the book's tip: in some thread packages, due to implementation details, two threads may be woken although only one signal took place — a <b>spurious wakeup</b>. That is one more reason always to re-check the condition.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> POSIX also states outright that spurious wakeups from <code>pthread_cond_wait()</code> may occur.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây đã có hai nguyên thuỷ: khoá và biến điều kiện. Chương 31 giới thiệu <b>semaphore</b> của Dijkstra — một nguyên thuỷ duy nhất có thể dùng <i>vừa</i> như khoá <i>vừa</i> như biến điều kiện.<span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Ta đã có chìa khoá và cái chuông. Chương sau giới thiệu một món đồ làm được cả hai việc. <b>Nhớ nhé: semaphore là "khoá kiêm chuông".</b></p>
+    <p class="en-only" lang="en">We now have two primitives: locks and condition variables. Chapter 31 introduces Dijkstra's <b>semaphore</b> — a single primitive that can be used <i>both</i> as a lock <i>and</i> as a condition variable.<span class="cite"><a href="#ref-3">3</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Được đánh thức nghĩa là điều kiện đã đúng”</span>
+          <span class="en-only" lang="en">“Being woken means the condition is true”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> sau khi <code>wait()</code> trả về, cứ thế làm tiếp — vì ai đó đã báo hiệu rồi.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> theo ngữ nghĩa Mesa — thứ hầu như mọi hệ thống dùng — tín hiệu chỉ là gợi ý; giữa lúc được đánh thức và lúc chạy, luồng khác có thể đã đổi trạng thái. Vì vậy luôn dùng <code>while</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> once <code>wait()</code> returns, just carry on — someone signaled, after all.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> under Mesa semantics — which virtually every system uses — a signal is only a hint; between being woken and running, another thread may have changed the state. Hence always use <code>while</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“signal() được ghi nhớ cho tới khi có người chờ”</span>
+          <span class="en-only" lang="en">“A signal() is remembered until someone waits”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> biến điều kiện tự lưu tín hiệu, nên không cần biến trạng thái riêng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> báo hiệu khi không có ai ngủ thì chẳng có tác dụng gì; bỏ biến <code>done</code> thì luồng cha có thể chờ mãi. Biến trạng thái mới là trí nhớ — mọi việc ngủ, đánh thức và khoá xoay quanh nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the condition variable stores the signal, so no separate state variable is needed.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> signaling when nobody is asleep has no effect; drop <code>done</code> and the parent may wait forever. The state variable is the memory — sleeping, waking and locking are all built around it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Cứ dùng broadcast cho chắc”</span>
+          <span class="en-only" lang="en">“Just use broadcast to be safe”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> đổi mọi <code>signal</code> thành <code>broadcast</code> là cách sửa lỗi đồng bộ an toàn và vô hại.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> broadcast có cái giá hiệu năng vì đánh thức cả những luồng chưa nên dậy; và nếu chương trình chỉ chạy được nhờ broadcast mà bạn không nghĩ nó cần, nhiều khả năng còn một lỗi khác — như dùng một CV cho hai loại luồng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> turning every <code>signal</code> into a <code>broadcast</code> is a safe, harmless fix for synchronization bugs.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> broadcast has a performance cost because it wakes threads that should not yet be awake; and if a program only works with broadcast when you don't think it should need it, there is probably another bug — such as one CV shared by two kinds of threads.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã dùng được biến điều kiện</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you can use condition variables</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể tự viết — và tự soi lỗi — một lời giải <code>join</code> hoặc sản xuất/tiêu thụ, đúng tinh thần phần bài tập mã của sách, và sẵn sàng cho chương 31 về semaphore.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can write — and debug — a <code>join</code> or producer/consumer solution yourself, in the spirit of the book's code homework, and are ready for Chapter 31 on semaphores.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao quay vòng chờ một biến chung là cách tồi, và biến điều kiện khác ở điểm nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trên một CPU, luồng quay vòng đang chiếm tài nguyên mà ai cần?</p>
+      </li>
+      <li>
+        <p><code>wait()</code> làm ba việc gì với khoá, và vì sao việc nhả khoá và ngủ phải nguyên tử?</p>
+        <p class="deep-only">Gợi ý sâu hơn: dựng lại tranh chấp khiến cha "ngủ mãi" khi không có khoá.</p>
+      </li>
+      <li>
+        <p>Nếu bỏ biến <code>done</code> khỏi lời giải <code>join</code>, kịch bản nào làm chương trình kẹt?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điều đó nói gì về việc biến điều kiện có "nhớ" tín hiệu hay không?</p>
+      </li>
+      <li>
+        <p>Với một CV, vì sao <code>if</code> hỏng và vì sao <code>while</code> vẫn hỏng? Hai CV sửa được lỗi nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: ngữ nghĩa Mesa khác ngữ nghĩa Hoare ở điểm nào, và vì sao điều đó buộc dùng <code>while</code>?</p>
+      </li>
+      <li>
+        <p>Điều kiện bao phủ là gì? Khi nào <code>broadcast</code> là lời giải hợp lý, và khi nào nó là dấu hiệu có lỗi?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao <code>broadcast</code> chỉ an toàn khi mọi luồng chờ bằng <code>while</code>?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao đứng canh liên tục lại phí sức hơn đi ngủ và nhờ gọi dậy?</p></li>
+      <li><p>Khi vào phòng chờ, bạn làm gì với chìa khoá?</p></li>
+      <li><p>Vì sao cần một "tấm biển" bên cạnh cái chuông?</p></li>
+      <li><p>Vì sao thức dậy rồi phải nhìn lại khay, và vì sao cần hai chuông?</p></li>
+      <li><p>Khi nào nên gọi cả phòng thay vì gọi một người?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why is spinning on a shared variable a poor way to wait, and how does a condition variable differ?</p></li>
+      <li><p>What three things does <code>wait()</code> do with the lock, and why must releasing it and sleeping be atomic?</p></li>
+      <li><p>If you drop the <code>done</code> variable from the <code>join</code> solution, which scenario makes the program hang?</p></li>
+      <li><p>With one CV, why does <code>if</code> fail, and why does <code>while</code> still fail? Which bug do two CVs fix?</p></li>
+      <li><p>What is a covering condition? When is <code>broadcast</code> a reasonable solution, and when is it a sign of a bug?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Khoá cho ta loại trừ lẫn nhau; biến điều kiện cho ta <span class="closing-accent">quyền được chờ mà không đốt CPU</span>. Nhưng nó chỉ đúng khi đi cùng <span class="closing-accent">một biến trạng thái, một khoá được giữ, và một vòng while</span> — vì tín hiệu chỉ là <span class="closing-accent">một gợi ý, không phải một lời hứa</span>. Nhờ đó, những bài toán như sản xuất/tiêu thụ và điều kiện bao phủ trở nên gọn gàng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đừng đứng canh — hãy <span class="closing-accent">đi ngủ và nhờ chuông gọi</span>. Nhưng nhớ <span class="closing-accent">ghi tấm biển, khoá cửa</span>, và khi được gọi dậy thì <span class="closing-accent">nhìn lại trước khi làm</span>. <b>Nhớ nhé: chuông chỉ báo "có thể", mắt mình mới thấy "chắc chắn".</b></p>
+    <p class="en-only" lang="en">Locks give us mutual exclusion; condition variables give us <span class="closing-accent">the right to wait without burning the CPU</span>. But they are correct only together with <span class="closing-accent">a state variable, a held lock, and a while loop</span> — because a signal is <span class="closing-accent">a hint, not a promise</span>. With them, problems like producer/consumer and covering conditions become neat to solve.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-28-locks.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 28 · Khoá</span>
+    <span class="nav-title en-only" lang="en">Chapter 28 · Locks</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-31-semaphores.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 31 · Semaphore</span>
+    <span class="nav-title en-only" lang="en">Chapter 31 · Semaphores</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 30, “Condition Variables”, trang 351–366 (phần II · Concurrency). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; bản PDF trực tuyến hiện là bản 1.10 (11/2023), còn trang này theo bản 1.00 — chỗ khác biệt được ghi ở lớp “Đầy đủ”.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 30, “Condition Variables”, pp. 351–366 (Part II · Concurrency). The book is free online, one PDF per chapter; the online PDFs are now version 1.10 (Nov 2023), while this page follows 1.00 — differences are noted in the “Đầy đủ” (deep) layer.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (lò nướng, cái chuông, khay bánh, thủ kho) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the oven, the bell, the tray, the storekeeper) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 30 “Condition Variables” (per-chapter PDF, online version 1.10; this page follows version 1.00; includes the chapter's own references to Dijkstra, Hoare, Lampson &amp; Redell, and the Linux pthread_cond_signal man page). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 31 “Semaphores” (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“pthread_cond_wait”, The Open Group Base Specifications Issue 8 (POSIX.1-2024): atomic release of the mutex, re-acquisition on return, the Boolean predicate, spurious wakeups. — <a href="https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html" target="_blank" rel="noopener noreferrer">pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“pthread_cond_broadcast, pthread_cond_signal”, The Open Group Base Specifications Issue 8 (POSIX.1-2024): broadcast unblocks all waiters, signal at least one. — <a href="https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_broadcast.html" target="_blank" rel="noopener noreferrer">pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_broadcast.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Butler W. Lampson &amp; David D. Redell, “Experience with Processes and Monitors in Mesa”, <i>Communications of the ACM</i> 23(2), February 1980 (cited by the book as [LR80]) — author's page with abstract and full text. — <a href="https://bwlampson.site/23-ProcessesInMesa/Abstract.html" target="_blank" rel="noopener noreferrer">bwlampson.site/23-ProcessesInMesa/Abstract.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">Edsger W. Dijkstra, “Information Streams Sharing a Finite Buffer” (EWD329), <i>Information Processing Letters</i> 1: 179–180, 1972 (cited by the book as [D72]). E.W. Dijkstra Archive, University of Texas at Austin. — <a href="https://www.cs.utexas.edu/~EWD/ewd03xx/EWD329.PDF" target="_blank" rel="noopener noreferrer">cs.utexas.edu/~EWD/ewd03xx/EWD329.PDF</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“pipe(7) — Linux manual page” (section “Pipe capacity”). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man7/pipe.7.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man7/pipe.7.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-28-locks.html">chapter 28</a>
+      <a href="chapter-31-semaphores.html">chapter 31</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

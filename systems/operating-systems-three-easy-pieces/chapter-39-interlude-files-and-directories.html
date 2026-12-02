@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 39 · Xen giữa: Tệp và thư mục — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 39 “Interlude: Files and Directories” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): tệp và số inode, thư mục và cây thư mục, open() và bộ mô tả tệp, read/write/lseek và offset hiện tại, bảng tệp mở dùng chung qua fork()/dup(), fsync() và cập nhật nguyên tử bằng rename(), stat() và siêu dữ liệu, unlink() và liên kết cứng/mềm, bit quyền, ACL, TOCTTOU, mkfs và mount. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.39";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 39 · Interlude: Files and Directories</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 39 · Xen giữa — Tệp và thư mục</span>
+      <span class="en-only" lang="en">Chapter 39 · Interlude: Files and Directories</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Tệp, thư mục, và vì sao “xoá” trong UNIX lại tên là unlink()</span>
+      <span class="easy-only">Ổ đĩa được sắp thành tệp và thư mục như thế nào</span>
+      <span class="en-only" lang="en">Files, directories, and why “delete” in UNIX is called unlink()</span>
+    </h1>
+
+    <p class="standard-copy">Đến đây sách đã ảo hoá CPU (tiến trình) và bộ nhớ (không gian địa chỉ); chương xen giữa này mở Phần III bằng mảnh thứ ba của trò ảo hoá: <b>lưu trữ bền vững</b> (<span lang="en">persistent storage</span>). Khác bộ nhớ, thứ mất sạch khi mất điện, ổ đĩa giữ dữ liệu lâu dài — nên hệ điều hành phải đặc biệt cẩn trọng, vì “đây là nơi người dùng cất dữ liệu họ thật sự quan tâm”.<span class="cite"><a href="#ref-1">1</a></span> Trước khi bàn cách hiện thực ở các chương sau, hai tác giả đi một vòng qua <i>giao diện</i>: những lời gọi hệ thống bạn sẽ gặp khi làm việc với một hệ thống tệp UNIX.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng ổ đĩa là một nhà kho khổng lồ chỉ toàn những ô trống đánh số. Hệ điều hành biến nhà kho ấy thành một tủ hồ sơ gọn gàng: mỗi tập giấy là một <b>tệp</b>, mỗi ngăn kéo là một <b>thư mục</b>, và mọi thứ có tên để bạn tìm lại. Chương này chỉ cho bạn những “nút bấm” để mở, đọc, ghi, đổi tên và xoá trong tủ hồ sơ đó. <b>Nhớ nhé: tệp và thư mục là ảo ảnh gọn gàng mà hệ điều hành dựng lên trên một ổ đĩa lộn xộn.</b></p>
+    <p class="en-only" lang="en">So far the book has virtualised the CPU (the process) and memory (the address space); this interlude opens Part III with a third piece of the virtualisation puzzle: <b>persistent storage</b>. Unlike memory, whose contents vanish on power loss, a disk keeps data for a long time — so the OS must take extra care, since "this is where users keep data that they really care about."<span class="cite"><a href="#ref-1">1</a></span> Before the implementation chapters, the authors tour the <i>interface</i>: the system calls you will meet when working with a UNIX file system.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Câu hỏi then chốt (<span lang="en">crux</span>) của chương có ba vế: hệ điều hành nên quản lý một thiết bị bền vững thế nào, API là gì, và những khía cạnh quan trọng của phần hiện thực là gì?<span class="cite"><a href="#ref-1">1</a></span> Chương này chỉ trả lời vế thứ hai; hai vế còn lại là đề tài của Chương 40 (hiện thực) và Chương 42 (nhất quán khi sập). Vì thế nên đọc chương như một bản <i>hợp đồng</i>: những gì ứng dụng được hứa, trước khi xem hệ thống tệp giữ lời hứa ra sao.</span><span class="en-only" lang="en">The chapter's crux has three parts: how should the OS manage a persistent device, what are the APIs, and what are the important aspects of the implementation?<span class="cite"><a href="#ref-1">1</a></span> This chapter answers only the second; the others belong to Chapter 40 (implementation) and Chapter 42 (crash consistency). Read it, then, as a <i>contract</i>: what applications are promised, before seeing how the file system keeps the promise.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> hệ thống tệp ảo hoá ổ đĩa bằng hai trừu tượng — <b>tệp</b>, một mảng byte tuyến tính có tên cấp thấp là số <span lang="en">inode</span>, và <b>thư mục</b>, danh sách các cặp (tên người đọc được, số <span lang="en">inode</span>) — được truy cập qua <b>bộ mô tả tệp</b> riêng của từng tiến trình; vì một cái tên chỉ là một <i>liên kết</i> tới <span lang="en">inode</span>, nên xoá tệp thực chất là <code>unlink()</code>, và tệp chỉ thật sự biến mất khi số liên kết về không.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> mỗi tệp thật ra là một con số bí mật (số <span lang="en">inode</span>); cái tên bạn thấy chỉ là tấm nhãn dán lên con số đó, và thư mục là cuốn sổ ghi “nhãn nào dán vào số nào”. Một tệp có thể mang nhiều nhãn. Xoá một nhãn chưa chắc đã xoá tệp. <b>Nhớ nhé: tên chỉ là nhãn — tệp chỉ mất khi không còn nhãn nào.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> the file system virtualises the disk through two abstractions — the <b>file</b>, a linear array of bytes whose low-level name is an inode number, and the <b>directory</b>, a list of (human-readable name, inode number) pairs — reached through per-process <b>file descriptors</b>; because a name is only a <i>link</i> to an inode, deleting a file is really <code>unlink()</code>, and the file truly disappears only when its link count reaches zero.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: giao diện hệ thống tệp UNIX — tệp là mảng byte có số inode, thư mục ánh xạ tên sang số inode, bộ mô tả tệp trỏ vào bảng tệp mở giữ offset hiện tại. Diagram: the UNIX file-system interface — a file is a byte array with an inode number, a directory maps names to inode numbers, a file descriptor points into the open file table that holds the current offset.">
+    <div class="core">
+      <b>file-system API</b>
+      <small class="standard-copy">tên → số inode → dữ liệu; fd → bảng tệp mở → offset</small>
+      <small class="easy-only">Nhãn → con số bí mật → nội dung</small>
+      <small class="en-only" lang="en">name → inode number → data; fd → open file table → offset</small>
+    </div>
+
+    <div class="node">
+      <b>file · inode</b>
+      <small class="standard-copy">Mảng byte tuyến tính; tên cấp thấp là số inode</small>
+      <small class="easy-only">Một tập giấy có số hiệu riêng</small>
+      <small class="en-only" lang="en">A linear byte array; its low-level name is an inode number</small>
+    </div>
+
+    <div class="node">
+      <b>directory · names</b>
+      <small class="standard-copy">Danh sách cặp (tên, số inode); xếp lồng thành cây từ /</small>
+      <small class="easy-only">Cuốn sổ ghi tên nào ứng với số nào</small>
+      <small class="en-only" lang="en">A list of (name, inode number) pairs; nested into a tree from /</small>
+    </div>
+
+    <div class="node">
+      <b>fd · open file table</b>
+      <small class="standard-copy">Số nguyên riêng mỗi tiến trình, trỏ tới mục giữ offset</small>
+      <small class="easy-only">Tấm vé để đọc/ghi, nhớ chỗ đang đọc dở</small>
+      <small class="en-only" lang="en">A per-process integer pointing to an entry that holds the offset</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#tep-thu-muc">
+    <span>01</span>
+    <b class="standard-copy">Tệp, thư mục và bộ mô tả tệp</b>
+    <b class="easy-only">Tập giấy, ngăn kéo và tấm vé</b>
+    <b class="en-only" lang="en">Files, directories and file descriptors</b>
+  </a>
+  <a href="#doc-ghi-ben">
+    <span>02</span>
+    <b class="standard-copy">Đọc, ghi, offset — và làm cho dữ liệu thật sự bền</b>
+    <b class="easy-only">Đọc ghi, đánh dấu trang, và cất cho chắc</b>
+    <b class="en-only" lang="en">Reading, writing, offsets — and making data truly durable</b>
+  </a>
+  <a href="#lien-ket-quyen">
+    <span>03</span>
+    <b class="standard-copy">Siêu dữ liệu, liên kết, quyền và gắn kết</b>
+    <b class="easy-only">Nhãn dán, lối tắt, ổ khoá và ghép cây</b>
+    <b class="en-only" lang="en">Metadata, links, permissions and mounting</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="tep-thu-muc" aria-labelledby="tep-thu-muc-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="tep-thu-muc-title">
+      <span class="standard-copy">Hai trừu tượng và một tấm vé: tệp, thư mục, bộ mô tả tệp</span>
+      <span class="easy-only">Tập giấy, ngăn kéo, và tấm vé để mở chúng</span>
+      <span class="en-only" lang="en">Two abstractions and a ticket: file, directory, file descriptor</span>
+    </h2>
+    <p class="standard-copy">Theo sách, qua thời gian việc ảo hoá lưu trữ đã kết tinh thành hai trừu tượng: <b>tệp</b> và <b>thư mục</b>.<span class="cite"><a href="#ref-1">1</a></span> Cả hai đều có một tên cấp thấp — một con số mà người dùng thường không thấy. Thêm vào đó, muốn chạm vào một tệp, tiến trình phải xin hệ điều hành bằng <code>open()</code> và nhận về một <b>bộ mô tả tệp</b> (<span lang="en">file descriptor</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mọi thứ trên ổ đĩa của bạn đều thuộc một trong hai loại: tập giấy (tệp) hoặc ngăn kéo chứa tập giấy và ngăn kéo khác (thư mục). Muốn đọc một tập giấy, bạn phải đến quầy xin một tấm vé (bộ mô tả tệp). <b>Nhớ nhé: tệp, thư mục, và tấm vé — ba thứ đó là đủ để bắt đầu.</b></p>
+    <p class="en-only" lang="en">Over time, the book says, the virtualisation of storage settled on two abstractions: the <b>file</b> and the <b>directory</b>.<span class="cite"><a href="#ref-1">1</a></span> Both have a low-level name — a number the user usually never sees. On top of that, to touch a file a process must ask the OS via <code>open()</code> and receives a <b>file descriptor</b> back.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Tệp</b> là một mảng byte tuyến tính, đọc ghi được, có tên cấp thấp gọi là <b>số inode</b>; hệ điều hành thường không biết cấu trúc bên trong tệp, chỉ lo lưu bền và trả lại đúng những gì đã ghi. <b>Thư mục</b> cũng có số inode, nhưng nội dung của nó cụ thể: một danh sách cặp (tên người đọc được, tên cấp thấp). Lồng thư mục vào nhau, ta được một <b>cây thư mục</b> bắt đầu từ gốc <code>/</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Tệp là một dãy chữ số liền nhau, có một mã số bí mật. Thư mục là cuốn sổ ghi “tên này ứng với mã số kia”. Ngăn kéo có thể nằm trong ngăn kéo, tạo thành một cái cây mà gốc tên là <code>/</code>. <b>Nhớ nhé: tệp có mã số, thư mục ghi tên cho mã số.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>file</b> is a linear array of bytes you can read and write, with a low-level name called its <b>inode number</b>; the OS usually knows nothing of the file's internal structure and simply stores it persistently and returns exactly what was written. A <b>directory</b> also has an inode number, but its contents are specific: a list of (human-readable name, low-level name) pairs. Nesting directories yields a <b>directory tree</b> rooted at <code>/</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">thư mục: { (“foo”, 10), … }<br>/foo/bar.txt = đường dẫn tuyệt đối<br>fd = open(tên, cờ, quyền)<br>fd 0, 1, 2 = stdin, stdout, stderr<br>tệp mở đầu tiên → gần như chắc là fd 3</p>
+      <p class="easy-only">sổ thư mục: “foo” → số 10<br>mở tệp → nhận tấm vé (một con số)<br>vé 0, 1, 2 đã có sẵn<br>tệp đầu tiên bạn mở → vé số 3</p>
+      <p class="en-only" lang="en">directory: { ("foo", 10), … }<br>/foo/bar.txt = absolute pathname<br>fd = open(name, flags, perms)<br>fd 0, 1, 2 = stdin, stdout, stderr<br>first file opened → almost surely fd 3</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">file · inode number</span>
+      <h3>
+        <span class="standard-copy">Tệp — một mảng byte mà hệ điều hành không cần hiểu</span>
+        <span class="easy-only">Tệp — chiếc hộp kín có số hiệu</span>
+        <span class="en-only" lang="en">The file — a byte array the OS need not understand</span>
+      </h3>
+      <p class="standard-copy">Sách nhấn mạnh rằng trong hầu hết hệ thống, hệ điều hành không biết tệp là ảnh, văn bản hay mã C; trách nhiệm của hệ thống tệp chỉ là lưu dữ liệu bền vững trên đĩa và bảo đảm khi bạn hỏi lại, bạn nhận đúng thứ đã cất — “việc này không đơn giản như vẻ ngoài”.<span class="cite"><a href="#ref-1">1</a></span> Phần đuôi tên như <code>.c</code>, <code>.jpg</code>, <code>.mp3</code> cũng chỉ là <i>quy ước</i>: không có gì buộc một tệp tên <code>main.c</code> phải thật sự chứa mã C.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hệ điều hành giống người giữ kho không bao giờ mở hộp: nó chỉ nhớ hộp số mấy nằm ở đâu và trả đúng hộp khi bạn hỏi. Cái đuôi “.jpg” trên nhãn chỉ là lời ghi chú cho người đọc, không phải lời thề. <b>Nhớ nhé: đuôi tên tệp là quy ước, không phải luật.</b></p>
+      <p class="en-only" lang="en">The book stresses that in most systems the OS does not know whether a file is a picture, text or C code; the file system's job is simply to store the data persistently on disk and make sure that when you ask again you get back what you put there — "not as simple as it seems!"<span class="cite"><a href="#ref-1">1</a></span> Suffixes such as <code>.c</code>, <code>.jpg</code>, <code>.mp3</code> are only a <i>convention</i>: nothing enforces that a file named <code>main.c</code> really holds C source.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi đổi đuôi một tệp ảnh thành <code>.txt</code> mà nội dung vẫn y nguyên — chỉ chương trình mở nó mới “hiểu nhầm”.</span>
+        <span class="easy-only">Khi đổi tên “anh.jpg” thành “anh.txt” rồi mở ra thấy toàn ký tự lạ.</span>
+        <span class="en-only" lang="en">When you rename a picture to <code>.txt</code> and its bytes stay identical — only the program that opens it is “confused”.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">directory · directory tree</span>
+      <h3>
+        <span class="standard-copy">Thư mục và cây — đặt tên là bước đầu của mọi truy cập</span>
+        <span class="easy-only">Ngăn kéo trong ngăn kéo, tất cả mọc từ một gốc</span>
+        <span class="en-only" lang="en">Directories and the tree — naming is the first step of all access</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: một tệp có tên cấp thấp “10” và tên người đọc “foo” thì thư mục chứa nó có một mục (“foo”, “10”). Mỗi mục trỏ tới tệp hoặc thư mục khác, nên ta xây được cây tuỳ ý; tệp <code>bar.txt</code> trong thư mục <code>foo</code> dưới gốc có <b>đường dẫn tuyệt đối</b> <code>/foo/bar.txt</code>, và hai tệp có thể trùng tên miễn là ở hai chỗ khác nhau trong cây.<span class="cite"><a href="#ref-1">1</a></span> Mẹo của chương là “hãy nghĩ kỹ về việc đặt tên”: trong UNIX gần như mọi thứ — thiết bị, ống, thậm chí tiến trình — đều được gọi tên qua hệ thống tệp, và sự đồng nhất này làm hệ thống đơn giản, mô-đun hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai bạn cùng tên “Lan” vẫn không bị nhầm nếu một bạn ở lớp 5A, một bạn ở lớp 5B: “5A/Lan” và “5B/Lan” là hai địa chỉ khác nhau. Đường dẫn tệp cũng thế. Và ở UNIX, gần như mọi thứ đều có một địa chỉ như vậy — kể cả bàn phím hay chương trình đang chạy. <b>Nhớ nhé: muốn dùng được thứ gì, trước hết phải gọi được tên nó.</b></p>
+      <p class="en-only" lang="en">The book's example: a file with low-level name "10" and user-readable name "foo" means its directory holds an entry ("foo", "10"). Each entry points to a file or another directory, so arbitrary trees can be built; a file <code>bar.txt</code> in directory <code>foo</code> under the root has the <b>absolute pathname</b> <code>/foo/bar.txt</code>, and two files may share a name as long as they sit in different places in the tree.<span class="cite"><a href="#ref-1">1</a></span> The chapter's tip is "think carefully about naming": in UNIX virtually everything — devices, pipes, even processes — is named through the file system, and that uniformity makes the system simpler and more modular.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần gõ một đường dẫn; và khi thấy thông tin tiến trình hiện ra như các tệp dưới <code>/proc</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn mở thư mục “Tài liệu” rồi đi sâu vào từng thư mục con.</span>
+        <span class="en-only" lang="en">Every time you type a path; and when process information shows up as files under <code>/proc</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Không ai ghi thẳng vào thư mục</span><span class="en-only" lang="en">Nobody writes a directory directly</span></h4>
+          <p><span class="vi-only">Một chi tiết dễ bỏ qua: bạn <i>không bao giờ</i> ghi trực tiếp vào thư mục. Định dạng thư mục là siêu dữ liệu của hệ thống tệp, nên chỉ có thể cập nhật gián tiếp — tạo tệp, tạo thư mục con, v.v. — để hệ thống tệp bảo đảm nội dung thư mục luôn đúng như mong đợi.<span class="cite"><a href="#ref-1">1</a></span> Bản trực tuyến v1.10 diễn đạt lý do rõ hơn: hệ thống tệp “tự coi mình chịu trách nhiệm cho tính toàn vẹn của dữ liệu thư mục”; ý nghĩa không đổi so với v1.00.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">An easily missed detail: you can <i>never</i> write to a directory directly. Its format is file-system metadata, so it can only be updated indirectly — by creating files, subdirectories and so on — letting the file system guarantee the directory's contents are always as expected.<span class="cite"><a href="#ref-1">1</a></span> The v1.10 online edition words the reason more sharply: the file system "considers itself responsible for the integrity of directory data"; the meaning is unchanged from v1.00.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">“.” và “..”</span><span class="en-only" lang="en">“.” and “..”</span></h4>
+          <p><span class="vi-only">Một thư mục “rỗng” vẫn có hai mục: “.” trỏ về chính nó và “..” trỏ về thư mục cha; <code>ls -a</code> cho thấy chúng. Tạo thư mục dùng <code>mkdir()</code>, đọc thư mục dùng bộ ba <code>opendir()</code>/<code>readdir()</code>/<code>closedir()</code> thay vì <code>open()</code> như tệp thường.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">An "empty" directory still has two entries: "." refers to itself and ".." to its parent; <code>ls -a</code> shows them. Directories are made with <code>mkdir()</code> and read with the trio <code>opendir()</code>/<code>readdir()</code>/<code>closedir()</code> rather than with <code>open()</code> as for an ordinary file.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">open() · file descriptor</span>
+      <h3>
+        <span class="standard-copy">open() và bộ mô tả tệp — một “năng lực” riêng của từng tiến trình</span>
+        <span class="easy-only">open() — xin tấm vé để được đọc ghi</span>
+        <span class="en-only" lang="en">open() and the file descriptor — a per-process capability</span>
+      </h3>
+      <p class="standard-copy">Tạo tệp bằng <code>open()</code> kèm cờ <code>O_CREAT</code>; ví dụ của sách dùng thêm <code>O_WRONLY</code> (chỉ ghi) và <code>O_TRUNC</code> (cắt tệp sẵn có về 0 byte), cùng tham số quyền cho chủ sở hữu đọc và ghi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Thứ <code>open()</code> trả về là <b>bộ mô tả tệp</b>: một số nguyên, riêng cho mỗi tiến trình. Sách gọi nó là một <b>năng lực</b> (<span lang="en">capability</span>) — một tay cầm mờ đục trao quyền làm một số thao tác — hay một con trỏ tới đối tượng kiểu “tệp” mà trên đó bạn gọi các “phương thức” <code>read()</code>, <code>write()</code>.<span class="cite"><a href="#ref-1">1</a></span> Trong nhân xv6, đó chỉ là mảng <code>ofile[NOFILE]</code> nằm trong cấu trúc <code>proc</code>, mỗi phần tử trỏ tới một <code>struct file</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Muốn mượn sách ở thư viện, bạn đưa tên sách và nhận một tấm phiếu có số. Từ đó về sau bạn chỉ cần đưa số phiếu là được phục vụ. Phiếu của bạn chỉ dùng được cho bạn. Bộ mô tả tệp chính là tấm phiếu đó. <b>Nhớ nhé: mở tệp một lần, sau đó chỉ dùng con số được trả về.</b></p>
+      <p class="en-only" lang="en">A file is created with <code>open()</code> and the <code>O_CREAT</code> flag; the book's example adds <code>O_WRONLY</code> (write only) and <code>O_TRUNC</code> (truncate an existing file to zero bytes), plus a permission argument making it readable and writable by the owner.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> What <code>open()</code> returns is a <b>file descriptor</b>: an integer, private per process. The book calls it a <b>capability</b> — an opaque handle granting the power to perform certain operations — or a pointer to an object of type file on which you call "methods" like <code>read()</code> and <code>write()</code>.<span class="cite"><a href="#ref-1">1</a></span> In the xv6 kernel it is just the array <code>ofile[NOFILE]</code> inside <code>struct proc</code>, each entry pointing to a <code>struct file</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong vết <code>strace cat foo</code>: <code>open("foo", O_RDONLY|O_LARGEFILE) = 3</code> — số 3 chính là bộ mô tả.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi một chương trình “mở” tệp trước khi đọc nó.</span>
+        <span class="en-only" lang="en">In the trace of <code>strace cat foo</code>: <code>open("foo", O_RDONLY|O_LARGEFILE) = 3</code> — that 3 is the descriptor.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao là 3?</span><span class="en-only" lang="en">Why 3?</span></h4>
+          <p><span class="vi-only">Mỗi tiến trình đang chạy đã mở sẵn ba tệp: đầu vào chuẩn, đầu ra chuẩn và lỗi chuẩn, mang số 0, 1, 2 — nên tệp đầu tiên bạn mở “gần như chắc chắn” là 3.<span class="cite"><a href="#ref-1">1</a></span> Lý do sâu hơn nằm ở quy tắc của <code>open(2)</code>: lời gọi thành công trả về bộ mô tả <i>có số nhỏ nhất chưa được dùng</i> — cũng chính quy tắc mà shell khai thác khi chuyển hướng I/O ở Chương 5.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">Every running process already has three files open: standard input, output and error, numbered 0, 1, 2 — so the first file you open will "almost certainly" be 3.<span class="cite"><a href="#ref-1">1</a></span> The deeper reason is the <code>open(2)</code> rule: a successful call returns the <i>lowest-numbered</i> descriptor not currently open — the very rule the shell exploits for I/O redirection in Chapter 5.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">creat() và một lời thú nhận</span><span class="en-only" lang="en">creat() and a confession</span></h4>
+          <p><span class="vi-only">Cách tạo tệp cũ hơn là <code>creat()</code>, tương đương <code>open()</code> với <code>O_CREAT | O_WRONLY | O_TRUNC</code>, và nay ít được dùng. Nhưng nó có chỗ trong “truyền thuyết” UNIX: khi được hỏi nếu thiết kế lại UNIX sẽ làm gì khác, Ken Thompson đáp: “Tôi sẽ viết creat có chữ e.”<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The older way to create a file is <code>creat()</code>, equivalent to <code>open()</code> with <code>O_CREAT | O_WRONLY | O_TRUNC</code>, and now somewhat out of favour. But it holds a place in UNIX lore: asked what he would do differently if redesigning UNIX, Ken Thompson replied, "I'd spell creat with an e."<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Có tấm vé rồi, câu hỏi kế tiếp là: đọc ghi qua nó thế nào, hệ điều hành nhớ “đang đọc tới đâu” ở chỗ nào, và khi nào thì dữ liệu ghi xuống mới <i>thật sự</i> nằm trên đĩa?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có phiếu mượn sách rồi thì đọc thôi — nhưng ai giữ chiếc đánh dấu trang, và khi nào trang bạn viết thêm mới được cất vào kho cho chắc? <b>Nhớ nhé: mở tệp mới chỉ là bước đầu.</b></p>
+    <p class="en-only" lang="en">With the ticket in hand, the next questions are: how do we read and write through it, where does the OS remember "how far we have read", and when is written data <i>really</i> on the disk?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="doc-ghi-ben" aria-labelledby="doc-ghi-ben-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="doc-ghi-ben-title">
+      <span class="standard-copy">Đọc, ghi, offset hiện tại — và ranh giới giữa “đã ghi” với “đã bền”</span>
+      <span class="easy-only">Đọc, ghi, đánh dấu trang, và cất cho thật chắc</span>
+      <span class="en-only" lang="en">Reading, writing, the current offset — and the line between “written” and “durable”</span>
+    </h2>
+    <p class="standard-copy">Công cụ chính của phần này là <code>strace</code> — theo sách là “một cách tuyệt vời” để xem chương trình đang làm gì: nó lần ra mọi lời gọi hệ thống, đối số và mã trả về.<span class="cite"><a href="#ref-1">1</a></span> Từ vết của <code>cat</code>, sách dựng dần khái niệm <b>offset hiện tại</b>, <b>bảng tệp mở</b>, rồi hai lời gọi đụng tới độ bền: <code>fsync()</code> và <code>rename()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ở phần này ta “nghe lén” chương trình bằng một công cụ tên <code>strace</code>: nó ghi lại từng lời chương trình nói với hệ điều hành. Nhờ đó ta thấy đọc một tệp thật ra gồm những bước nào. <b>Nhớ nhé: muốn biết chương trình làm gì với tệp, hãy strace nó.</b></p>
+    <p class="en-only" lang="en">This part's main tool is <code>strace</code> — in the book's words "an awesome way" to see what programs are up to: it traces every system call, its arguments and return codes.<span class="cite"><a href="#ref-1">1</a></span> From the trace of <code>cat</code> the book builds up the <b>current offset</b> and the <b>open file table</b>, then two calls that touch durability: <code>fsync()</code> and <code>rename()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Với mỗi tệp mà tiến trình mở, hệ điều hành theo dõi một <b>offset hiện tại</b> — vị trí lần đọc/ghi kế tiếp bắt đầu. Offset tăng ngầm thêm N sau mỗi lần đọc/ghi N byte, hoặc đổi tường minh bằng <code>lseek()</code>. Nó được giữ trong một mục của <b>bảng tệp mở</b> (<span lang="en">open file table</span>) toàn hệ thống; mỗi bộ mô tả của tiến trình trỏ tới một mục như vậy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi lần mở tệp, hệ điều hành kẹp cho bạn một chiếc đánh dấu trang. Đọc 100 chữ, đánh dấu tự nhảy thêm 100. Muốn nhảy tới chỗ khác, bạn dùng <code>lseek()</code>. <b>Nhớ nhé: đánh dấu trang nằm ở hệ điều hành, không nằm trên đĩa.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> For each file a process opens, the OS tracks a <b>current offset</b> — where the next read or write begins. It grows implicitly by N after each read or write of N bytes, or changes explicitly via <code>lseek()</code>. It lives in an entry of the system-wide <b>open file table</b>; each of a process's descriptors points to such an entry.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">open → offset = 0<br>read(fd, buf, 100) → offset += 100<br>read ở cuối tệp → trả 0 (hết tệp)<br>lseek(fd, 200, SEEK_SET) → offset = 200<br>write() ≠ đã bền &nbsp;·&nbsp; fsync() = ép xuống đĩa</p>
+      <p class="easy-only">mở tệp → đánh dấu ở trang 0<br>đọc 100 → đánh dấu tới 100<br>đọc tới cuối → nhận về 0<br>ghi ≠ cất chắc; fsync = cất chắc ngay</p>
+      <p class="en-only" lang="en">open → offset = 0<br>read(fd, buf, 100) → offset += 100<br>read at end of file → returns 0 (EOF)<br>lseek(fd, 200, SEEK_SET) → offset = 200<br>write() ≠ durable &nbsp;·&nbsp; fsync() = force to disk</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">read() · write() · lseek()</span>
+      <h3>
+        <span class="standard-copy">Đọc tuần tự, đọc ngẫu nhiên — offset làm cả hai</span>
+        <span class="easy-only">Đọc từ đầu tới cuối, hoặc nhảy cóc</span>
+        <span class="en-only" lang="en">Sequential or random access — the offset does both</span>
+      </h3>
+      <p class="standard-copy">Vết <code>strace</code> của <code>cat foo</code> cho thấy: <code>read(3, …, 4096)</code> trả về 6 (5 chữ của “hello” cộng một ký tự xuống dòng), rồi một <code>write(1, …)</code> ra đầu ra chuẩn, rồi <code>read()</code> trả 0 — tín hiệu đã đọc hết — và cuối cùng <code>close(3)</code>.<span class="cite"><a href="#ref-1">1</a></span> Bảng vết của sách với tệp 300 byte đọc mỗi lần 100 byte cho thấy offset đi 0 → 100 → 200 → 300, và lần đọc thứ tư trả 0. Muốn truy cập ngẫu nhiên — chẳng hạn tra một chỉ mục từ khoá trong văn bản — dùng <code>lseek(fd, offset, whence)</code> với <code>SEEK_SET</code>, <code>SEEK_CUR</code> hoặc <code>SEEK_END</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đọc tệp giống đọc truyện: bắt đầu ở trang đầu, đánh dấu trang cứ thế tiến lên, tới trang cuối thì không còn gì để đọc. Còn nếu muốn mở thẳng trang 200, bạn lật đánh dấu tới đó bằng <code>lseek()</code>. <b>Nhớ nhé: đọc được 0 byte nghĩa là đã tới cuối tệp.</b></p>
+      <p class="en-only" lang="en">The <code>strace</code> of <code>cat foo</code> shows: <code>read(3, …, 4096)</code> returns 6 (5 letters of "hello" plus an end-of-line marker), then one <code>write(1, …)</code> to standard output, then a <code>read()</code> returning 0 — the sign the whole file has been read — and finally <code>close(3)</code>.<span class="cite"><a href="#ref-1">1</a></span> The book's trace of a 300-byte file read 100 bytes at a time shows the offset going 0 → 100 → 200 → 300, with the fourth read returning 0. For random access — say, looking up a word through an index over a document — use <code>lseek(fd, offset, whence)</code> with <code>SEEK_SET</code>, <code>SEEK_CUR</code> or <code>SEEK_END</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập <code>mytail</code> của sách: <code>lseek()</code> tới gần cuối tệp, đọc một khối, rồi lùi dần cho tới khi đủ số dòng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi trình phát nhạc cho bạn tua thẳng tới giữa bài.</span>
+        <span class="en-only" lang="en">The book's <code>mytail</code> homework: <code>lseek()</code> near the end, read a block, then walk backwards until enough lines are found.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">lseek() không làm đầu đĩa di chuyển</span><span class="en-only" lang="en">lseek() does not move the disk head</span></h4>
+          <p><span class="vi-only">Cái tên dễ gây hiểu lầm: <code>lseek()</code> chỉ đổi một biến trong bộ nhớ của hệ điều hành; nó tuyệt đối không tự gây I/O đĩa. Một lần <i>seek đĩa</i> thật xảy ra khi lệnh đọc/ghi gửi tới đĩa không nằm trên cùng rãnh với lệnh trước. Dĩ nhiên, đọc ghi rải rác nhờ <code>lseek()</code> có thể dẫn tới nhiều seek đĩa hơn <i>ở lần đọc ghi sau</i> — chính điều đó làm hai khái niệm dễ lẫn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The name misleads: <code>lseek()</code> just changes a variable in OS memory; it does not itself cause any disk I/O. A real <i>disk seek</i> happens when a read or write sent to the disk is not on the same track as the previous one. Of course, scattering reads and writes via <code>lseek()</code> can lead to more disk seeks <i>in the upcoming I/O</i> — which is exactly why the two get confused.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">struct file trong xv6</span><span class="en-only" lang="en">xv6's struct file</span></h4>
+          <p><span class="vi-only">Phiên bản giản lược của xv6 cho thấy một mục bảng tệp mở chứa: bộ đếm tham chiếu <code>ref</code>, hai cờ <code>readable</code>/<code>writable</code>, con trỏ <code>ip</code> tới inode, và offset <code>off</code>. Bảng là một mảng <code>file[NFILE]</code> kèm khoá.<span class="cite"><a href="#ref-1">1</a></span> <b>Khác biệt phiên bản:</b> bản v1.00 (bản trang này theo) viết xv6 giữ mảng này “với một khoá cho mỗi mục”, trong khi đoạn mã đi kèm chỉ có <i>một</i> <code>spinlock</code>; bản trực tuyến v1.10 sửa thành “một khoá cho cả bảng”, khớp với mã.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The simplified xv6 definition shows an open file table entry holding: a reference count <code>ref</code>, the flags <code>readable</code>/<code>writable</code>, a pointer <code>ip</code> to the inode, and the offset <code>off</code>. The table is an array <code>file[NFILE]</code> with a lock.<span class="cite"><a href="#ref-1">1</a></span> <b>Edition difference:</b> v1.00 (which this page follows) says xv6 keeps this array "with one lock per entry", while the code shown has a <i>single</i> <code>spinlock</code>; the v1.10 online edition corrects this to "one lock for the entire table", matching the code.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">open file table · fork() · dup()</span>
+      <h3>
+        <span class="standard-copy">Khi hai bộ mô tả dùng chung một offset</span>
+        <span class="easy-only">Hai người cầm chung một chiếc đánh dấu trang</span>
+        <span class="en-only" lang="en">When two descriptors share one offset</span>
+      </h3>
+      <p class="standard-copy">Thường thì mỗi lần <code>open()</code> tạo một mục riêng trong bảng tệp mở: mở cùng một tệp hai lần cho ra fd 3 và 4, trỏ tới hai mục khác nhau (trong ví dụ của sách là mục 10 và 11), và hai offset tiến độc lập.<span class="cite"><a href="#ref-1">1</a></span> Nhưng có những trường hợp mục được <b>dùng chung</b>. Sau <code>fork()</code>, cha và con chia một mục: trong chương trình <code>fork-seek.c</code>, con <code>lseek()</code> tới 10 rồi thoát, và cha đọc lại offset — cũng là 10. Khi đó bộ đếm tham chiếu của mục tăng lên 2, và mục chỉ bị gỡ khi cả hai đã đóng tệp (hoặc thoát).<span class="cite"><a href="#ref-1">1</a></span> <code>dup()</code> (và <code>dup2()</code>, <code>dup3()</code>) tạo bộ mô tả mới trỏ tới <i>cùng</i> tệp mở với bộ mô tả cũ, nên hai bên dùng thay nhau được.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only">Thường thì mỗi người mượn sách có đánh dấu trang riêng. Nhưng khi chương trình nhân đôi (<code>fork</code>), bản gốc và bản sao cầm <i>chung</i> một đánh dấu: bản sao lật tới trang 10 thì bản gốc cũng thấy trang 10. <code>dup()</code> thì giống photo thêm một tấm phiếu cho cùng chiếc đánh dấu ấy. <b>Nhớ nhé: dùng chung mục bảng tệp mở là dùng chung offset.</b></p>
+      <p class="en-only" lang="en">Usually each <code>open()</code> creates its own entry in the open file table: opening the same file twice yields fds 3 and 4 pointing to different entries (entries 10 and 11 in the book's example), and the two offsets advance independently.<span class="cite"><a href="#ref-1">1</a></span> But in some cases an entry is <b>shared</b>. After <code>fork()</code>, parent and child share one: in <code>fork-seek.c</code> the child <code>lseek()</code>s to 10 and exits, and the parent reads back the offset — also 10. The entry's reference count rises to 2, and the entry is removed only when both have closed the file (or exited).<span class="cite"><a href="#ref-1">1</a></span> <code>dup()</code> (and <code>dup2()</code>, <code>dup3()</code>) creates a new descriptor referring to the <i>same</i> open file as an existing one, so the two can be used interchangeably.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi viết shell và làm chuyển hướng đầu ra — sách gợi ý chính <code>dup()</code>, đặc biệt <code>dup2()</code>, là công cụ cho việc đó, và tự xin lỗi vì không nói sớm hơn ở dự án shell.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi nhiều chương trình cùng ghi nối tiếp vào một tệp nhật ký chung mà không đè lên nhau.</span>
+        <span class="en-only" lang="en">When writing a shell and doing output redirection — the book hints that <code>dup()</code>, and especially <code>dup2()</code>, is the tool for it, and apologises for not saying so earlier in the shell project.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Dùng chung để khỏi phối hợp</span><span class="en-only" lang="en">Sharing to avoid coordination</span></h4>
+          <p><span class="vi-only">Sách nêu lợi ích thực tế: nếu nhiều tiến trình hợp tác cùng làm một việc, chúng có thể ghi vào cùng một tệp đầu ra mà không cần phối hợp thêm, vì offset dùng chung tự tiến lên.<span class="cite"><a href="#ref-1">1</a></span> Trang <code>dup(2)</code> nói rõ cơ chế: hai bộ mô tả tham chiếu cùng một “mô tả tệp mở” (<span lang="en">open file description</span>) thì dùng chung offset và các cờ trạng thái tệp — dời offset bằng <code>lseek()</code> trên bộ này thì bộ kia cũng thấy.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book names a practical benefit: if several processes cooperate on a task, they can write to the same output file without extra coordination, since the shared offset advances by itself.<span class="cite"><a href="#ref-1">1</a></span> The <code>dup(2)</code> page states the mechanism: two descriptors referring to the same open file description share the file offset and file status flags — an <code>lseek()</code> on one is seen by the other.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fsync()</span>
+      <h3>
+        <span class="standard-copy">fsync() — đổi lời hứa “rồi sẽ ghi” thành “đã ghi”</span>
+        <span class="easy-only">fsync() — bắt hệ điều hành cất ngay, đừng để dành</span>
+        <span class="en-only" lang="en">fsync() — turning “will write eventually” into “written”</span>
+      </h3>
+      <p class="standard-copy">Phần lớn thời gian, <code>write()</code> chỉ là lời nhờ: “hãy ghi dữ liệu này xuống bộ nhớ bền, vào lúc nào đó”. Vì hiệu năng, hệ thống tệp đệm các lần ghi trong bộ nhớ một thời gian — sách lấy ví dụ 5 giây, hoặc 30 — rồi mới gửi xuống thiết bị; chỉ trong trường hợp hiếm (máy sập sau <code>write()</code> nhưng trước khi ghi đĩa) dữ liệu mới mất.<span class="cite"><a href="#ref-1">1</a></span> Một số ứng dụng, như hệ quản trị cơ sở dữ liệu cần giao thức phục hồi đúng, đòi hỏi hơn thế. Với chúng, <code>fsync(fd)</code> ép mọi dữ liệu “bẩn” (chưa ghi) của tệp xuống đĩa và chỉ trả về khi các lần ghi đó hoàn tất.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi bạn bảo hệ điều hành “ghi cái này”, nó thường gật đầu ngay nhưng để tờ giấy trên bàn một lúc, lát mới cất vào tủ. Nếu mất điện đúng lúc đó, tờ giấy bay mất. <code>fsync()</code> là câu “cất vào tủ ngay bây giờ, cất xong mới được trả lời tôi”. <b>Nhớ nhé: ghi xong chưa chắc đã an toàn — fsync() mới chắc.</b></p>
+      <p class="en-only" lang="en">Most of the time <code>write()</code> is merely a request: "please write this data to persistent storage, at some point in the future." For performance, the file system buffers writes in memory for a while — the book's example is 5 seconds, or 30 — before issuing them to the device; only in rare cases (the machine crashes after <code>write()</code> but before the disk write) is data lost.<span class="cite"><a href="#ref-1">1</a></span> Some applications, such as a database management system needing a correct recovery protocol, require more. For them, <code>fsync(fd)</code> forces all dirty (not yet written) data of the file to disk and returns only once those writes complete.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mọi cơ sở dữ liệu và nhật ký giao dịch — nơi “đã commit” phải có nghĩa là “sống sót qua mất điện”.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một ứng dụng ghi chú báo “đã lưu” và bạn tin rằng rút điện cũng không mất.</span>
+        <span class="en-only" lang="en">In every database and transaction log — where "committed" must mean "survives power loss".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đừng quên fsync() thư mục</span><span class="en-only" lang="en">Don't forget to fsync() the directory</span></h4>
+          <p><span class="vi-only">Sách cảnh báo chuỗi <code>open</code>–<code>write</code>–<code>fsync</code> chưa bảo đảm hết: với tệp mới tạo, đôi khi còn phải <code>fsync()</code> cả thư mục chứa nó, để chắc rằng tệp cũng bền vững <i>là một phần của thư mục</i>; chi tiết này hay bị bỏ qua và gây nhiều lỗi ở tầng ứng dụng.<span class="cite"><a href="#ref-1">1</a></span> Trang <code>fsync(2)</code> của Linux xác nhận cùng điều: gọi <code>fsync()</code> không nhất thiết bảo đảm mục trong thư mục chứa tệp đã xuống đĩa; muốn thế cần <code>fsync()</code> tường minh trên một bộ mô tả của thư mục.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book warns that the <code>open</code>–<code>write</code>–<code>fsync</code> sequence does not guarantee everything: for a newly created file you may also need to <code>fsync()</code> its directory, so the file is durably <i>part of the directory</i>; the detail is often overlooked and causes many application-level bugs.<span class="cite"><a href="#ref-1">1</a></span> Linux's <code>fsync(2)</code> page confirms it: calling <code>fsync()</code> does not necessarily ensure the entry in the containing directory has reached disk; that needs an explicit <code>fsync()</code> on a descriptor for the directory.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lỗi này phổ biến đến đâu</span><span class="en-only" lang="en">How common the bug is</span></h4>
+          <p><span class="vi-only">Lời cảnh báo của sách dựa trên nghiên cứu của chính nhóm tác giả. Bài OSDI 2014 “<span lang="en">All File Systems Are Not Created Equal</span>” (trong sách là [P+14]) phân tích mười một hệ thống phổ biến — cơ sở dữ liệu, kho khoá–giá trị, hệ quản lý phiên bản… — và tìm ra tổng cộng 60 lỗ hổng về nhất quán khi sập, nhiều cái dẫn tới hậu quả nghiêm trọng.<span class="cite"><a href="#ref-9">9</a></span></span><span class="en-only" lang="en">The book's warning rests on the authors' own research. The OSDI 2014 paper "All File Systems Are Not Created Equal" (the book's [P+14]) analysed eleven widely used systems — databases, key-value stores, version control systems and more — and found 60 crash-consistency vulnerabilities in total, many with severe consequences.<span class="cite"><a href="#ref-9">9</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">rename()</span>
+      <h3>
+        <span class="standard-copy">rename() — cập nhật tệp “tất cả hoặc không gì”</span>
+        <span class="easy-only">rename() — tráo bản mới vào trong nháy mắt</span>
+        <span class="en-only" lang="en">rename() — the all-or-nothing file update</span>
+      </h3>
+      <p class="standard-copy">Lệnh <code>mv foo bar</code>, khi <code>strace</code>, lộ ra lời gọi <code>rename(old, new)</code>. Đảm bảo thú vị của nó: (thường thì) được hiện thực <b>nguyên tử</b> đối với sự cố sập — nếu máy sập giữa chừng, tệp mang tên cũ hoặc tên mới, không có trạng thái lưng chừng.<span class="cite"><a href="#ref-1">1</a></span> Từ đó sách dựng công thức cập nhật nguyên tử mà một trình soạn thảo như emacs có thể dùng: ghi bản mới vào tệp tạm <code>foo.txt.tmp</code>, <code>fsync()</code>, <code>close()</code>, rồi <code>rename("foo.txt.tmp", "foo.txt")</code> — bước cuối tráo bản mới vào chỗ và đồng thời xoá bản cũ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Muốn sửa một bức tranh treo tường mà không ai thấy nó dở dang? Vẽ bức mới ở phòng bên, để khô hẳn, rồi tráo vào khung trong một động tác. Người xem chỉ thấy tranh cũ hoặc tranh mới, không bao giờ thấy nửa nọ nửa kia. <b>Nhớ nhé: ghi ra tệp tạm, fsync, rồi rename đè lên — đó là cách cập nhật an toàn.</b></p>
+      <p class="en-only" lang="en">Running <code>mv foo bar</code> under <code>strace</code> reveals the call <code>rename(old, new)</code>. Its interesting guarantee: it is (usually) implemented <b>atomically</b> with respect to crashes — if the machine crashes midway, the file has either the old name or the new, with no odd in-between state.<span class="cite"><a href="#ref-1">1</a></span> From this the book builds the atomic-update recipe an editor such as emacs might use: write the new version to a temporary <code>foo.txt.tmp</code>, <code>fsync()</code>, <code>close()</code>, then <code>rename("foo.txt.tmp", "foo.txt")</code> — the last step swaps the new file into place while deleting the old version.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần trình soạn thảo lưu tệp mà bạn không bao giờ thấy một tệp nửa cũ nửa mới, kể cả khi máy tắt đột ngột.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi phần mềm cập nhật cấu hình và hoặc thấy bản cũ, hoặc bản mới — không bao giờ bản hỏng.</span>
+        <span class="en-only" lang="en">Each time an editor saves and you never see a half-old, half-new file, even after a sudden power-off.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai loại “nguyên tử”</span><span class="en-only" lang="en">Two kinds of “atomic”</span></h4>
+          <p><span class="vi-only">Cần phân biệt hai lời hứa. Sách nói về tính nguyên tử <i>đối với sự cố sập</i>, kèm chữ “thường thì”.<span class="cite"><a href="#ref-1">1</a></span> Trang <code>rename(2)</code> của Linux hứa một điều khác: nếu <code>newpath</code> đã tồn tại, nó được thay thế nguyên tử sao cho <i>tiến trình khác</i> truy cập <code>newpath</code> không bao giờ thấy nó vắng mặt.<span class="cite"><a href="#ref-6">6</a></span> Đó là nguyên tử đối với các tiến trình đồng thời; độ bền khi sập còn tuỳ hệ thống tệp — đúng lý do công thức của sách phải có <code>fsync()</code> trước <code>rename()</code>.</span><span class="en-only" lang="en">Two promises should be told apart. The book speaks of atomicity <i>with respect to crashes</i>, hedged with "usually".<span class="cite"><a href="#ref-1">1</a></span> Linux's <code>rename(2)</code> page promises something else: if <code>newpath</code> exists it is atomically replaced so that no <i>other process</i> accessing <code>newpath</code> ever finds it missing.<span class="cite"><a href="#ref-6">6</a></span> That is atomicity against concurrent processes; durability across crashes depends on the file system — exactly why the book's recipe puts <code>fsync()</code> before <code>rename()</code>.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tới đây ta đã tạo và truy cập tệp, tuần tự hay không. Còn lại một câu đố mà sách treo từ đầu chương: vì sao lời gọi xoá tệp lại tên là <code>unlink()</code>? Muốn giải, phải hiểu thư mục và liên kết.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta biết mở, đọc, ghi, cất chắc và đổi tên rồi. Nhưng khi gõ <code>rm</code>, máy lại gọi một thứ tên là “gỡ liên kết”. Lạ chưa? <b>Nhớ nhé: lời giải nằm ở chỗ tên tệp thật ra là gì.</b></p>
+    <p class="en-only" lang="en">By now we can create and access files, sequentially or not. One puzzle the book has dangled since the start remains: why is the file-removal call named <code>unlink()</code>? Solving it requires understanding directories and links.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <div class="mechanics deep-only deep-bilingual">
+    <div class="info-block">
+      <h4><span class="vi-only">Bản v1.10: một ngả khác — mmap() và bộ nhớ bền</span><span class="en-only" lang="en">v1.10: another route — mmap() and persistent memory</span></h4>
+      <p><span class="vi-only">Bản v1.00 mà trang này theo không có phần này. Bản PDF trực tuyến v1.10 chèn thêm một <i>khung bình luận khách mời</i> của Terence Kelly: <code>mmap()</code> lập tương ứng giữa offset trong tệp (tệp nền) và địa chỉ ảo của tiến trình, nên có thể truy cập dữ liệu bền bằng lệnh nạp/lưu thông thường — một kiểu lập trình “bộ nhớ bền” bỏ được khâu chuyển đổi định dạng giữa bộ nhớ và lưu trữ. Ví dụ <code>pstack.c</code> giữ một ngăn xếp bền trong tệp; khung bình luận cũng nhắc rằng một cú sập giữa hai bước của thao tác đẩy có thể để ngăn xếp ở trạng thái không nhất quán.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The v1.00 edition this page follows lacks this. The v1.10 online PDF inserts a <i>guest aside</i> by Terence Kelly: <code>mmap()</code> sets up a correspondence between offsets in a file (the backing file) and the process's virtual addresses, so persistent data can be accessed with ordinary loads and stores — a "persistent memory" style that removes translation between memory and storage formats. The example <code>pstack.c</code> keeps a persistent stack in a file; the aside also notes that a crash between the two steps of a push can leave the stack inconsistent.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="lien-ket-quyen" aria-labelledby="lien-ket-quyen-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="lien-ket-quyen-title">
+      <span class="standard-copy">Tên chỉ là liên kết: siêu dữ liệu, unlink, liên kết cứng và mềm, quyền, gắn kết</span>
+      <span class="easy-only">Nhãn dán, lối tắt, ổ khoá, và ghép nhiều cây làm một</span>
+      <span class="en-only" lang="en">A name is just a link: metadata, unlink, hard and soft links, permissions, mounting</span>
+    </h2>
+    <p class="standard-copy">Phần cuối chương giải câu đố <code>unlink()</code> rồi mở rộng ra những gì quanh tệp: siêu dữ liệu trong inode, hai loại liên kết, cơ chế chia sẻ có kiểm soát (bit quyền và danh sách kiểm soát truy cập), và cách ghép nhiều hệ thống tệp thành một cây duy nhất.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phần này trả lời câu hỏi “xoá tệp thật ra là gì”, rồi kể thêm về nhãn dán phụ, lối tắt, ổ khoá trên tệp, và cách cắm thêm ổ đĩa vào cây thư mục. <b>Nhớ nhé: hiểu “tên là nhãn” thì mọi thứ trong phần này đều dễ.</b></p>
+    <p class="en-only" lang="en">The chapter's last part solves the <code>unlink()</code> puzzle and widens to what surrounds a file: metadata in the inode, two kinds of links, controlled sharing (permission bits and access control lists), and how many file systems are assembled into one tree.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Tạo một tệp là làm <i>hai</i> việc: dựng một <b>inode</b> giữ gần như mọi thông tin về tệp (kích thước, vị trí các khối trên đĩa…), và <b>liên kết</b> một tên người đọc được với inode đó, đặt liên kết ấy vào một thư mục. <code>link()</code> thêm một tên nữa cho cùng inode; <code>unlink()</code> gỡ một tên và giảm <b>số liên kết</b> (<span lang="en">link count</span>) — chỉ khi số này về 0, hệ thống tệp mới giải phóng inode và các khối dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Tệp là chiếc hộp có số; tên là nhãn dán lên hộp. Dán thêm nhãn: <code>link</code>. Bóc một nhãn: <code>unlink</code>. Hộp chỉ bị vứt đi khi không còn nhãn nào. <b>Nhớ nhé: rm bóc nhãn, không đập hộp.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Creating a file does <i>two</i> things: it builds an <b>inode</b> tracking virtually all information about the file (size, where its blocks are on disk…), and it <b>links</b> a human-readable name to that inode, putting the link into a directory. <code>link()</code> adds another name for the same inode; <code>unlink()</code> removes one name and decrements the <b>link count</b> — only when it reaches 0 does the file system free the inode and data blocks.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">echo hello &gt; file → Links: 1<br>ln file file2 → Links: 2 (cùng inode)<br>rm file → Links: 1, file2 vẫn đọc được<br>số liên kết = 0 → giải phóng inode + khối<br>ln -s file f3 → tệp mới chứa đường dẫn “file”</p>
+      <p class="easy-only">tạo tệp → 1 nhãn<br>ln → thêm nhãn, vẫn một hộp<br>rm → bóc một nhãn<br>hết nhãn → vứt hộp<br>ln -s → tờ giấy ghi “hộp kia ở đâu”</p>
+      <p class="en-only" lang="en">echo hello &gt; file → Links: 1<br>ln file file2 → Links: 2 (same inode)<br>rm file → Links: 1, file2 still readable<br>link count = 0 → free inode + blocks<br>ln -s file f3 → new file holding the path "file"</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">stat() · metadata · inode</span>
+      <h3>
+        <span class="standard-copy">stat() — đọc hồ sơ lý lịch của tệp</span>
+        <span class="easy-only">stat() — xem thẻ thông tin dán trong hộp</span>
+        <span class="en-only" lang="en">stat() — reading a file's record</span>
+      </h3>
+      <p class="standard-copy">Dữ liệu <i>về</i> tệp gọi là <b>siêu dữ liệu</b> (<span lang="en">metadata</span>), đọc bằng <code>stat()</code> hoặc <code>fstat()</code>: thiết bị chứa tệp, số inode, quyền, số liên kết cứng, chủ và nhóm, kích thước, số khối, ba mốc thời gian truy cập/sửa nội dung/đổi trạng thái.<span class="cite"><a href="#ref-1">1</a></span> Hệ thống tệp thường giữ những thông tin này trong một cấu trúc gọi là <b>inode</b>; mọi inode nằm trên đĩa, và bản sao của inode đang dùng thường được giữ đệm trong bộ nhớ cho nhanh.<span class="cite"><a href="#ref-1">1</a></span> Thư mục thì “nghèo” thông tin — chủ yếu chỉ ánh xạ tên sang số inode — nên <code>ls -l</code> phải gọi <code>stat()</code> trên từng tệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi chiếc hộp có một thẻ thông tin: nặng bao nhiêu, của ai, ai được mở, lần cuối mở lúc nào. Lệnh <code>stat</code> đọc thẻ đó cho bạn. Còn cuốn sổ thư mục chỉ ghi tên và số hộp, nên muốn biết thêm phải mở từng thẻ. <b>Nhớ nhé: thông tin về tệp nằm ở inode, không nằm ở thư mục.</b></p>
+      <p class="en-only" lang="en">Data <i>about</i> a file is <b>metadata</b>, read with <code>stat()</code> or <code>fstat()</code>: the device holding the file, inode number, protection, number of hard links, owner and group, size, blocks allocated, and three timestamps for access, modification and status change.<span class="cite"><a href="#ref-1">1</a></span> File systems usually keep this in a structure called an <b>inode</b>; all inodes live on disk, and copies of active ones are usually cached in memory for speed.<span class="cite"><a href="#ref-1">1</a></span> Directories are light on information — mostly just name-to-inode mappings — so <code>ls -l</code> must call <code>stat()</code> on each file.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập đầu tiên của chương: tự viết lệnh <code>stat</code>, rồi quan sát số liên kết của một thư mục thay đổi thế nào khi số mục trong nó thay đổi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bấm “Thuộc tính” của một tệp để xem dung lượng và ngày sửa.</span>
+        <span class="en-only" lang="en">The chapter's first homework: write your own <code>stat</code>, then watch how a directory's link count changes as its number of entries changes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">link() · unlink() · hard link</span>
+      <h3>
+        <span class="standard-copy">Liên kết cứng — hai tên, một tệp, và lời giải cho unlink()</span>
+        <span class="easy-only">Một hộp, hai nhãn</span>
+        <span class="en-only" lang="en">Hard links — two names, one file, and the answer to unlink()</span>
+      </h3>
+      <p class="standard-copy"><code>ln file file2</code> không sao chép gì: nó chỉ tạo thêm một tên trong thư mục, trỏ tới <i>cùng</i> số inode. Trong ví dụ của sách, <code>ls -i</code> in cùng số 67158084 cho cả <code>file</code> và <code>file2</code>; với hệ thống tệp, hai tên ấy hoàn toàn ngang hàng.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy <code>rm file</code> xong, <code>cat file2</code> vẫn in “hello”. Chuỗi lệnh mẫu của sách cho thấy số liên kết đi 1 → 2 → 3 khi thêm <code>file2</code>, <code>file3</code>, rồi lùi 2 → 1 khi xoá dần — và tệp chỉ thật sự bị “xoá” ở lần <code>unlink()</code> cuối cùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một chiếc hộp có thể mang hai nhãn “file” và “file2”. Bóc nhãn “file” thì hộp vẫn còn, bạn vẫn tìm được nó qua nhãn “file2”. Chỉ khi nhãn cuối cùng bị bóc, hộp mới bị dọn đi. <b>Nhớ nhé: xoá tệp chỉ là bóc nhãn — vì thế nó tên là unlink.</b></p>
+      <p class="en-only" lang="en"><code>ln file file2</code> copies nothing: it just adds another name in the directory pointing to the <i>same</i> inode number. In the book's example, <code>ls -i</code> prints the same 67158084 for both <code>file</code> and <code>file2</code>; to the file system the two names are fully equal.<span class="cite"><a href="#ref-1">1</a></span> So after <code>rm file</code>, <code>cat file2</code> still prints "hello". The book's command sequence shows the link count going 1 → 2 → 3 as <code>file2</code> and <code>file3</code> are added, then back down 2 → 1 as they are removed — and the file is truly "deleted" only at the last <code>unlink()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong <code>strace rm foo</code>: chỉ một lời gọi <code>unlink("foo") = 0</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi xoá một tệp mà dung lượng ổ đĩa không giảm vì tệp vẫn còn tên khác.</span>
+        <span class="en-only" lang="en">In <code>strace rm foo</code>: a single call, <code>unlink("foo") = 0</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Điều kiện thứ hai: không ai còn mở tệp</span><span class="en-only" lang="en">A second condition: nobody still has it open</span></h4>
+          <p><span class="vi-only">Sách tóm gọn: số liên kết về 0 thì giải phóng inode.<span class="cite"><a href="#ref-1">1</a></span> Trang <code>unlink(2)</code> thêm một điều kiện: nếu tên vừa gỡ là liên kết cuối nhưng vẫn có tiến trình đang mở tệp, tệp còn tồn tại cho tới khi bộ mô tả cuối cùng trỏ tới nó được đóng.<span class="cite"><a href="#ref-7">7</a></span> Nói cách khác, có <i>hai</i> loại tham chiếu giữ tệp sống: tên trong thư mục (số liên kết trong inode) và các tệp đang mở (bộ đếm <code>ref</code> trong bảng tệp mở).</span><span class="en-only" lang="en">The book summarises: when the link count hits 0, the inode is freed.<span class="cite"><a href="#ref-1">1</a></span> The <code>unlink(2)</code> page adds a condition: if the removed name was the last link but some process still has the file open, the file remains until the last descriptor referring to it is closed.<span class="cite"><a href="#ref-7">7</a></span> In other words, <i>two</i> kinds of reference keep a file alive: names in directories (the inode's link count) and open files (the <code>ref</code> count in the open file table).</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Giới hạn của liên kết cứng</span><span class="en-only" lang="en">Limits of hard links</span></h4>
+          <p><span class="vi-only">Sách nêu hai giới hạn: không thể tạo liên kết cứng tới thư mục (vì sợ tạo chu trình trong cây), và không thể liên kết cứng sang phân vùng khác (vì số inode chỉ duy nhất trong một hệ thống tệp).<span class="cite"><a href="#ref-1">1</a></span> Trang <code>link(2)</code> phản ánh đúng hai điều này qua mã lỗi: <code>EPERM</code> khi <code>oldpath</code> là thư mục, <code>EXDEV</code> khi hai đường dẫn không cùng một hệ thống tệp được gắn kết.<span class="cite"><a href="#ref-8">8</a></span></span><span class="en-only" lang="en">The book names two limits: you cannot hard-link a directory (for fear of creating a cycle in the tree), and you cannot hard-link across partitions (inode numbers are unique only within one file system).<span class="cite"><a href="#ref-1">1</a></span> The <code>link(2)</code> page mirrors both as error codes: <code>EPERM</code> when <code>oldpath</code> is a directory, <code>EXDEV</code> when the paths are not on the same mounted file system.<span class="cite"><a href="#ref-8">8</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">symbolic link · soft link</span>
+      <h3>
+        <span class="standard-copy">Liên kết mềm — một tệp riêng chỉ chứa đường dẫn</span>
+        <span class="easy-only">Lối tắt — tờ giấy ghi địa chỉ của hộp khác</span>
+        <span class="en-only" lang="en">Soft links — a separate file holding only a path</span>
+      </h3>
+      <p class="standard-copy">Để vượt giới hạn của liên kết cứng, người ta tạo <b>liên kết tượng trưng</b> (<span lang="en">symbolic link</span>, <code>ln -s</code>). Bề ngoài giống nhau, nhưng bản chất khác: liên kết mềm là một <i>tệp riêng</i>, loại thứ ba sau tệp thường và thư mục (<code>ls -al</code> hiện ký tự <code>l</code> đầu dòng). Dữ liệu của nó là đường dẫn tới tệp đích — nên <code>file2 -&gt; file</code> nặng 4 byte, còn liên kết tới <code>alongerfilename</code> nặng 15 byte.<span class="cite"><a href="#ref-1">1</a></span> Hệ quả: có thể xuất hiện <b>tham chiếu treo</b> (<span lang="en">dangling reference</span>) — xoá <code>file</code> rồi <code>cat file2</code> sẽ báo “No such file or directory”.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Liên kết mềm giống một tờ giấy ghi “hộp bạn cần ở kệ số 5”. Tờ giấy là một vật riêng, nhỏ xíu. Nếu ai đó dọn mất hộp ở kệ số 5, tờ giấy vẫn còn nhưng chỉ tới chỗ trống. <b>Nhớ nhé: liên kết cứng là thêm nhãn cho hộp; liên kết mềm là tờ giấy ghi đường tới hộp.</b></p>
+      <p class="en-only" lang="en">To escape hard links' limits, the <b>symbolic link</b> (<code>ln -s</code>) was created. On the surface they look alike, but underneath they differ: a soft link is a <i>separate file</i>, a third type after regular files and directories (<code>ls -al</code> shows an <code>l</code> at the start of the line). Its data is the pathname of the target — so <code>file2 -&gt; file</code> is 4 bytes, while a link to <code>alongerfilename</code> is 15 bytes.<span class="cite"><a href="#ref-1">1</a></span> The consequence: a <b>dangling reference</b> is possible — remove <code>file</code> and <code>cat file2</code> reports "No such file or directory".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi <code>ls -l</code> hiện dạng <code>tên -&gt; đích</code> — và khi lối tắt bị “gãy” sau khi đích bị xoá hay dời đi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bấm một lối tắt trên màn hình nền và máy báo không tìm thấy tệp gốc.</span>
+        <span class="en-only" lang="en">Whenever <code>ls -l</code> shows <code>name -&gt; target</code> — and when a shortcut "breaks" after its target is removed or moved.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bản v1.10: liên kết mềm đến từ đâu</span><span class="en-only" lang="en">v1.10: where soft links came from</span></h4>
+          <p><span class="vi-only">Bản v1.00 chỉ nói “một loại liên kết mới… đã được tạo ra”. Bản trực tuyến v1.10 gắn thêm nguồn [MJLF84] — bài “<span lang="en">A Fast File System for UNIX</span>” (McKusick và cộng sự, 1984) — và ghi trong danh mục tham khảo rằng FFS được dẫn ở đây vì những thứ “ngẫu nhiên thú vị” nó mang lại, như tên tệp dài và liên kết tượng trưng. FFS sẽ được bàn kỹ ở một chương sau.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">v1.00 only says "a new type of link… was created". The v1.10 online edition adds a citation, [MJLF84] — "A Fast File System for UNIX" (McKusick et al., 1984) — noting in its references that FFS is cited for the "random fun things" it introduced, like long file names and symbolic links. FFS is treated in detail in a later chapter.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">permission bits · ACL · TOCTTOU</span>
+      <h3>
+        <span class="standard-copy">Quyền truy cập — vì tệp, khác CPU và bộ nhớ, thường được dùng chung</span>
+        <span class="easy-only">Ổ khoá trên tệp: ai được đọc, ai được sửa</span>
+        <span class="en-only" lang="en">Access control — because files, unlike CPU and memory, are commonly shared</span>
+      </h3>
+      <p class="standard-copy">Sách chỉ ra chỗ khác biệt: ảo hoá CPU và bộ nhớ tạo ảo giác tài nguyên <i>riêng</i>, còn tệp thường được chia sẻ giữa nhiều người dùng và tiến trình, nên cần cơ chế chia sẻ có mức độ.<span class="cite"><a href="#ref-1">1</a></span> Dạng cổ điển là chín <b>bit quyền</b> UNIX, chia ba nhóm — chủ sở hữu, nhóm, người khác — mỗi nhóm có đọc/ghi/thực thi; <code>-rw-r--r--</code> nghĩa là chủ đọc ghi được, còn lại chỉ đọc. <code>chmod 600</code> bật bit đọc (4) và ghi (2) cho chủ, tắt hết cho nhóm và người khác.<span class="cite"><a href="#ref-1">1</a></span> Bit thực thi quyết định một tệp có chạy được không (thiếu nó, <code>./hello.csh</code> báo “Permission denied”); với thư mục, nó cho phép <code>cd</code> vào và, kết hợp bit ghi, tạo tệp bên trong. Tinh vi hơn là <b>danh sách kiểm soát truy cập</b> (ACL), như AFS dùng cho từng thư mục.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi tệp có ba ổ khoá cho ba nhóm người: chính chủ, nhóm bạn thân, và mọi người còn lại. Mỗi ổ khoá có ba nấc: được đọc, được sửa, được chạy. Muốn chỉ mình xem được, bạn khoá hết hai nhóm kia. <b>Nhớ nhé: chủ – nhóm – người khác, mỗi bên đọc – ghi – chạy.</b></p>
+      <p class="en-only" lang="en">The book points out the difference: virtualising CPU and memory creates the illusion of <i>private</i> resources, whereas files are commonly shared among users and processes, so graded sharing mechanisms are needed.<span class="cite"><a href="#ref-1">1</a></span> The classic form is the nine UNIX <b>permission bits</b>, in three groups — owner, group, other — each with read/write/execute; <code>-rw-r--r--</code> means the owner can read and write, everyone else only read. <code>chmod 600</code> sets the readable (4) and writable (2) bits for the owner and clears group and other.<span class="cite"><a href="#ref-1">1</a></span> The execute bit decides whether a file can run (without it <code>./hello.csh</code> says "Permission denied"); for directories it permits <code>cd</code> into them and, with the write bit, creating files inside. More sophisticated are <b>access control lists</b> (ACLs), as AFS uses per directory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một script vừa tải về không chạy được cho tới khi bạn bật bit thực thi; hay khi <code>fs setacl private/ andrea rl</code> trong ví dụ AFS của sách mở thư mục riêng cho đúng một người.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi máy báo “không có quyền” lúc bạn mở tệp của người khác.</span>
+        <span class="en-only" lang="en">When a freshly downloaded script will not run until you set the execute bit; or when <code>fs setacl private/ andrea rl</code> in the book's AFS example opens a private directory to exactly one person.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">TOCTTOU — kẽ hở giữa kiểm tra và sử dụng</span><span class="en-only" lang="en">TOCTTOU — the gap between check and use</span></h4>
+          <p><span class="vi-only">Khung mẹo của sách kể rằng năm 1974, McPhee đã chỉ ra: nếu có khoảng thời gian giữa bước kiểm tra hợp lệ và thao tác đi kèm, kẻ khác có thể đổi biến được kiểm tra trong khoảng đó. Ngày nay gọi là vấn đề <span lang="en">Time Of Check To Time Of Use</span>. Ví dụ (theo Bishop và Dilger): dịch vụ thư chạy quyền root dùng <code>lstat()</code> kiểm tra hộp thư là tệp thường của người nhận, rồi mới ghi; kẻ tấn công tráo hộp thư bằng <code>rename()</code> sang <code>/etc/passwd</code> đúng lúc, và gửi thư để ghi vào tệp nhạy cảm.<span class="cite"><a href="#ref-1">1</a></span> Sách thừa nhận không có giải pháp đơn giản: giảm số dịch vụ chạy root, dùng cờ <code>O_NOFOLLOW</code> để <code>open()</code> thất bại khi đích là liên kết mềm, hoặc dùng hệ thống tệp giao dịch (còn hiếm).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book's tip recounts that in 1974 McPhee observed: if a time interval separates a validity check from the operation tied to it, the checked variables can be changed during that interval. Today this is the Time Of Check To Time Of Use problem. The example (after Bishop and Dilger): a mail service running as root uses <code>lstat()</code> to check the inbox is a regular file owned by the recipient, then writes; the attacker swaps the inbox via <code>rename()</code> for <code>/etc/passwd</code> at just the right moment, and sends mail to write the sensitive file.<span class="cite"><a href="#ref-1">1</a></span> The book admits there is no simple fix: reduce services that need root, use the <code>O_NOFOLLOW</code> flag so <code>open()</code> fails when the target is a symbolic link, or use a transactional file system (still rare).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Siêu người dùng — tiện lợi và rủi ro</span><span class="en-only" lang="en">The superuser — convenience and risk</span></h4>
+          <p><span class="vi-only">Ai được dọn tệp của một người dùng đã bỏ đi để lấy chỗ? Trên hệ thống tệp cục bộ, mặc định là siêu người dùng (root) truy cập được mọi tệp bất kể quyền; trong AFS là nhóm <code>system:administrators</code>. Sách nhấn mạnh cả hai đều là rủi ro an ninh cố hữu: ai mạo danh được họ là đọc được mọi thứ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Who may delete an inactive user's files to free space? On local file systems the default is a superuser (root) who can access all files regardless of privileges; in AFS, the group <code>system:administrators</code>. The book stresses both are an inherent security risk: whoever impersonates them can read everything.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">mkfs · mount</span>
+      <h3>
+        <span class="standard-copy">mkfs và mount — ghép nhiều hệ thống tệp thành một cây</span>
+        <span class="easy-only">Cắm thêm một cây con vào cây lớn</span>
+        <span class="en-only" lang="en">mkfs and mount — assembling many file systems into one tree</span>
+      </h3>
+      <p class="standard-copy"><code>mkfs</code> nhận một thiết bị (như phân vùng <code>/dev/sda1</code>) và một loại hệ thống tệp (như <code>ext3</code>), rồi ghi lên đó một hệ thống tệp rỗng bắt đầu bằng thư mục gốc — “và mkfs phán: hãy có hệ thống tệp!”<span class="cite"><a href="#ref-1">1</a></span> Sau đó <code>mount</code> lấy một thư mục có sẵn làm <b>điểm gắn kết</b> và “dán” hệ thống tệp mới vào cây tại đó: sau <code>mount -t ext3 /dev/sda1 /home/users</code>, gốc của hệ thống tệp mới hiện ra ở <code>/home/users/</code>, và các tệp <code>foo</code> bên trong truy cập qua <code>/home/users/a/foo</code>, <code>/home/users/b/foo</code>.<span class="cite"><a href="#ref-1">1</a></span> Vẻ đẹp của <code>mount</code>, theo sách, là thống nhất mọi hệ thống tệp — ext3, proc, tmpfs, AFS… — vào một cây, cho cách gọi tên đồng nhất.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cắm USB vào máy giống ghép một cành cây con vào cây lớn: cành ấy hiện ra như một thư mục bình thường, và bạn đi vào bằng đường dẫn quen thuộc. <code>mkfs</code> là chuẩn bị cành (kẻ ô, đánh số), <code>mount</code> là ghép cành vào cây. <b>Nhớ nhé: nhiều ổ đĩa, một cây thư mục.</b></p>
+      <p class="en-only" lang="en"><code>mkfs</code> takes a device (such as the partition <code>/dev/sda1</code>) and a file-system type (such as <code>ext3</code>), and writes an empty file system onto it, starting with a root directory — "And mkfs said, let there be a file system!"<span class="cite"><a href="#ref-1">1</a></span> Then <code>mount</code> takes an existing directory as a <b>mount point</b> and "pastes" the new file system onto the tree there: after <code>mount -t ext3 /dev/sda1 /home/users</code>, the new file system's root appears at <code>/home/users/</code>, and its <code>foo</code> files are reached via <code>/home/users/a/foo</code> and <code>/home/users/b/foo</code>.<span class="cite"><a href="#ref-1">1</a></span> The beauty of <code>mount</code>, the book says, is unifying all file systems — ext3, proc, tmpfs, AFS… — into one tree, making naming uniform.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Gõ <code>mount</code> không đối số để thấy “hỗn hợp điên rồ” các hệ thống tệp đang gắn trên máy bạn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi cắm thẻ nhớ và nó hiện ra thành một thư mục mới.</span>
+        <span class="en-only" lang="en">Type <code>mount</code> with no arguments to see the "crazy mix" of file systems glued onto your machine.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách khép chương bằng nhận xét: giao diện hệ thống tệp UNIX trông khá thô sơ, nhưng muốn làm chủ thì có nhiều điều phải hiểu — và không gì hơn là dùng nó thật nhiều.<span class="cite"><a href="#ref-1">1</a></span> Chương kế tiếp lật sang mặt kia của hợp đồng: một hệ thống tệp đơn giản (vsfs) được dựng ra sao để giữ những lời hứa này.</p>
+    <p class="easy-only">Ta đã biết dùng tủ hồ sơ. Chương sau mở tủ ra xem bên trong nó được đóng thế nào. <b>Nhớ nhé: dùng thật nhiều là cách học giao diện này tốt nhất.</b></p>
+    <p class="en-only" lang="en">The book closes by remarking that the UNIX file-system interface seems quite rudimentary, but there is a lot to understand to master it — and nothing beats simply using it, a lot.<span class="cite"><a href="#ref-1">1</a></span> The next chapter turns to the other side of the contract: how a simple file system (vsfs) is built to keep these promises.</p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“rm xoá dữ liệu khỏi đĩa ngay lập tức”</span>
+          <span class="en-only" lang="en">“rm erases the data from disk immediately”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> <code>rm</code> là lệnh “xoá”, nên tệp và dữ liệu biến mất ngay.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> <code>rm</code> gọi <code>unlink()</code>, chỉ gỡ một tên và giảm số liên kết; inode và khối dữ liệu chỉ được giải phóng khi số này về 0 — và theo <code>unlink(2)</code>, còn phải đợi bộ mô tả mở cuối cùng đóng lại.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> <code>rm</code> is "delete", so the file and its data vanish at once.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> <code>rm</code> calls <code>unlink()</code>, which removes one name and decrements the link count; the inode and data blocks are freed only when the count reaches 0 — and, per <code>unlink(2)</code>, only once the last open descriptor is closed.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“write() trả về là dữ liệu đã nằm trên đĩa”</span>
+          <span class="en-only" lang="en">“When write() returns, the data is on disk”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> <code>write()</code> thành công nghĩa là dữ liệu đã an toàn trước mọi sự cố.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> hệ thống tệp đệm ghi trong bộ nhớ một thời gian; muốn chắc phải <code>fsync()</code> — và với tệp mới tạo, có khi phải <code>fsync()</code> cả thư mục chứa nó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a successful <code>write()</code> means the data is safe from any failure.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the file system buffers writes in memory for a while; to be sure you must <code>fsync()</code> — and for a newly created file, sometimes the containing directory too.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“lseek() làm đầu đĩa di chuyển”</span>
+          <span class="en-only" lang="en">“lseek() moves the disk head”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> vì tên có chữ “seek”, gọi <code>lseek()</code> là gây một lần seek đĩa.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> <code>lseek()</code> chỉ đổi biến offset trong bộ nhớ của hệ điều hành, không tự gây I/O; seek đĩa (nếu có) xảy ra ở lần đọc/ghi sau.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> because of the word "seek", calling <code>lseek()</code> causes a disk seek.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> <code>lseek()</code> only changes the offset variable in OS memory and causes no I/O itself; a disk seek, if any, happens at the next read or write.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm giao diện tệp và thư mục</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the file and directory interface</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã có “hợp đồng” mà Chương 40 sẽ hiện thực và Chương 42 sẽ bảo vệ trước sự cố sập. Tốt hơn nữa: làm bốn bài tập lập trình cuối chương — <code>stat</code>, <code>ls</code>, <code>tail</code>, tìm kiếm đệ quy.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, bạn đã hiểu chương này. <b>Nhớ nhé: thử strace vài lệnh quen thuộc là cách học nhanh nhất.</b></p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you hold the "contract" that Chapter 40 implements and Chapter 42 protects against crashes. Better still: do the chapter's four coding exercises — <code>stat</code>, <code>ls</code>, <code>tail</code>, recursive search.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Tệp và thư mục khác nhau ở đâu, nếu cả hai đều có số inode? Thư mục chứa gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao bạn không bao giờ được ghi trực tiếp vào một thư mục?</p>
+      </li>
+      <li>
+        <p>Vì sao tệp đầu tiên một tiến trình mở thường nhận bộ mô tả 3? Offset hiện tại được lưu ở đâu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: mở một tệp hai lần khác gì với <code>fork()</code> hay <code>dup()</code> về mặt offset?</p>
+      </li>
+      <li>
+        <p>Khi nào cần <code>fsync()</code>? Vì sao đôi khi phải <code>fsync()</code> cả thư mục?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao công thức “ghi tệp tạm → fsync → rename” cho cập nhật nguyên tử?</p>
+      </li>
+      <li>
+        <p>Vì sao lời gọi xoá tệp tên là <code>unlink()</code>? Số liên kết thay đổi thế nào qua chuỗi <code>ln</code> rồi <code>rm</code>?</p>
+        <p class="deep-only">Gợi ý sâu hơn: một tệp đã bị unlink hết tên nhưng còn đang mở thì sao?</p>
+      </li>
+      <li>
+        <p>Liên kết cứng và liên kết mềm khác nhau thế nào, và vì sao chỉ liên kết mềm có thể “treo”?</p>
+        <p class="deep-only">Gợi ý sâu hơn: TOCTTOU khai thác kẽ hở nào, và cờ <code>O_NOFOLLOW</code> chặn được loại tấn công nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Tệp và thư mục khác nhau thế nào?</p></li>
+      <li><p>“Tấm vé” bộ mô tả tệp dùng để làm gì?</p></li>
+      <li><p>Vì sao “đã ghi” chưa chắc là “đã cất an toàn”?</p></li>
+      <li><p>Bóc một nhãn khỏi hộp có làm hộp biến mất không?</p></li>
+      <li><p>Lối tắt bị gãy khi nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>How do a file and a directory differ if both have an inode number? What does a directory contain?</p></li>
+      <li><p>Why does the first file a process opens usually get descriptor 3? Where is the current offset kept?</p></li>
+      <li><p>When do you need <code>fsync()</code>? Why must you sometimes <code>fsync()</code> the directory too?</p></li>
+      <li><p>Why is the file-removal call named <code>unlink()</code>? How does the link count change through a sequence of <code>ln</code> and <code>rm</code>?</p></li>
+      <li><p>How do hard and soft links differ, and why can only a soft link "dangle"?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Hệ thống tệp biến một ổ đĩa đầy khối thô thành <span class="closing-accent">tệp và thư mục</span>: tệp là mảng byte mang số inode, thư mục là bảng tên trỏ tới số inode. Tiến trình chạm vào tệp qua <span class="closing-accent">bộ mô tả và offset</span>, và chỉ thật sự chắc dữ liệu đã bền khi <code>fsync()</code>. Còn cái tên mà ta tưởng là chính tệp thì chỉ là <span class="closing-accent">một liên kết</span> — nên xoá là <code>unlink()</code>, và tệp chỉ ra đi khi liên kết cuối cùng bị gỡ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ổ đĩa được sắp thành <span class="closing-accent">hộp có số và sổ ghi tên</span>. Muốn dùng hộp thì xin <span class="closing-accent">tấm vé</span>, muốn cất chắc thì fsync. Và tên chỉ là <span class="closing-accent">nhãn dán</span>. <b>Nhớ nhé: bóc hết nhãn thì hộp mới bị dọn.</b></p>
+    <p class="en-only" lang="en">The file system turns a disk full of raw blocks into <span class="closing-accent">files and directories</span>: a file is a byte array with an inode number, a directory a table of names pointing at inode numbers. Processes reach files through <span class="closing-accent">descriptors and offsets</span>, and are truly sure data is durable only after <code>fsync()</code>. And the name we take for the file itself is only <span class="closing-accent">a link</span> — so deletion is <code>unlink()</code>, and the file goes only when its last link is removed.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-36-io-devices.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 36 · Thiết bị I/O</span>
+    <span class="nav-title en-only" lang="en">Chapter 36 · I/O Devices</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-40-file-system-implementation.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 40 · Hiện thực hệ thống tệp</span>
+    <span class="nav-title en-only" lang="en">Chapter 40 · File System Implementation</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 39, “Interlude: Files and Directories” (Phần III · Persistence).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Sách được phát hành miễn phí trực tuyến theo từng chương; bản PDF chương 39 hiện có trên trang của tác giả là Version 1.10 (11/2023), khác v1.00 ở vài chi tiết — trang này theo v1.00 và ghi chú các khác biệt trong các khối “Đầy đủ”.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 39, “Interlude: Files and Directories” (Part III · Persistence).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The book is freely available online chapter by chapter; the Chapter 39 PDF currently on the authors' site is Version 1.10 (Nov 2023), which differs from v1.00 in a few details — this page follows v1.00 and notes the differences in the “deep” blocks.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. This companion selects 22 core chapters; chapter numbers follow the book. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 39 “Interlude: Files and Directories” (§39.1–39.18, asides, homework; v1.00 text used, v1.10 online PDF compared). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-intro.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-intro.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — authors' book home page with the per-chapter PDFs. Arpaci-Dusseau Books. <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“open(2) — Linux manual page” (O_CREAT, O_TRUNC, O_NOFOLLOW; returns the lowest-numbered descriptor not currently open). Linux man-pages project. <a href="https://man7.org/linux/man-pages/man2/open.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/open.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“dup(2) — Linux manual page” (dup/dup2/dup3; descriptors referring to the same open file description share the file offset and status flags). <a href="https://man7.org/linux/man-pages/man2/dup.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/dup.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“fsync(2) — Linux manual page” (fsync does not necessarily persist the directory entry; an explicit fsync on the directory is needed). <a href="https://man7.org/linux/man-pages/man2/fsync.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/fsync.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“rename(2) — Linux manual page” (an existing newpath is atomically replaced, so no other process finds it missing). <a href="https://man7.org/linux/man-pages/man2/rename.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/rename.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">“unlink(2) — Linux manual page” (a file whose last link is removed persists until its last open descriptor is closed). <a href="https://man7.org/linux/man-pages/man2/unlink.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/unlink.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“link(2) — Linux manual page” (EPERM when oldpath is a directory; EXDEV across mounted file systems). <a href="https://man7.org/linux/man-pages/man2/link.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/link.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">Thanumalayan S. Pillai, Vijay Chidambaram, Ramnatthan Alagappan, Samer Al-Kiswany, Andrea C. Arpaci-Dusseau, Remzi H. Arpaci-Dusseau, “All File Systems Are Not Created Equal: On the Complexity of Crafting Crash-Consistent Applications”, OSDI ’14 (the book's [P+14]). USENIX. <a href="https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai" target="_blank" rel="noopener noreferrer">usenix.org — OSDI ’14, Pillai et al.</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-36-io-devices.html">chapter 36</a>
+      <a href="chapter-40-file-system-implementation.html">chapter 40</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 21 · Vượt bộ nhớ vật lý: Cơ chế — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 21 “Beyond Physical Memory: Mechanisms” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): vùng swap trên đĩa, bit hiện diện trong mục bảng trang, lỗi trang và trình xử lý lỗi trang, luồng điều khiển phần cứng và phần mềm khi trượt TLB, chính sách thay trang khi bộ nhớ đầy, ngưỡng thấp/cao và swap daemon, gom cụm khi ghi ra swap. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.21";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 21 · Beyond Physical Memory: Mechanisms</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 21 · Vượt bộ nhớ vật lý — cơ chế</span>
+      <span class="en-only" lang="en">Chapter 21 · Beyond Physical Memory: Mechanisms</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Khi bộ nhớ không đủ chỗ: đĩa, bit hiện diện và lỗi trang</span>
+      <span class="easy-only">Khi bộ nhớ chật chỗ, hệ điều hành cất bớt trang xuống đĩa</span>
+      <span class="en-only" lang="en">When memory runs out of room: the disk, the present bit, and the page fault</span>
+    </h1>
+
+    <p class="standard-copy">Đến đây, cuốn sách vẫn giả định một điều phi thực tế: mọi không gian địa chỉ của mọi tiến trình đang chạy đều vừa khít trong bộ nhớ vật lý. Chương 21 gỡ bỏ giả định đó. Để hỗ trợ nhiều không gian địa chỉ lớn chạy đồng thời, hệ điều hành cần thêm một tầng trong <b>hệ phân cấp bộ nhớ</b> (<span lang="en">memory hierarchy</span>): một thiết bị dung lượng lớn hơn nhưng chậm hơn — thường là ổ cứng — nằm ngay dưới bộ nhớ, nơi cất tạm những phần của không gian địa chỉ chưa được dùng tới nhiều.<span class="cite"><a href="#ref-1">1</a></span> Hai tác giả gọi tên câu hỏi trung tâm: làm thế nào hệ điều hành dùng một thiết bị lớn và chậm để <i>trong suốt</i> tạo ảo giác về một không gian địa chỉ ảo rất lớn?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung bàn học của bạn (bộ nhớ) nhỏ, còn cái tủ dưới gầm (ổ đĩa) thì to nhưng lấy đồ ra mất công. Khi bàn hết chỗ, bạn cất bớt sách ít dùng vào tủ, cần đến cuốn nào thì lôi ra. Hệ điều hành làm đúng như vậy với các "trang" bộ nhớ — và làm khéo đến mức chương trình không hề biết. <b>Nhớ nhé: bàn nhỏ thì cất bớt vào tủ, cần thì lấy ra — chương trình vẫn tưởng bàn rộng mênh mông.</b></p>
+    <p class="en-only" lang="en">Until now the book has assumed something unrealistic: that every address space of every running process fits in physical memory. Chapter 21 relaxes that assumption. To support many large address spaces running at once, the OS needs an additional level in the <b>memory hierarchy</b>: a device with more capacity but slower access — usually a hard disk — sitting just below memory, where it can stash portions of address spaces that are not in great demand.<span class="cite"><a href="#ref-1">1</a></span> The authors name the crux: how can the OS use a larger, slower device to <i>transparently</i> provide the illusion of a large virtual address space?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Vì sao phải cất công dựng ảo giác này? Sách đưa hai lý do. Một là <i>tiện dụng</i>: với một không gian địa chỉ lớn, lập trình viên cứ viết chương trình tự nhiên, cấp phát bộ nhớ khi cần, không phải lo cấu trúc dữ liệu có vừa bộ nhớ hay không. Hai là <i>đa chương</i> (<span lang="en">multiprogramming</span>): chạy nhiều chương trình "cùng lúc" gần như buộc phải có khả năng đẩy bớt trang ra ngoài, vì các máy đời đầu rõ ràng không thể giữ hết mọi trang của mọi tiến trình.<span class="cite"><a href="#ref-1">1</a></span> Sách cũng lưu ý thiết bị chậm kia không nhất thiết là ổ cứng — có thể là SSD dùng Flash; chi tiết thiết bị được để dành cho phần Persistence.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Why build this illusion at all? The book gives two reasons. One is <i>convenience</i>: with a large address space the programmer simply writes the program naturally, allocating memory as needed, without worrying whether the data structures fit. The other is <i>multiprogramming</i>: running several programs "at once" almost demanded the ability to swap out some pages, since early machines clearly could not hold every page of every process.<span class="cite"><a href="#ref-1">1</a></span> The book also notes that the slower device need not be a hard disk — it could be a Flash-based SSD; device details are deferred to the Persistence part.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> chỉ cần ba mảnh <i>cơ chế</i> — một vùng <b>swap</b> trên đĩa, một <b>bit hiện diện</b> trong mỗi mục bảng trang, và một <b>trình xử lý lỗi trang</b> của hệ điều hành (cộng thêm một luồng nền giữ sẵn ít trang trống) — là đủ để mỗi tiến trình tin rằng nó có một bộ nhớ ảo riêng, liền mạch và lớn hơn bộ nhớ thật; còn câu hỏi <i>đẩy trang nào ra</i> là chuyện của <i>chính sách</i>, dựng trên các cơ chế này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> có một cái tủ (swap), một dấu "có trên bàn / đang trong tủ" (bit hiện diện), và một người giúp việc chạy đi lấy đồ khi cần (trình xử lý lỗi trang). Chọn cất cuốn nào vào tủ là chuyện của chương sau. <b>Nhớ nhé: tủ + dấu đánh dấu + người đi lấy = bộ nhớ tưởng như vô tận.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> three pieces of <i>mechanism</i> — a <b>swap</b> area on disk, a <b>present bit</b> in each page-table entry, and an OS <b>page-fault handler</b> (plus a background thread that keeps a few pages free) — are enough to let each process believe it owns a private, contiguous virtual memory larger than the real one; the question of <i>which page to push out</i> is a matter of <i>policy</i>, built on top of these mechanisms.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: lỗi trang nằm ở trung tâm; nó dựa vào vùng swap trên đĩa, bit hiện diện trong mục bảng trang, và luồng nền swap daemon giữ sẵn trang trống theo hai ngưỡng thấp và cao. Diagram: the page fault sits at the centre; it relies on swap space on disk, the present bit in the page-table entry, and the background swap daemon that keeps free pages between a low and a high watermark.">
+    <div class="core">
+      <b>page fault</b>
+      <small class="standard-copy">Truy cập một trang hợp lệ nhưng đang nằm trên đĩa — hệ điều hành được gọi vào để nạp nó</small>
+      <small class="easy-only">Cần cuốn sách đang nằm trong tủ — gọi người đi lấy</small>
+      <small class="en-only" lang="en">Accessing a valid page that lives on disk — the OS is invoked to bring it in</small>
+    </div>
+
+    <div class="node">
+      <b>swap space · vùng hoán đổi</b>
+      <small class="standard-copy">Chỗ dành riêng trên đĩa, đọc/ghi theo đơn vị trang</small>
+      <small class="easy-only">Cái tủ to dưới gầm bàn</small>
+      <small class="en-only" lang="en">Reserved disk space, read and written in page-sized units</small>
+    </div>
+
+    <div class="node">
+      <b>present bit · bit hiện diện</b>
+      <small class="standard-copy">1 = trang đang ở bộ nhớ; 0 = trang đang ở đâu đó trên đĩa</small>
+      <small class="easy-only">Dấu "trên bàn" hay "trong tủ"</small>
+      <small class="en-only" lang="en">1 = page is in memory; 0 = page is somewhere on disk</small>
+    </div>
+
+    <div class="node">
+      <b>swap daemon · LW / HW</b>
+      <small class="standard-copy">Luồng nền dọn trang khi số trang trống dưới ngưỡng thấp, tới ngưỡng cao</small>
+      <small class="easy-only">Người dọn bàn trước khi bàn đầy hẳn</small>
+      <small class="en-only" lang="en">Background thread that evicts when free pages fall below LW, until HW</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#swap-space">
+    <span>01</span>
+    <b class="standard-copy">Vùng swap: một tầng chậm hơn dưới bộ nhớ</b>
+    <b class="easy-only">Cái tủ to dưới gầm bàn</b>
+    <b class="en-only" lang="en">Swap space: a slower level below memory</b>
+  </a>
+  <a href="#present-bit-page-fault">
+    <span>02</span>
+    <b class="standard-copy">Bit hiện diện và lỗi trang</b>
+    <b class="easy-only">Dấu "trên bàn / trong tủ" và lúc phải đi lấy</b>
+    <b class="en-only" lang="en">The present bit and the page fault</b>
+  </a>
+  <a href="#replacement-daemon">
+    <span>03</span>
+    <b class="standard-copy">Khi bộ nhớ đầy: thay trang, ngưỡng và swap daemon</b>
+    <b class="easy-only">Bàn đầy rồi thì cất bớt cái gì, và khi nào</b>
+    <b class="en-only" lang="en">When memory is full: replacement, watermarks, and the swap daemon</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="swap-space" aria-labelledby="swap-space-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="swap-space-title">
+      <span class="standard-copy">Vùng swap: chỗ cất tạm các trang trên đĩa</span>
+      <span class="easy-only">Cái tủ để cất bớt trang khi bàn chật</span>
+      <span class="en-only" lang="en">Swap space: where pages are stashed on disk</span>
+    </h2>
+    <p class="standard-copy">Việc đầu tiên là dành ra một phần đĩa để chuyển trang qua lại. Hệ điều hành gọi phần đó là <b>vùng swap</b> (<span lang="en">swap space</span>), vì trang được <i>swap out</i> từ bộ nhớ ra đó và <i>swap in</i> từ đó trở lại. Sách giả định hệ điều hành đọc/ghi vùng swap theo đơn vị bằng một trang, và vì thế phải nhớ <b>địa chỉ đĩa</b> của từng trang đã bị đẩy ra.<span class="cite"><a href="#ref-1">1</a></span> Kích thước vùng swap quan trọng: rốt cuộc nó quyết định số trang bộ nhớ tối đa mà cả hệ thống có thể dùng tại một thời điểm.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cái tủ (vùng swap) có các ô vừa đúng một trang. Mỗi khi cất một trang vào tủ, hệ điều hành ghi lại "trang này nằm ở ô số mấy" để sau còn tìm lại được. Tủ càng to thì tổng số trang cả nhà dùng được càng nhiều. <b>Nhớ nhé: cất vào tủ thì phải ghi lại số ô.</b></p>
+    <p class="en-only" lang="en">The first step is to reserve some disk space for moving pages back and forth. OSes call it <b>swap space</b>, because pages are <i>swapped out</i> of memory to it and <i>swapped in</i> from it. The book assumes the OS can read and write swap in page-sized units, and so must remember the <b>disk address</b> of each page it has pushed out.<span class="cite"><a href="#ref-1">1</a></span> The size of swap matters: ultimately it determines the maximum number of memory pages the whole system can have in use at a given time.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Vùng swap</b> là không gian dành riêng trên đĩa để hệ điều hành ghi ra những trang không còn chỗ trong bộ nhớ vật lý và đọc chúng vào lại khi cần; nhờ nó, hệ thống có thể <i>giả vờ</i> rằng bộ nhớ lớn hơn thực tế.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vùng swap là cái tủ dưới gầm bàn: bàn (bộ nhớ) chật thì cất bớt vào tủ, cần thì lấy ra. <b>Nhớ nhé: swap giúp máy "giả vờ" có nhiều bộ nhớ hơn thật.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Swap space</b> is reserved disk space to which the OS writes pages that no longer fit in physical memory, and from which it reads them back when needed; with it, the system can <i>pretend</i> that memory is larger than it really is.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">CPU · thanh ghi<br>&nbsp;&nbsp;↓<br>bộ nhớ vật lý&nbsp;&nbsp;— nhanh, nhỏ<br>&nbsp;&nbsp;↕ swap in / swap out (theo trang)<br>vùng swap trên đĩa — chậm, lớn<br><br>tổng trang dùng được ≈ khung trang + khối swap</p>
+      <p class="easy-only">bàn học (nhanh, nhỏ)<br>&nbsp;&nbsp;↕ cất vào / lấy ra<br>tủ dưới gầm (chậm, to)</p>
+      <p class="en-only" lang="en">CPU · registers<br>&nbsp;&nbsp;↓<br>physical memory&nbsp;&nbsp;— fast, small<br>&nbsp;&nbsp;↕ swap in / swap out (by page)<br>swap space on disk — slow, large<br><br>usable pages ≈ page frames + swap blocks</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">swap space</span>
+      <h3>
+        <span class="standard-copy">Vùng swap — mỗi tiến trình chỉ cần một phần trang ở bộ nhớ</span>
+        <span class="easy-only">Vùng swap — không cần bày hết mọi thứ lên bàn</span>
+        <span class="en-only" lang="en">Swap space — each process needs only some of its pages in memory</span>
+      </h3>
+      <p class="standard-copy">Hình 21.1 của sách là một ví dụ tí hon: bộ nhớ vật lý 4 trang và vùng swap 8 trang. Ba tiến trình (Proc 0, 1, 2) cùng chia sẻ bộ nhớ, nhưng mỗi tiến trình chỉ có <i>một số</i> trang hợp lệ nằm trong bộ nhớ, phần còn lại nằm trong swap. Tiến trình thứ tư (Proc 3) bị đẩy toàn bộ trang ra đĩa nên rõ ràng không đang chạy; một khối swap còn trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bàn chỉ có 4 chỗ, tủ có 8 ô. Ba bạn cùng ngồi học, mỗi bạn chỉ để trên bàn vài cuốn đang đọc, phần còn lại cất trong tủ. Bạn thứ tư thì cất hết vào tủ — tức là bạn ấy đang nghỉ, chưa học. <b>Nhớ nhé: không ai cần bày hết đồ lên bàn cùng một lúc.</b></p>
+      <p class="en-only" lang="en">The book's Figure 21.1 is a tiny example: a 4-page physical memory and an 8-page swap space. Three processes (Proc 0, 1, 2) share memory, yet each has only <i>some</i> of its valid pages in memory, the rest in swap. A fourth process (Proc 3) has all its pages swapped out to disk and so clearly is not currently running; one swap block remains free.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trên Linux, công cụ <code>vmstat</code> mà phần bài tập của sách dùng có cột <code>swpd</code> — lượng bộ nhớ swap đang dùng — và hai cột <code>si</code>/<code>so</code> cho lượng bộ nhớ được swap vào từ đĩa và ra đĩa mỗi giây.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Gõ <code>vmstat 1</code> trên Linux: cột <code>si</code>/<code>so</code> nhảy số là lúc máy đang cất đồ vào tủ hoặc lấy ra.</span>
+        <span class="en-only" lang="en">On Linux, the <code>vmstat</code> tool used in the book's homework has a <code>swpd</code> column — the amount of swap memory in use — and <code>si</code>/<code>so</code> columns for memory swapped in from and out to disk per second.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Kích thước swap là trần</span><span class="en-only" lang="en">Swap size is a ceiling</span></h4>
+          <p><span class="vi-only">Vì mỗi trang đang dùng phải nằm hoặc ở một khung trang, hoặc ở một khối swap, nên dung lượng swap cùng với bộ nhớ vật lý đặt trần cho tổng số trang hệ thống có thể dùng. Sách tạm giả định swap "rất lớn" để tập trung vào cơ chế; bài tập cuối chương mời người đọc thử chạy vượt mức swap còn trống (xem bằng <code>swapon -s</code>) để thấy lúc nào việc cấp phát thất bại.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Because every page in use must sit either in a page frame or in a swap block, swap capacity together with physical memory caps the total pages the system can use. The book provisionally assumes swap is "very large" to focus on mechanism; the end-of-chapter homework invites the reader to run past the available swap (checked with <code>swapon -s</code>) to see when allocation fails.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Hình 21.1 nói gì về lập lịch</span><span class="en-only" lang="en">What Figure 21.1 says about scheduling</span></h4>
+          <p><span class="vi-only">Chi tiết Proc 3 "rõ ràng không đang chạy" là một gợi ý tinh tế: một tiến trình có thể tồn tại hoàn toàn trên đĩa. Ảo hoá bộ nhớ và ảo hoá CPU gặp nhau ở đây — tiến trình không có trang nào trong bộ nhớ thì chưa thể thực thi lệnh nào.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The detail that Proc 3 "clearly isn't currently running" is a subtle hint: a process can exist entirely on disk. Memory and CPU virtualization meet here — a process with no pages in memory cannot execute a single instruction yet.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">code pages from the binary</span>
+      <h3>
+        <span class="standard-copy">Swap không phải nơi duy nhất — trang mã có thể đọc lại từ tệp thực thi</span>
+        <span class="easy-only">Có những trang không cần cất vào tủ, vì đã có bản gốc trên kệ</span>
+        <span class="en-only" lang="en">Swap is not the only place — code pages can be re-read from the binary</span>
+      </h3>
+      <p class="standard-copy">Sách lưu ý vùng swap không phải nơi duy nhất trên đĩa có lưu lượng hoán đổi. Khi chạy một tệp thực thi (như <code>ls</code> hay chương trình bạn tự biên dịch), các trang mã ban đầu nằm trên đĩa và được nạp vào bộ nhớ — hoặc một lần lúc bắt đầu, hoặc, như các hệ hiện đại, từng trang một khi cần. Khi cần chỗ, hệ thống có thể yên tâm dùng lại các khung chứa trang mã đó, vì biết sau này có thể nạp lại chúng từ tệp thực thi trong hệ thống tệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Sách giáo khoa in sẵn thì không cần chép ra vở để cất: khi bàn chật, cứ trả về kệ, lúc cần lại lấy bản gốc. Trang mã của chương trình cũng vậy — bản gốc đã nằm sẵn trong tệp trên đĩa. <b>Nhớ nhé: thứ gì đã có bản gốc trên đĩa thì có thể bỏ khỏi bộ nhớ mà không cần ghi vào swap.</b></p>
+      <p class="en-only" lang="en">The book notes that swap space is not the only on-disk location for swapping traffic. When you run a program binary (such as <code>ls</code> or your own compiled program), its code pages start on disk and are loaded into memory — either all at once at start-up or, as in modern systems, one page at a time when needed. When room is needed, the system can safely reuse the frames holding those code pages, knowing it can later load them again from the on-disk binary in the file system.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lần đầu mở một ứng dụng lớn thường chậm hơn các lần sau: trong mô hình của sách, trang mã được nạp theo nhu cầu từ tệp thực thi, nên lần chạy đầu phải chờ đĩa.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mở một ứng dụng lần đầu thấy hơi lâu — máy đang lấy từng trang mã từ đĩa lên.</span>
+        <span class="en-only" lang="en">The first launch of a large application is often slower than later ones: in the book's model, code pages are loaded on demand from the binary, so the first run waits on the disk.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">memory overlays</span>
+      <h3>
+        <span class="standard-copy">Overlay — thời lập trình viên tự tay chuyển mã ra vào bộ nhớ</span>
+        <span class="easy-only">Ngày xưa người viết chương trình phải tự dọn bàn</span>
+        <span class="en-only" lang="en">Overlays — when programmers moved code in and out by hand</span>
+      </h3>
+      <p class="standard-copy">Để thấy ảo giác này quý ra sao, sách đặt nó cạnh các hệ thống cũ dùng <b>overlay bộ nhớ</b>: lập trình viên phải <i>tự tay</i> đưa từng mẩu mã hoặc dữ liệu vào và ra khỏi bộ nhớ khi cần — trước khi gọi một hàm hay truy cập dữ liệu, phải sắp xếp để chúng đã nằm trong bộ nhớ. Sách dẫn hồi ký "Before Memory Was Virtual" của Peter Denning cho bối cảnh lịch sử này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thử tưởng tượng trước khi đọc mỗi trang sách, bạn phải tự chạy ra tủ lấy nó, đọc xong lại tự cất. Đó là cảnh lập trình thời overlay. Bộ nhớ ảo giao việc chạy đi chạy lại ấy cho hệ điều hành. <b>Nhớ nhé: bộ nhớ ảo cứu lập trình viên khỏi việc tự dọn bàn.</b></p>
+      <p class="en-only" lang="en">To show what this illusion is worth, the book contrasts it with older systems that used <b>memory overlays</b>: programmers had to move pieces of code or data in and out of memory <i>by hand</i> — before calling a function or touching some data, they had to arrange for it to be in memory first. The book points to Peter Denning's recollection "Before Memory Was Virtual" for this history.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần bạn gọi <code>malloc()</code> cho một mảng lớn mà không cần tính xem nó có vừa RAM hay không — đó là sự tiện lợi mà sách mô tả là "ảo giác mạnh mẽ" hệ điều hành cung cấp.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn xin một mảng thật to mà không phải lo "RAM có đủ không" — đó là bộ nhớ ảo đang làm việc.</span>
+        <span class="en-only" lang="en">Every time you <code>malloc()</code> a large array without computing whether it fits in RAM — that is the convenience the book calls a "powerful illusion" provided by the OS.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã có chỗ trên đĩa. Nhưng một vùng swap tự nó chưa làm được gì: phần cứng dịch địa chỉ cần một cách để <i>biết</i> trang mình cần đang ở bộ nhớ hay đang ở đĩa, và cần một ai đó đi lấy trang về. Đó là bit hiện diện và lỗi trang.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đã có tủ. Giờ cần một dấu để biết cuốn sách đang trên bàn hay trong tủ, và một người đi lấy khi nó đang trong tủ.</p>
+    <p class="en-only" lang="en">We now have space on disk. But swap space alone does nothing: the translation hardware needs a way to <i>know</i> whether the page it wants is in memory or on disk, and someone has to go and fetch it. That is the present bit and the page fault.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="present-bit-page-fault" aria-labelledby="present-bit-page-fault-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="present-bit-page-fault-title">
+      <span class="standard-copy">Bit hiện diện báo trang vắng mặt — và hệ điều hành xử lý lỗi trang</span>
+      <span class="easy-only">Một dấu nhỏ báo "không có trên bàn", và người đi lấy</span>
+      <span class="en-only" lang="en">The present bit flags an absent page — and the OS services the page fault</span>
+    </h2>
+    <p class="standard-copy">Nhắc lại đường đi quen thuộc (giả định TLB do phần cứng quản lý): phần cứng tách VPN khỏi địa chỉ ảo, tra TLB; trúng thì lấy luôn địa chỉ vật lý. Trượt TLB thì phần cứng dùng thanh ghi cơ sở bảng trang để tìm <b>mục bảng trang</b> (PTE); nếu trang hợp lệ và đang ở bộ nhớ, nó lấy PFN, nạp vào TLB rồi thực thi lại lệnh. Để hỗ trợ swap, mỗi PTE cần thêm một mẩu thông tin: <b>bit hiện diện</b> (<span lang="en">present bit</span>). Bằng 1 nghĩa là trang đang ở bộ nhớ và mọi thứ diễn ra như trước; bằng 0 nghĩa là trang không ở bộ nhớ mà ở đâu đó trên đĩa. Truy cập một trang không có trong bộ nhớ vật lý được gọi là <b>lỗi trang</b> (<span lang="en">page fault</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi trang có một tấm thẻ (PTE). Trên thẻ có thêm một dấu: "1 = đang trên bàn", "0 = đang trong tủ". Khi máy cần một trang mà dấu là 0, đó gọi là "lỗi trang" — thật ra không phải lỗi, chỉ là "phải đi lấy". <b>Nhớ nhé: dấu 0 nghĩa là trang đang nằm trên đĩa, cần đi lấy về.</b></p>
+    <p class="en-only" lang="en">Recall the familiar path (assuming a hardware-managed TLB): the hardware extracts the VPN from the virtual address and checks the TLB; on a hit it produces the physical address directly. On a TLB miss it uses the page-table base register to find the <b>page-table entry</b> (PTE); if the page is valid and in memory, it takes the PFN, installs it in the TLB, and retries the instruction. To support swapping, each PTE needs one more piece of information: the <b>present bit</b>. If it is 1, the page is in memory and everything proceeds as before; if 0, the page is not in memory but somewhere on disk. Accessing a page that is not in physical memory is called a <b>page fault</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Khi xảy ra lỗi trang, hệ điều hành được gọi vào và một đoạn mã riêng — <b>trình xử lý lỗi trang</b> (<span lang="en">page-fault handler</span>) — chạy để phục vụ nó: tìm địa chỉ đĩa của trang (thường lưu ngay trong các bit PTE vốn dùng cho PFN), đọc trang vào một khung trống, cập nhật PTE thành "hiện diện" cùng PFN mới, rồi thực thi lại lệnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Trình xử lý lỗi trang là người đi lấy đồ: xem thẻ ghi "ô số mấy trong tủ", mang trang ra đặt lên bàn, sửa thẻ thành "đang trên bàn", rồi bảo chương trình "làm lại đi". <b>Nhớ nhé: đi lấy, sửa thẻ, làm lại.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> On a page fault the OS is invoked and a particular piece of code — the <b>page-fault handler</b> — runs to service it: it finds the page's disk address (often kept in the PTE bits normally used for the PFN), reads the page into a free frame, updates the PTE to "present" with the new PFN, and retries the instruction.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">trượt TLB → đọc PTE<br>&nbsp;&nbsp;Valid = 0 &nbsp;→ SEGMENTATION_FAULT<br>&nbsp;&nbsp;quyền sai → PROTECTION_FAULT<br>&nbsp;&nbsp;Present = 1 → nạp TLB, làm lại lệnh<br>&nbsp;&nbsp;Present = 0 → PAGE_FAULT → hệ điều hành</p>
+      <p class="easy-only">thẻ ghi "không thuộc về bạn" → báo lỗi thật<br>thẻ ghi "trên bàn" → lấy luôn<br>thẻ ghi "trong tủ" → gọi người đi lấy</p>
+      <p class="en-only" lang="en">TLB miss → read PTE<br>&nbsp;&nbsp;Valid = 0 &nbsp;→ SEGMENTATION_FAULT<br>&nbsp;&nbsp;bad rights → PROTECTION_FAULT<br>&nbsp;&nbsp;Present = 1 → insert TLB, retry<br>&nbsp;&nbsp;Present = 0 → PAGE_FAULT → OS</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">present bit</span>
+      <h3>
+        <span class="standard-copy">Bit hiện diện — một bit thêm vào mỗi PTE</span>
+        <span class="easy-only">Dấu "trên bàn / trong tủ" trên mỗi thẻ</span>
+        <span class="en-only" lang="en">The present bit — one more bit in every PTE</span>
+      </h3>
+      <p class="standard-copy">Bit hiện diện là thứ duy nhất phần cứng (hoặc hệ điều hành, nếu TLB do phần mềm quản lý) cần để phân biệt trang ở bộ nhớ với trang ở đĩa. Phần tóm tắt của sách nói thẳng: muốn dùng nhiều bộ nhớ hơn bộ nhớ thật thì cấu trúc bảng trang phải phức tạp thêm, vì phải có một bit hiện diện "dưới dạng nào đó".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chỉ cần một dấu nhỏ xíu trên mỗi thẻ là máy biết nên lấy trang ngay hay phải đi lấy từ tủ. <b>Nhớ nhé: một bit nhỏ quyết định đi đường nhanh hay đường chậm.</b></p>
+      <p class="en-only" lang="en">The present bit is all the hardware (or the OS, with a software-managed TLB) needs to tell an in-memory page from an on-disk one. The book's summary says it plainly: accessing more memory than is physically present requires more complexity in page-table structures, since a present bit "of some kind" must be included.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặt cạnh bit hợp lệ và bit bảo vệ ở các chương phân trang trước, bit hiện diện hoàn tất bộ ba câu hỏi mà mỗi lần dịch địa chỉ phải trả lời: trang có thuộc tiến trình không, có được phép truy cập không, và có đang ở bộ nhớ không.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi lần dịch địa chỉ, máy hỏi ba câu: trang này của bạn không, bạn được dùng không, và nó có trên bàn không.</span>
+        <span class="en-only" lang="en">Alongside the valid and protection bits from the earlier paging chapters, the present bit completes the three questions every translation must answer: does the page belong to the process, is the access allowed, and is it in memory.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">page fault (really a "page miss")</span>
+      <h3>
+        <span class="standard-copy">Lỗi trang — một truy cập hợp lệ mang cái tên "lỗi"</span>
+        <span class="easy-only">"Lỗi trang" không phải lỗi, chỉ là "trượt"</span>
+        <span class="en-only" lang="en">The page fault — a legal access with a misleading name</span>
+      </h3>
+      <p class="standard-copy">Trong một khung bên lề, hai tác giả thừa nhận cái tên này kỳ quặc: truy cập một trang đã được ánh xạ vào không gian địa chỉ, chỉ tạm không nằm trong bộ nhớ, là hoàn toàn <i>hợp lệ</i> — lẽ ra nên gọi là <i>page miss</i>. Họ đoán chữ "fault" đến từ cơ chế xử lý: khi gặp điều phần cứng không biết xử lý, nó phát một ngoại lệ và chuyển quyền cho hệ điều hành — giống hệt khi tiến trình làm điều phạm luật.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Gọi là "lỗi" nhưng chương trình chẳng làm gì sai cả — nó chỉ cần một trang đang nằm trong tủ. Cái tên "lỗi" có vì máy xử lý chuyện này giống như xử lý lỗi: dừng lại và gọi hệ điều hành. <b>Nhớ nhé: lỗi trang là "trượt", không phải "sai".</b></p>
+      <p class="en-only" lang="en">In an aside, the authors admit the name is odd: accessing a page that is mapped into the address space but simply not in memory at the moment is perfectly <i>legal</i> — it should really be called a <i>page miss</i>. They suspect "fault" comes from the handling machinery: when something occurs the hardware does not know how to handle, it raises an exception and hands control to the OS — exactly as when a process does something illegal.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi người ta nói một chương trình "đang page fault liên tục", sách giải thích, ý họ là nó đang truy cập những phần không gian địa chỉ mà hệ điều hành đã đẩy ra đĩa.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nghe ai nói "app bị page fault nhiều" — nghĩa là nó cứ phải đi lấy trang từ tủ, nên chạy ì ạch.</span>
+        <span class="en-only" lang="en">When people say a program is "page faulting", the book explains, they mean it is accessing parts of its address space that the OS has swapped out to disk.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Thuật ngữ không thống nhất</span><span class="en-only" lang="en">Terminology varies</span></h4>
+          <p><span class="vi-only">Sách tự cảnh báo rằng thuật ngữ bộ nhớ ảo thay đổi giữa các máy và hệ điều hành: "page fault" theo nghĩa rộng có thể chỉ mọi lỗi phát sinh khi tham chiếu bảng trang, kể cả truy cập phạm luật. Trang này theo cách dùng của sách — lỗi trang là trang <i>không hiện diện</i>.<span class="cite"><a href="#ref-1">1</a></span> Một số tài liệu khác chia ba loại: <i>minor</i> (trang đã ở bộ nhớ nhưng chưa được đánh dấu trong MMU), <i>major</i> (phải đọc từ đĩa — đúng trường hợp chương này mô tả), và <i>invalid</i> (địa chỉ không thuộc không gian địa chỉ, thường dẫn tới <span lang="en">segmentation fault</span>).<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book itself warns that VM terminology varies across machines and OSes: "page fault" in the broad sense can mean any fault arising from a page-table reference, including illegal accesses. This page follows the book's usage — a page fault is a <i>not-present</i> page.<span class="cite"><a href="#ref-1">1</a></span> Some other references split three kinds: <i>minor</i> (page already in memory but not marked in the MMU), <i>major</i> (must be read from disk — the case this chapter describes), and <i>invalid</i> (address outside the address space, usually ending in a segmentation fault).<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ba nhánh khi trượt TLB</span><span class="en-only" lang="en">Three branches on a TLB miss</span></h4>
+          <p><span class="vi-only">Thuật toán phần cứng ở Hình 21.2 cho thấy ba trường hợp quan trọng khi trượt TLB: trang vừa hợp lệ vừa hiện diện (dòng 18–21) — lấy PFN và làm lại; trang hợp lệ nhưng không hiện diện (dòng 22–23) — chạy trình xử lý lỗi trang; và trang không hợp lệ (dòng 13–14), chẳng hạn do lỗi chương trình — khi đó các bit khác của PTE không còn quan trọng, phần cứng bẫy truy cập và hệ điều hành nhiều khả năng sẽ kết thúc tiến trình.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The hardware algorithm in Figure 21.2 shows three important cases on a TLB miss: the page is both valid and present (lines 18–21) — take the PFN and retry; valid but not present (lines 22–23) — run the page-fault handler; and invalid (lines 13–14), for example due to a program bug — then no other PTE bits matter, the hardware traps the access, and the OS likely terminates the process.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">why hardware doesn't handle page faults</span>
+      <h3>
+        <span class="standard-copy">Vì sao lỗi trang luôn giao cho phần mềm</span>
+        <span class="easy-only">Vì sao để hệ điều hành đi lấy, không để phần cứng</span>
+        <span class="en-only" lang="en">Why page faults are left to software</span>
+      </h3>
+      <p class="standard-copy">Dù TLB do phần cứng hay phần mềm quản lý, khi trang không hiện diện thì hệ điều hành chịu trách nhiệm; sách viết rằng hầu như mọi hệ thống đều xử lý lỗi trang bằng phần mềm. Lý do có hai. <i>Hiệu năng</i>: lỗi trang ra đĩa vốn đã rất chậm, nên chi phí chạy thêm nhiều lệnh phần mềm là không đáng kể. <i>Đơn giản</i>: muốn tự xử lý, phần cứng sẽ phải hiểu vùng swap, cách phát lệnh I/O tới đĩa và nhiều chi tiết khác mà nó vốn không biết.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đằng nào đi lấy đồ từ tủ cũng lâu, nên để người quản lý (hệ điều hành) đi cũng chẳng chậm thêm bao nhiêu. Còn bắt cái bàn (phần cứng) tự biết tủ ở đâu, mở thế nào thì quá phức tạp. <b>Nhớ nhé: việc vốn chậm thì giao cho phần mềm — vừa đủ nhanh, vừa đơn giản.</b></p>
+      <p class="en-only" lang="en">Whether the TLB is hardware- or software-managed, the OS is put in charge when a page is not present; the book states that virtually all systems handle page faults in software. There are two reasons. <i>Performance</i>: page faults to disk are already so slow that the extra cost of running many software instructions is minimal. <i>Simplicity</i>: to handle the fault itself, hardware would have to understand swap space, how to issue I/O to the disk, and many other details it knows little about.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong lúc chờ đĩa, tiến trình gây lỗi trang ở trạng thái <b>bị chặn</b> (<span lang="en">blocked</span>), nên hệ điều hành được tự do chạy các tiến trình sẵn sàng khác — sách gọi việc chồng I/O của tiến trình này lên phần tính toán của tiến trình kia là một cách nữa để hệ đa chương dùng phần cứng hiệu quả.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong lúc chờ lấy đồ từ tủ, bạn ấy ngồi chờ, còn các bạn khác vẫn được dùng bàn để học tiếp.</span>
+        <span class="en-only" lang="en">While waiting on the disk, the faulting process is <b>blocked</b>, so the OS is free to run other ready processes — the book calls this overlap of one process's I/O with another's execution yet another way a multiprogrammed system makes effective use of its hardware.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai lần làm lại lệnh</span><span class="en-only" lang="en">Two retries</span></h4>
+          <p><span class="vi-only">Khi I/O xong, hệ điều hành đánh dấu trang hiện diện, ghi PFN vào PTE rồi làm lại lệnh. Lần làm lại này có thể trượt TLB; xử lý xong và nạp TLB, lần làm lại cuối mới trúng TLB và lấy được dữ liệu. Sách ghi chú một lựa chọn khác: cập nhật TLB ngay khi phục vụ lỗi trang để bỏ bớt một bước.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">When the I/O completes, the OS marks the page present, records the PFN in the PTE, and retries the instruction. That retry may miss in the TLB; once that miss is serviced and the TLB updated, a final retry hits and fetches the data. The book notes an alternative: update the TLB while servicing the page fault to skip a step.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phần cứng "tin" hệ điều hành</span><span class="en-only" lang="en">Hardware "trusting" the OS</span></h4>
+          <p><span class="vi-only">Sách đùa rằng giới thiết kế phần cứng vốn ngại tin hệ điều hành làm bất cứ việc gì — nên việc họ giao hẳn lỗi trang cho hệ điều hành cho thấy cân nhắc hiệu năng và đơn giản ở đây nặng đến mức nào. Sách mở khung này bằng cách nhắc lại chính kinh nghiệm với TLB ở chương trước.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book jokes that hardware designers are loath to trust the OS with much of anything — so handing page faults wholly to the OS shows how heavily performance and simplicity weigh here. The book opens this aside by recalling that very experience with the TLB in the previous chapter.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Cho tới giờ, câu chuyện đã giả định một điều dễ chịu: luôn còn khung trống để nạp trang vào. Nhưng bộ nhớ có thể đầy, hoặc gần đầy. Khi đó, trước khi nạp được một trang, hệ điều hành phải đẩy một trang khác ra.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nhưng nếu bàn đã kín chỗ thì sao? Muốn đặt cuốn mới lên, phải cất bớt một cuốn cũ vào tủ trước.</p>
+    <p class="en-only" lang="en">So far the story has assumed something comfortable: there is always a free frame to bring a page into. But memory may be full, or close to it. Then, before it can page something in, the OS must push some other page out.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="replacement-daemon" aria-labelledby="replacement-daemon-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="replacement-daemon-title">
+      <span class="standard-copy">Khi bộ nhớ đầy: chính sách thay trang, hai ngưỡng và swap daemon</span>
+      <span class="easy-only">Bàn đầy thì cất bớt — và nên dọn trước khi đầy hẳn</span>
+      <span class="en-only" lang="en">When memory is full: replacement policy, two watermarks, and the swap daemon</span>
+    </h2>
+    <p class="standard-copy">Quá trình chọn một trang để đẩy ra, hay <i>thay thế</i>, được gọi là <b>chính sách thay trang</b> (<span lang="en">page-replacement policy</span>). Sách nhấn mạnh hậu quả của việc chọn sai: một chương trình có thể chạy ở tốc độ của đĩa thay vì tốc độ của bộ nhớ — với công nghệ hiện thời, nghĩa là chậm hơn 10.000 hoặc 100.000 lần.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy chính sách được dành trọn cho chương kế tiếp; ở chương này chỉ cần biết nó tồn tại, được xây <i>trên</i> các cơ chế đã mô tả.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Khi bàn đầy, phải chọn một cuốn để cất vào tủ. Chọn sai — cất đúng cuốn sắp phải đọc — thì lại phải chạy ra tủ lấy về ngay, và cứ thế việc học chậm như rùa. Cách chọn cho khéo là bài học của chương sau. <b>Nhớ nhé: chương này lo "làm sao cất và lấy", chương sau lo "cất cuốn nào".</b></p>
+    <p class="en-only" lang="en">The process of picking a page to kick out, or <i>replace</i>, is the <b>page-replacement policy</b>. The book stresses the cost of a wrong choice: a program can end up running at disk-like rather than memory-like speeds — in current technology, 10,000 or 100,000 times slower.<span class="cite"><a href="#ref-1">1</a></span> So policy gets the whole next chapter; here it is enough to know that it exists, built <i>on top of</i> the mechanisms described.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Về con số "10.000 hoặc 100.000 lần": đây là ước lượng khoảng của sách, gắn với "công nghệ hiện thời" lúc sách viết (bản 1.00, 2018). Một nguồn tham khảo khác đưa một phép tính minh hoạ với ổ cứng truyền thống: khoảng 8 ms cho một lần nạp trang so với 0,2 μs cho một truy cập bộ nhớ, tức chậm khoảng 40.000 lần — nằm trong khoảng sách nêu.<span class="cite"><a href="#ref-4">4</a></span> Trang này giữ khoảng của sách ở thân bài; con số cụ thể tuỳ thiết bị (HDD hay SSD) và thời điểm.</span><span class="en-only" lang="en">On the "10,000 or 100,000 times" figure: it is the book's range estimate, tied to "current technology" at the time of writing (version 1.00, 2018). Another reference works an illustrative example for a conventional hard disk: about 8 ms to page in versus 0.2 μs for a memory access, roughly 40,000 times longer — within the book's range.<span class="cite"><a href="#ref-4">4</a></span> This page keeps the book's range in the main text; the exact figure depends on the device (HDD or SSD) and the era.</span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Thay vì đợi bộ nhớ đầy hẳn mới đẩy trang, hầu hết hệ điều hành giữ sẵn một ít bộ nhớ trống bằng <b>ngưỡng thấp</b> (<i>LW</i>) và <b>ngưỡng cao</b> (<i>HW</i>): khi số trang trống xuống dưới LW, một luồng nền — gọi là <b>swap daemon</b> hay <b>page daemon</b> — chạy và đẩy trang ra cho tới khi có HW trang trống, rồi ngủ tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Có một người dọn bàn. Khi chỗ trống trên bàn còn ít hơn mức "báo động" (LW), người ấy dọn dần cho tới khi đạt mức "thoải mái" (HW), rồi đi nghỉ. <b>Nhớ nhé: dọn trước khi đầy, dọn một lèo cho tới mức thoải mái.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Rather than waiting until memory is entirely full, most operating systems keep a little memory free using a <b>low watermark</b> (<i>LW</i>) and a <b>high watermark</b> (<i>HW</i>): when fewer than LW pages are free, a background thread — called the <b>swap daemon</b> or <b>page daemon</b> — runs and evicts pages until HW pages are free, then goes back to sleep.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">PFN = FindFreePhysicalPage()<br>if (PFN == -1) PFN = EvictPage()<br>DiskRead(PTE.DiskAddr, PFN) &nbsp;// ngủ chờ I/O<br>PTE.present = True; PTE.PFN = PFN<br>RetryInstruction()<br><br>trống &lt; LW ⇒ daemon dọn tới khi trống = HW</p>
+      <p class="easy-only">tìm chỗ trống trên bàn<br>&nbsp;&nbsp;không có? → cất bớt một cuốn<br>lấy cuốn cần từ tủ (chờ)<br>sửa thẻ → làm lại</p>
+      <p class="en-only" lang="en">PFN = FindFreePhysicalPage()<br>if (PFN == -1) PFN = EvictPage()<br>DiskRead(PTE.DiskAddr, PFN) &nbsp;// sleep on I/O<br>PTE.present = True; PTE.PFN = PFN<br>RetryInstruction()<br><br>free &lt; LW ⇒ daemon evicts until free = HW</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">mechanism vs. policy</span>
+      <h3>
+        <span class="standard-copy">Cơ chế và chính sách — tách "làm thế nào" khỏi "chọn cái nào"</span>
+        <span class="easy-only">"Cách cất" và "cất cuốn nào" là hai chuyện khác nhau</span>
+        <span class="en-only" lang="en">Mechanism vs. policy — separating "how" from "which"</span>
+      </h3>
+      <p class="standard-copy">Thuật toán phần mềm ở Hình 21.3 có một lời gọi <code>EvictPage()</code> mang chú thích "chạy thuật toán thay thế": cơ chế chừa sẵn một chỗ cắm cho chính sách. Toàn bộ chương 21 mô tả <i>cơ chế</i> — swap, bit hiện diện, trình xử lý lỗi trang; chương 22 mới bàn <i>chính sách</i> nào nên được cắm vào đó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+      <p class="easy-only">Biết cách mở tủ, cất sách, lấy sách là "cơ chế". Quyết định cất cuốn nào là "chính sách". Có cơ chế rồi mới bàn được chính sách. <b>Nhớ nhé: cơ chế là đôi tay, chính sách là cái đầu quyết định.</b></p>
+      <p class="en-only" lang="en">The software algorithm in Figure 21.3 contains an <code>EvictPage()</code> call annotated "run replacement algorithm": the mechanism leaves a socket for the policy. All of Chapter 21 describes <i>mechanism</i> — swap, the present bit, the page-fault handler; Chapter 22 takes up which <i>policy</i> should plug into that socket.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Theo cách đọc của trang này, đây là cùng kiểu tách đôi đã gặp ở phần ảo hoá CPU — cơ chế chuyển ngữ cảnh tách khỏi chính sách lập lịch; cặp chương 21–22 lặp lại mẫu ấy cho bộ nhớ.</span>
+        <span class="easy-only">Giống như ở phần CPU: "cách đổi lượt" là cơ chế, "cho ai chạy tiếp" là chính sách.</span>
+        <span class="en-only" lang="en">On this page's reading, it is the same split met in CPU virtualization — the context-switch mechanism kept apart from the scheduling policy; the Chapter 21–22 pair repeats that pattern for memory.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">swap daemon / page daemon</span>
+      <h3>
+        <span class="standard-copy">Swap daemon — luồng nền dọn chỗ theo hai ngưỡng</span>
+        <span class="easy-only">Người dọn bàn làm việc âm thầm phía sau</span>
+        <span class="en-only" lang="en">The swap daemon — a background thread that frees memory between two watermarks</span>
+      </h3>
+      <p class="standard-copy">Sách thừa nhận việc chờ bộ nhớ đầy hẳn mới thay trang là "hơi phi thực tế", và có nhiều lý do để chủ động giữ trống một phần nhỏ. Khi dùng luồng nền, thuật toán ở Hình 21.3 được sửa nhẹ: thay vì tự thay trang, nó chỉ kiểm tra còn trang trống không; nếu không, nó báo cho luồng nền rằng cần trang trống, và luồng nền giải phóng xong sẽ đánh thức luồng ban đầu để nạp trang và làm tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thay vì đợi bàn đầy ứ mới cuống cuồng dọn, nhà có một người chuyên dọn bàn. Bạn cần chỗ mà bàn hết chỗ thì báo người ấy, ngồi chờ, dọn xong người ấy gọi bạn dậy. <b>Nhớ nhé: dọn dẹp giao cho người chạy ngầm, không bắt người đang học tự dọn.</b></p>
+      <p class="en-only" lang="en">The book admits that waiting until memory is entirely full before replacing is "a little bit unrealistic", and there are many reasons to keep a small portion free proactively. With a background thread, the algorithm in Figure 21.3 is modified slightly: instead of replacing directly, it just checks whether any free pages exist; if not, it tells the background thread that free pages are needed, and when that thread has freed some, it re-awakens the original thread to page in and carry on.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chữ "daemon" (đọc như "demon") là tên cũ cho tiến trình nền làm việc có ích; sách truy nguồn gốc của nó về Multics. Trong thư từ được sách dẫn, Fernando Corbató kể nhóm ông lấy cảm hứng từ "con quỷ Maxwell" của nhiệt động học — một tác nhân tưởng tượng làm việc không mệt mỏi ở hậu trường.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Những chương trình chạy ngầm trên máy (tên hay có đuôi "d") được gọi là "daemon" — những "chú quỷ" làm việc chăm chỉ phía sau.</span>
+        <span class="en-only" lang="en">The word "daemon" (pronounced "demon") is an old term for a useful background process; the book traces it to Multics. In correspondence the book cites, Fernando Corbató says his team was inspired by Maxwell's daemon of thermodynamics — an imaginary agent working tirelessly in the background.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao hai ngưỡng chứ không phải một</span><span class="en-only" lang="en">Why two watermarks, not one</span></h4>
+          <p><span class="vi-only">Với một ngưỡng duy nhất, luồng nền sẽ bị đánh thức mỗi khi số trang trống chạm ngưỡng, giải phóng một trang rồi lại ngủ. Khoảng cách giữa LW và HW cho nó dọn <i>một mẻ</i> nhiều trang mỗi lần thức dậy — và chính việc thay nhiều trang cùng lúc mở ra tối ưu gom cụm bên dưới.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">With a single threshold, the background thread would be woken every time the free count touched it, free one page, and sleep again. The gap between LW and HW lets it clear <i>a batch</i> of pages per wake-up — and performing many replacements at once is exactly what enables the clustering optimization below.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ai chờ ai</span><span class="en-only" lang="en">Who waits for whom</span></h4>
+          <p><span class="vi-only">Trong phiên bản có luồng nền, tiến trình gây lỗi trang không tự chạy thuật toán thay thế; nó chờ hai việc: luồng nền giải phóng trang, rồi I/O đọc trang của chính nó. Cả hai lần chờ đều là lúc CPU có thể chạy tiến trình khác.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the background-thread version the faulting process does not run the replacement algorithm itself; it waits on two things: the background thread freeing pages, then the I/O reading its own page. Both waits are times the CPU can run other processes.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">clustering &amp; background work</span>
+      <h3>
+        <span class="standard-copy">Gom cụm khi ghi ra swap — và mẹo "làm việc ở hậu trường"</span>
+        <span class="easy-only">Cất cả chồng một lượt thì nhanh hơn cất từng cuốn</span>
+        <span class="en-only" lang="en">Clustering writes to swap — and the "do work in the background" tip</span>
+      </h3>
+      <p class="standard-copy">Khi thay nhiều trang một lúc, nhiều hệ thống <b>gom cụm</b> (<span lang="en">cluster</span>) một số trang và ghi chúng ra phân vùng swap cùng lúc, làm đĩa hiệu quả hơn; sách dẫn bài viết về VAX/VMS của Levy và Lipman, và giải thích việc gom cụm giảm chi phí tìm kiếm và quay đĩa. Một khung "Mẹo" khái quát hoá: làm việc ở hậu trường giúp tăng hiệu quả và cho phép gom nhóm thao tác — ví dụ nhiều hệ thống đệm thao tác ghi tệp trong bộ nhớ trước khi ghi ra đĩa, được lợi ở hiệu suất đĩa, độ trễ ghi, khả năng bớt việc (tệp bị xoá trước khi phải ghi), và tận dụng thời gian rảnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ôm cả chồng sách cất vào tủ một lần thì nhanh hơn chạy đi chạy lại cất từng cuốn. Và làm việc này lúc rảnh, phía sau, thì người đang học không bị làm phiền. <b>Nhớ nhé: gom lại làm một lượt, làm lúc rảnh, làm ở phía sau.</b></p>
+      <p class="en-only" lang="en">When replacing many pages at once, many systems <b>cluster</b> several pages and write them to the swap partition together, making the disk more efficient; the book cites Levy and Lipman's paper on VAX/VMS, and explains that clustering reduces a disk's seek and rotational overheads. A "Tip" box generalizes: doing work in the background increases efficiency and allows operations to be grouped — for instance many systems buffer file writes in memory before writing to disk, gaining disk efficiency, lower write latency, possible work reduction (the file is deleted before it must be written), and better use of idle time.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mẫu "đệm rồi ghi một lượt ở hậu trường" này sẽ trở lại ở phần Persistence — nơi sách trình bày chi tiết vì sao gom thao tác lại làm đĩa nhanh hơn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bạn sẽ gặp lại mẹo "gom lại làm một lượt" khi học về ổ đĩa và hệ thống tệp.</span>
+        <span class="en-only" lang="en">This "buffer, then write in one batch in the background" pattern returns in the Persistence part — where the book explains in detail why grouping operations makes disks faster.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Toàn bộ cơ chế đã đủ: chỗ trên đĩa, một bit để biết trang ở đâu, một trình xử lý để đi lấy, và một luồng nền để giữ chỗ trống. Câu hỏi còn bỏ ngỏ — trang nào nên bị đẩy ra — là chủ đề của chương 22 về chính sách.<span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Ta đã có tủ, có dấu, có người đi lấy, có người dọn. Chỉ còn câu hỏi: nên cất cuốn nào? Chương sau trả lời.</p>
+    <p class="en-only" lang="en">The mechanism is complete: space on disk, a bit to know where a page lives, a handler to fetch it, and a background thread to keep room free. The open question — which page should be pushed out — is the subject of Chapter 22 on policies.<span class="cite"><a href="#ref-2">2</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Lỗi trang nghĩa là chương trình có lỗi”</span>
+          <span class="en-only" lang="en">“A page fault means the program has a bug”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> lỗi trang là dấu hiệu chương trình truy cập sai và sắp bị kết thúc.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> theo nghĩa của sách, lỗi trang là truy cập <i>hợp lệ</i> tới một trang đang ở đĩa; hệ điều hành nạp trang rồi cho chạy tiếp. Trường hợp truy cập trang không hợp lệ là nhánh khác — bẫy và nhiều khả năng kết thúc tiến trình.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a page fault signals an illegal access and imminent termination.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in the book's sense, a page fault is a <i>legal</i> access to a page that is on disk; the OS brings it in and execution continues. Accessing an invalid page is a different branch — a trap that likely terminates the process.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“TLB do phần cứng quản lý thì lỗi trang cũng do phần cứng xử lý”</span>
+          <span class="en-only" lang="en">“A hardware-managed TLB means hardware handles page faults”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nếu phần cứng tự đi bảng trang, nó cũng tự đọc trang từ đĩa.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> ngay cả với TLB do phần cứng quản lý, phần cứng vẫn giao lỗi trang cho hệ điều hành — vì đĩa vốn chậm và vì phần cứng không biết về swap hay I/O đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> if the hardware walks the page table itself, it also reads pages from disk.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> even with a hardware-managed TLB, the hardware hands page faults to the OS — because the disk is slow anyway and the hardware knows nothing of swap or disk I/O.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hệ điều hành chỉ đẩy trang khi bộ nhớ đầy hẳn”</span>
+          <span class="en-only" lang="en">“The OS evicts only when memory is completely full”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> thay trang chỉ xảy ra đúng lúc không còn một khung trống nào.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách gọi giả định đó là phi thực tế; hầu hết hệ điều hành dùng ngưỡng LW/HW và một swap daemon để chủ động giữ trống một phần nhỏ bộ nhớ, và thay nhiều trang một lượt.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> replacement happens only at the moment no free frame remains.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book calls that assumption unrealistic; most OSes use LW/HW watermarks and a swap daemon to proactively keep a small portion of memory free, replacing many pages at once.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cơ chế vượt bộ nhớ vật lý</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the mechanisms beyond physical memory</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể kể trọn câu chuyện "điều gì xảy ra khi chương trình đọc một ô nhớ" — sách nói đó chính là mục tiêu của phần luồng điều khiển lỗi trang — và sẵn sàng cho chương 22 về chính sách.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can tell the whole story of "what happens when a program fetches data from memory" — which the book names as the goal of its page-fault control-flow section — and are ready for Chapter 22 on policies.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vùng swap là gì, và vì sao kích thước của nó lại quan trọng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao trang mã của một tệp thực thi có thể bị bỏ khỏi bộ nhớ mà không cần ghi vào swap?</p>
+      </li>
+      <li>
+        <p>Bit hiện diện khác bit hợp lệ ở điểm nào? Mỗi bit dẫn tới nhánh xử lý nào khi trượt TLB?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao sách cho rằng "lỗi trang" lẽ ra nên gọi là "page miss"?</p>
+      </li>
+      <li>
+        <p>Hệ điều hành tìm trang trên đĩa ở đâu, và làm những bước gì để phục vụ một lỗi trang?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao sau khi phục vụ lỗi trang, lệnh có thể phải làm lại hai lần mới trúng TLB?</p>
+      </li>
+      <li>
+        <p>Hai lý do nào khiến lỗi trang được giao cho phần mềm, kể cả khi TLB do phần cứng quản lý?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trong lúc chờ I/O, tiến trình gây lỗi ở trạng thái nào, và CPU làm gì?</p>
+      </li>
+      <li>
+        <p>Ngưỡng thấp và ngưỡng cao làm gì, và swap daemon dùng chúng ra sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: thay nhiều trang một lượt mở ra tối ưu gom cụm nào, và vì sao nó làm đĩa nhanh hơn?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Cái "tủ" của máy tính tên là gì, và dùng để làm gì?</p></li>
+      <li><p>Dấu nhỏ trên mỗi thẻ trang cho máy biết điều gì?</p></li>
+      <li><p>Khi cần một trang đang nằm trong tủ, chuyện gì xảy ra?</p></li>
+      <li><p>Vì sao để hệ điều hành đi lấy trang chứ không để phần cứng?</p></li>
+      <li><p>Người dọn bàn chạy ngầm bắt đầu dọn khi nào, và dừng khi nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>What is swap space, and why does its size matter?</p></li>
+      <li><p>How does the present bit differ from the valid bit? Which branch does each lead to on a TLB miss?</p></li>
+      <li><p>Where does the OS find a page on disk, and what steps does it take to service a page fault?</p></li>
+      <li><p>What two reasons lead page faults to be handled in software, even with a hardware-managed TLB?</p></li>
+      <li><p>What do the low and high watermarks do, and how does the swap daemon use them?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Với tiến trình, nó chỉ đang truy cập <span class="closing-accent">bộ nhớ ảo riêng và liền mạch</span> của mình. Phía sau, các trang nằm rải rác trong bộ nhớ vật lý, và đôi khi <span class="closing-accent">không hề ở trong bộ nhớ</span> — một bit hiện diện, một trình xử lý lỗi trang và một luồng nền âm thầm đưa chúng ra vào đĩa. Cái giá của ảo giác ấy là trong trường hợp tệ nhất, <span class="closing-accent">một lệnh đơn giản có thể mất nhiều mili-giây</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Chương trình tưởng mình có <span class="closing-accent">một cái bàn rộng mênh mông</span>. Thật ra bàn nhỏ, phần lớn đồ nằm <span class="closing-accent">trong tủ</span>, và có người lặng lẽ cất vào lấy ra. Chỉ là thỉnh thoảng phải chờ người ấy đi lấy — nên <span class="closing-accent">đôi lúc máy chậm hẳn</span>. <b>Nhớ nhé: bộ nhớ ảo là ảo giác được dựng bằng một cái tủ, một dấu đánh dấu và một người đi lấy.</b></p>
+    <p class="en-only" lang="en">To the process, it is simply accessing its own <span class="closing-accent">private, contiguous virtual memory</span>. Behind the scenes, pages sit scattered across physical memory, and sometimes <span class="closing-accent">not in memory at all</span> — a present bit, a page-fault handler, and a background thread quietly move them to and from disk. The price of the illusion is that in the worst case <span class="closing-accent">a single simple instruction can take many milliseconds</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-19-paging-faster-translations-tlbs.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 19 · Phân trang: Dịch nhanh hơn (TLB)</span>
+    <span class="nav-title en-only" lang="en">Chapter 19 · Paging: Faster Translations (TLBs)</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-22-beyond-physical-memory-policies.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 22 · Vượt bộ nhớ vật lý: Chính sách</span>
+    <span class="nav-title en-only" lang="en">Chapter 22 · Beyond Physical Memory: Policies</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 21, “Beyond Physical Memory: Mechanisms”, trang 231–241 (phần I · Virtualization). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 21, “Beyond Physical Memory: Mechanisms”, pp. 231–241 (Part I · Virtualization). The book is free online, one PDF per chapter.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (bàn học, cái tủ, người dọn bàn) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the desk, the cupboard, the tidier) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 21 “Beyond Physical Memory: Mechanisms” (per-chapter PDF; includes the chapter's own references to Denning, Levy &amp; Lipman, Golding et al., and Corbató &amp; Steinberg). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 22 “Beyond Physical Memory: Policies” (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Page fault”, Wikipedia (types: minor, major, invalid; performance-impact worked example for a conventional hard disk). — <a href="https://en.wikipedia.org/wiki/Page_fault" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Page_fault</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Richard Steinberg &amp; Fernando Corbató, “Take Our Word For It”, issue 146, p. 4 (origin of the computing term “daemon”; cited by the book as [CS94]). — <a href="https://www.takeourword.com/TOW146/page4.html" target="_blank" rel="noopener noreferrer">takeourword.com/TOW146/page4.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“vmstat(8) — Linux manual page” (columns swpd, free, si, so). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man8/vmstat.8.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man8/vmstat.8.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-19-paging-faster-translations-tlbs.html">chapter 19</a>
+      <a href="chapter-22-beyond-physical-memory-policies.html">chapter 22</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

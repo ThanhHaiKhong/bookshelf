@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 22 · Vượt bộ nhớ vật lý: Chính sách — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 22 “Beyond Physical Memory: Policies” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): bộ nhớ như bộ đệm của đĩa và công thức AMAT, chính sách tối ưu của Belady làm thước đo, FIFO và nghịch lý Belady, Random, LRU và nguyên lý cục bộ, ba kiểu tải, xấp xỉ LRU bằng bit sử dụng và thuật toán đồng hồ, trang bẩn, phân trang theo yêu cầu, tiền nạp, gom ghi, và thrashing. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.22";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 22 · Beyond Physical Memory: Policies</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 22 · Vượt bộ nhớ vật lý — chính sách</span>
+      <span class="en-only" lang="en">Chapter 22 · Beyond Physical Memory: Policies</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Khi bộ nhớ đầy, nên đuổi trang nào ra đĩa?</span>
+      <span class="easy-only">Bàn học đã chật kín — cất cuốn sách nào đi trước?</span>
+      <span class="en-only" lang="en">When memory is full, which page should be evicted?</span>
+    </h1>
+
+    <p class="standard-copy">Chương 21 dựng xong <i>cơ chế</i> để một tiến trình dùng nhiều trang hơn bộ nhớ vật lý: trang thừa nằm ở vùng hoán đổi trên đĩa, và một lỗi trang sẽ kéo nó về. Chương 22 trả lời câu hỏi còn lại — câu hỏi <i>chính sách</i>. Khi còn nhiều khung trống, mọi việc dễ dàng; nhưng khi <b>áp lực bộ nhớ</b> (memory pressure) buộc hệ điều hành phải đẩy bớt trang ra đĩa, nó phải quyết định đuổi trang <i>nào</i>. Quyết định ấy nằm trong <b>chính sách thay trang</b> (<span lang="en">replacement policy</span>) — theo hai tác giả, đó từng là một trong những quyết định quan trọng nhất của các hệ thống bộ nhớ ảo đời đầu, vốn có rất ít bộ nhớ vật lý.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng bàn học của bạn chỉ để được ba cuốn sách, còn lại phải cất lên giá ở tận phòng bên. Mỗi lần cần một cuốn không có trên bàn, bạn phải đi lấy — rất mất thời gian. Khi bàn đã đầy mà cần thêm cuốn mới, bạn phải cất bớt một cuốn. Cất cuốn nào để ít phải đi lại nhất? Đó chính là câu hỏi của chương này, chỉ khác là "bàn" là bộ nhớ, "giá sách" là ổ đĩa, và "cuốn sách" là trang. <b>Nhớ nhé: chính sách thay trang là luật chọn cuốn sách nào phải rời bàn.</b></p>
+    <p class="en-only" lang="en">Chapter 21 built the <i>mechanism</i> that lets a process use more pages than physical memory holds: surplus pages live in swap space on disk, and a page fault brings one back. Chapter 22 answers the remaining question — the <i>policy</i> question. With plenty of free frames, life is easy; but when <b>memory pressure</b> forces the OS to page out, it must decide <i>which</i> page to evict. That decision is the <b>replacement policy</b> — which, the authors note, was historically one of the most important decisions early virtual-memory systems made, since they had little physical memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Cách đặt vấn đề của sách: bộ nhớ chính chứa một <i>tập con</i> của mọi trang trong hệ thống, nên có thể xem nó như một <b>bộ đệm</b> (cache) cho các trang ảo. Mục tiêu của chính sách thay trang vì vậy được phát biểu bằng ngôn ngữ của bộ đệm: giảm tối đa số lần <i>trượt</i> (miss) — tức số lần phải lấy trang từ đĩa — hay tương đương, tăng tối đa số lần <i>trúng</i> (hit). Câu hỏi "then chốt" (crux) của chương là: hệ điều hành quyết định đuổi trang nào ra khỏi bộ nhớ ra sao, dựa trên vài nguyên tắc chung cộng thêm những tinh chỉnh để tránh hành vi xấu ở các trường hợp góc.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's framing: main memory holds a <i>subset</i> of all pages in the system, so it can rightly be viewed as a <b>cache</b> for virtual pages. The policy's goal is therefore stated in cache terms: minimise <i>misses</i> — the number of times a page must be fetched from disk — or equivalently maximise <i>hits</i>. The chapter's crux: how can the OS decide which page to evict, following some general principles plus tweaks that avoid corner-case behaviour?<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> vì một lần trượt xuống đĩa đắt đến mức chỉ một tỉ lệ trượt nhỏ cũng chi phối thời gian truy cập trung bình, hệ điều hành phải đuổi trang thật khéo; chính sách lý tưởng (đuổi trang dùng lại xa nhất trong tương lai) không thể hiện thực vì không ai biết tương lai, nên hệ thống thật dựa vào <i>quá khứ</i> — tính cục bộ — và xấp xỉ LRU bằng bit sử dụng và thuật toán đồng hồ; còn khi bộ nhớ đơn giản là không đủ, không chính sách nào cứu được và lời giải là làm ít việc hơn — hoặc mua thêm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> đi lấy sách ở phòng bên chậm khủng khiếp, nên chỉ cần lỡ vài lần là cả buổi học chậm hẳn. Cách hoàn hảo là cất cuốn mà lâu nhất mới cần lại — nhưng ta đâu biết trước tương lai. Nên ta đoán bằng quá khứ: cuốn nào lâu rồi không đụng tới thì cất. Và nếu bàn quá nhỏ cho số sách cần dùng, thì không mẹo nào cứu được — phải học ít môn hơn, hoặc mua bàn to hơn. <b>Nhớ nhé: không biết tương lai thì nhìn quá khứ; bàn quá nhỏ thì không mẹo nào đủ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> because a miss to disk is so expensive that even a small miss rate dominates average access time, the OS must evict wisely; the ideal policy (evict the page used furthest in the future) cannot be built because the future is unknown, so real systems lean on the <i>past</i> — locality — and approximate LRU with a use bit and the clock algorithm; and when memory is simply oversubscribed, no policy saves you and the answer is to do less work — or buy more memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: chính sách thay trang ở trung tâm, nối với ba ý: chi phí một lần trượt (AMAT), họ chính sách OPT/FIFO/Random/LRU, và cách xấp xỉ LRU bằng thuật toán đồng hồ với bit sử dụng và bit bẩn. Diagram: the replacement policy at the centre, linked to three ideas: the cost of a miss (AMAT), the OPT/FIFO/Random/LRU family of policies, and approximating LRU with the clock algorithm using use and dirty bits.">
+    <div class="core">
+      <b>replacement policy</b>
+      <small class="standard-copy">Chọn trang nào bị đuổi ra đĩa khi bộ nhớ đầy</small>
+      <small class="easy-only">Luật chọn cuốn sách nào phải rời bàn</small>
+      <small class="en-only" lang="en">Chooses which page to evict when memory is full</small>
+    </div>
+
+    <div class="node">
+      <b>AMAT · giá của một lần trượt</b>
+      <small class="standard-copy">T<sub>M</sub> + P<sub>miss</sub>·T<sub>D</sub>: đĩa đắt nên tỉ lệ trượt nhỏ cũng chi phối</small>
+      <small class="easy-only">Đi lấy sách xa rất lâu, lỡ vài lần là chậm hẳn</small>
+      <small class="en-only" lang="en">T<sub>M</sub> + P<sub>miss</sub>·T<sub>D</sub>: disk is so slow a small miss rate dominates</small>
+    </div>
+
+    <div class="node">
+      <b>OPT · FIFO · Random · LRU</b>
+      <small class="standard-copy">Tối ưu làm thước đo; LRU dùng lịch sử để tiến gần tối ưu</small>
+      <small class="easy-only">Mẫu hoàn hảo để so, và các cách đoán bằng quá khứ</small>
+      <small class="en-only" lang="en">Optimal as the yardstick; LRU uses history to get close</small>
+    </div>
+
+    <div class="node">
+      <b>clock · use bit · dirty bit</b>
+      <small class="standard-copy">Xấp xỉ LRU rẻ; ưu tiên đuổi trang sạch không cần ghi đĩa</small>
+      <small class="easy-only">Mẹo rẻ để đoán gần đúng, ưu tiên cất sách không phải chép lại</small>
+      <small class="en-only" lang="en">Cheap LRU approximation; prefer clean pages that need no write</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#cache-amat">
+    <span>01</span>
+    <b class="standard-copy">Bộ nhớ là bộ đệm: AMAT và chính sách tối ưu</b>
+    <b class="easy-only">Vì sao lỡ một lần lại đắt đến thế</b>
+    <b class="en-only" lang="en">Memory as a cache: AMAT and the optimal policy</b>
+  </a>
+  <a href="#simple-vs-history">
+    <span>02</span>
+    <b class="standard-copy">FIFO, Random, LRU — và thử chúng trên ba kiểu tải</b>
+    <b class="easy-only">Ba cách chọn sách để cất, và cách nào giỏi hơn</b>
+    <b class="en-only" lang="en">FIFO, Random, LRU — tested on three workloads</b>
+  </a>
+  <a href="#approximating-lru">
+    <span>03</span>
+    <b class="standard-copy">Xấp xỉ LRU, trang bẩn, và khi bộ nhớ không đủ</b>
+    <b class="easy-only">Mẹo rẻ, sách cần chép lại, và khi bàn quá chật</b>
+    <b class="en-only" lang="en">Approximating LRU, dirty pages, and thrashing</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="cache-amat" aria-labelledby="cache-amat-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="cache-amat-title">
+      <span class="standard-copy">Bộ nhớ là bộ đệm của đĩa — và một lần trượt đắt khủng khiếp</span>
+      <span class="easy-only">Bàn học là chỗ để tạm, giá sách thì ở xa</span>
+      <span class="en-only" lang="en">Memory is a cache for disk — and a miss is ruinously expensive</span>
+    </h2>
+    <p class="standard-copy">Trước khi bàn chính sách, sách đo cái giá phải tránh. Biết số lần trúng và trượt, ta tính được <b>thời gian truy cập bộ nhớ trung bình</b> (<span lang="en">average memory access time</span>, AMAT) — thước đo mà giới kiến trúc máy tính vẫn dùng cho bộ đệm phần cứng.<span class="cite"><a href="#ref-1">1</a></span> Điểm mấu chốt là bất đối xứng: lần nào ta cũng trả giá truy cập bộ nhớ, còn khi trượt thì phải trả <i>thêm</i> giá lấy dữ liệu từ đĩa — và trong ví dụ của sách, cái giá thêm ấy lớn hơn khoảng 100.000 lần (10 ms so với 100 ns).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Lấy sách trên bàn thì gần như tức thì; đi sang phòng bên lấy thì lâu gấp cả trăm nghìn lần. Vì thế dù chỉ một phần nhỏ số lần cần sách phải đi lấy xa, thời gian trung bình vẫn bị kéo lên rất nhiều. <b>Nhớ nhé: chỉ vài lần đi xa cũng đủ làm cả buổi học chậm hẳn.</b></p>
+    <p class="en-only" lang="en">Before discussing policies, the book measures the cost to be avoided. Knowing hits and misses lets us compute the <b>average memory access time</b> (AMAT) — the metric computer architects use for hardware caches.<span class="cite"><a href="#ref-1">1</a></span> The key is an asymmetry: you always pay the cost of accessing memory, and on a miss you must <i>additionally</i> pay the cost of fetching from disk — in the book's example an extra cost about 100,000 times larger (10 ms versus 100 ns).<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>AMAT</b> = T<sub>M</sub> + (P<sub>miss</sub> · T<sub>D</sub>), trong đó T<sub>M</sub> là chi phí truy cập bộ nhớ, T<sub>D</sub> là chi phí truy cập đĩa, và P<sub>miss</sub> là xác suất không tìm thấy dữ liệu trong bộ đệm, từ 0,0 đến 1,0; tỉ lệ trúng cộng tỉ lệ trượt luôn bằng 100%.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thời gian trung bình = thời gian lấy sách trên bàn + (tỉ lệ phải đi xa × thời gian đi xa). Phần sau mới là phần đáng sợ. <b>Nhớ nhé: muốn nhanh thì phải giảm số lần đi xa.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>AMAT</b> = T<sub>M</sub> + (P<sub>miss</sub> · T<sub>D</sub>), where T<sub>M</sub> is the cost of accessing memory, T<sub>D</sub> the cost of accessing disk, and P<sub>miss</sub> the probability of not finding the data in the cache, from 0.0 to 1.0; hit rate plus miss rate always sum to 100%.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">AMAT = T<sub>M</sub> + P<sub>miss</sub> · T<sub>D</sub><br>T<sub>M</sub> ≈ 100 ns · T<sub>D</sub> ≈ 10 ms<br>trúng 90%&nbsp;&nbsp;&nbsp;→ ≈ 1 ms<br>trúng 99,9% → 10,1 µs<br>trúng → 100% → AMAT → 100 ns</p>
+      <p class="easy-only">trên bàn: rất nhanh<br>phòng bên: chậm gấp ~100.000 lần<br>lỡ 1/10 lần → chậm như đi xa<br>lỡ 1/1000 lần → vẫn còn chậm</p>
+      <p class="en-only" lang="en">AMAT = T<sub>M</sub> + P<sub>miss</sub> · T<sub>D</sub><br>T<sub>M</sub> ≈ 100 ns · T<sub>D</sub> ≈ 10 ms<br>90% hits&nbsp;&nbsp;&nbsp;→ ≈ 1 ms<br>99.9% hits → 10.1 µs<br>hits → 100% → AMAT → 100 ns</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">average memory access time</span>
+      <h3>
+        <span class="standard-copy">AMAT — tỉ lệ trượt nhỏ vẫn chi phối tất cả</span>
+        <span class="easy-only">Lỡ ít mà vẫn chậm nhiều</span>
+        <span class="en-only" lang="en">AMAT — a tiny miss rate still dominates</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: một không gian địa chỉ tí hon 4KB với trang 256 byte, tức 16 trang ảo; tiến trình chạm byte đầu của mười trang đầu, và mọi trang trừ trang 3 đã nằm sẵn trong bộ nhớ — chín trúng, một trượt, tỉ lệ trúng 90%. Với T<sub>M</sub> khoảng 100 ns và T<sub>D</sub> khoảng 10 ms, AMAT là 100 ns + 0,1 · 10 ms ≈ 1 ms; nếu tỉ lệ trúng là 99,9% thì AMAT là 10,1 µs, nhanh hơn khoảng 100 lần.<span class="cite"><a href="#ref-1">1</a></span> Kết luận của sách: chi phí truy cập đĩa cao đến mức ngay cả một tỉ lệ trượt rất nhỏ cũng nhanh chóng chi phối AMAT — nên phải tránh càng nhiều lần trượt càng tốt, nếu không chương trình sẽ chạy ở tốc độ của đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giả sử cứ mười lần cần sách thì chín lần có sẵn trên bàn, một lần phải sang phòng bên. Nghe thì "90% là tốt rồi", nhưng một lần đi xa ấy lâu đến mức thời gian trung bình gần như bằng thời gian đi xa. Phải lỡ ít hơn rất nhiều — cỡ một lần trong một nghìn — thì mới nhanh lên rõ rệt. <b>Nhớ nhé: với ổ đĩa, 90% trúng vẫn là chậm.</b></p>
+      <p class="en-only" lang="en">The book's example: a tiny 4KB address space with 256-byte pages, i.e. 16 virtual pages; the process touches the first byte of the first ten pages, and every page except page 3 is already in memory — nine hits, one miss, a 90% hit rate. With T<sub>M</sub> about 100 ns and T<sub>D</sub> about 10 ms, AMAT is 100 ns + 0.1 · 10 ms ≈ 1 ms; at a 99.9% hit rate, AMAT is 10.1 µs, roughly 100 times faster.<span class="cite"><a href="#ref-1">1</a></span> The book's conclusion: disk access is so costly that even a tiny miss rate quickly dominates AMAT — so we must avoid as many misses as possible, or run at the rate of the disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi máy bắt đầu dùng vùng hoán đổi và mọi thao tác bỗng ì hẳn dù CPU gần như rảnh — thời gian trung bình đã bị kéo về phía tốc độ của đĩa.</span>
+        <span class="easy-only">Khi máy đột nhiên chậm như rùa vì mở quá nhiều thứ cùng lúc.</span>
+        <span class="en-only" lang="en">When a machine starts swapping and everything suddenly crawls although the CPU is nearly idle — average access time has been dragged toward disk speed.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc đúng công thức</span><span class="en-only" lang="en">Reading the formula right</span></h4>
+          <p><span class="vi-only">T<sub>M</sub> không bị nhân với P<sub>hit</sub>: lần nào cũng phải truy cập bộ nhớ, kể cả sau khi đã lấy trang từ đĩa về. Vì T<sub>D</sub> lớn hơn T<sub>M</sub> khoảng 10<sup>5</sup> lần trong ví dụ, số hạng P<sub>miss</sub>·T<sub>D</sub> lấn át ngay khi P<sub>miss</sub> vượt cỡ 10<sup>−5</sup> — đó là lý do khi tỉ lệ trúng tiến về 100%, AMAT mới tiến về 100 ns.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">T<sub>M</sub> is not multiplied by P<sub>hit</sub>: memory is always accessed, even after a page has been fetched from disk. Since T<sub>D</sub> exceeds T<sub>M</sub> by about 10<sup>5</sup> in the example, the P<sub>miss</sub>·T<sub>D</sub> term dominates as soon as P<sub>miss</sub> exceeds roughly 10<sup>−5</sup> — which is why AMAT approaches 100 ns only as the hit rate approaches 100%.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tỉ lệ thay vì xác suất</span><span class="en-only" lang="en">Rates instead of probabilities</span></h4>
+          <p><span class="vi-only">Sách lưu ý người ta hay nói "tỉ lệ trượt 10%" thay cho P<sub>miss</sub> = 0,10 — hai cách nói là một. Điều quan trọng là luôn quy về cùng một đơn vị thời gian trước khi cộng: 0,1 · 10 ms = 1 ms, cộng 100 ns thành 1,0001 ms.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes people often say "a 10% miss rate" for P<sub>miss</sub> = 0.10 — the same thing. What matters is converting to one time unit before adding: 0.1 · 10 ms = 1 ms, plus 100 ns gives 1.0001 ms.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">optimal (MIN) policy</span>
+      <h3>
+        <span class="standard-copy">Chính sách tối ưu — đuổi trang sẽ được dùng lại xa nhất</span>
+        <span class="easy-only">Cách hoàn hảo: cất cuốn lâu nhất mới cần lại</span>
+        <span class="en-only" lang="en">The optimal policy — evict the page needed furthest in the future</span>
+      </h3>
+      <p class="standard-copy">Belady chỉ ra (ban đầu ông gọi là MIN) rằng đuổi trang sẽ được truy cập <i>xa nhất trong tương lai</i> là chính sách tối ưu, cho ít lần trượt nhất có thể.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Trực giác: nếu phải bỏ một trang, hãy bỏ trang cần đến muộn nhất — mọi trang khác đều sẽ được dùng trước nó. Trên dãy truy cập mẫu 0, 1, 2, 0, 1, 3, 0, 3, 1, 2, 1 với bộ đệm ba trang, chính sách tối ưu đạt 6 trúng và 5 trượt — tỉ lệ trúng 54,5%, hay 85,7% nếu bỏ qua các lần trượt bắt buộc.<span class="cite"><a href="#ref-1">1</a></span> Nhưng tương lai nói chung không biết được, nên không thể xây chính sách tối ưu cho một hệ điều hành đa dụng; nó chỉ là <i>điểm so sánh</i>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Nếu có một quả cầu pha lê cho biết lịch học cả tuần, bạn sẽ cất cuốn sách mà lâu nhất mới phải mở lại. Đó là cách tốt nhất có thể. Tiếc là ngoài đời không có quả cầu pha lê, nên cách này chỉ dùng để chấm điểm các cách khác: "cách của bạn kém cách hoàn hảo bao xa?". <b>Nhớ nhé: cách tối ưu là thước đo, không phải thứ dùng được thật.</b></p>
+      <p class="en-only" lang="en">Belady showed (he originally called it MIN) that evicting the page that will be accessed <i>furthest in the future</i> is optimal, yielding the fewest possible misses.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> The intuition: if you must throw something out, throw out the page needed latest — every other page will be referenced before it. On the sample stream 0, 1, 2, 0, 1, 3, 0, 3, 1, 2, 1 with a three-page cache, optimal gets 6 hits and 5 misses — a 54.5% hit rate, or 85.7% ignoring compulsory misses.<span class="cite"><a href="#ref-1">1</a></span> But the future is not generally known, so optimal cannot be built for a general-purpose OS; it serves only as a <i>comparison point</i>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bất kỳ bài báo hay thí nghiệm nào về bộ đệm: con số "OPT" luôn được vẽ cạnh các chính sách thật để cho biết còn cải thiện được bao nhiêu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như điểm tối đa của bài thi: biết điểm tối đa mới biết mình làm tốt đến đâu.</span>
+        <span class="en-only" lang="en">In any cache paper or experiment: an "OPT" line is plotted beside the real policies to show how much improvement remains.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">So với tối ưu mới có nghĩa</span><span class="en-only" lang="en">Comparing against optimal</span></h4>
+          <p><span class="vi-only">Lời khuyên của sách: nói thuật toán mới đạt 80% trúng thì vô nghĩa nếu đứng một mình; nói tối ưu đạt 82% thì kết quả có ngữ cảnh — vừa cho thấy còn cải thiện được bao nhiêu, vừa cho biết lúc nào nên dừng vì đã đủ gần lý tưởng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's tip: saying a new algorithm has an 80% hit rate is meaningless in isolation; saying optimal achieves 82% gives it context — showing both how much improvement remains and when to stop, because you are close enough to the ideal.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khi có hai lựa chọn tốt như nhau</span><span class="en-only" lang="en">When two victims are equally good</span></h4>
+          <p><span class="vi-only">Ở lần trượt cuối của vết mẫu (truy cập trang 2, bộ đệm đang chứa 0, 1, 3), chỉ cần không đuổi trang 1 sắp được dùng là đủ: sách đuổi trang 3, nhưng đuổi trang 0 cũng tốt như vậy. Tối ưu không phải lúc nào cũng có một nạn nhân duy nhất.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">At the trace's last miss (page 2, with 0, 1, 3 cached), all that matters is not evicting page 1, which is about to be used: the book evicts 3, but 0 would have been just as fine. Optimal does not always have a unique victim.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">compulsory · capacity · conflict</span>
+      <h3>
+        <span class="standard-copy">Ba loại trượt — và vì sao hệ điều hành chỉ gặp hai</span>
+        <span class="easy-only">Ba lý do khiến sách không có trên bàn</span>
+        <span class="en-only" lang="en">Three kinds of misses — and why the OS sees only two</span>
+      </h3>
+      <p class="standard-copy">Giới kiến trúc chia trượt thành "ba chữ C": trượt <b>bắt buộc</b> (compulsory, hay cold-start) xảy ra vì bộ đệm ban đầu rỗng và đây là lần tham chiếu đầu tiên; trượt <b>dung lượng</b> (capacity) xảy ra vì bộ đệm hết chỗ và phải đuổi một mục; trượt <b>xung đột</b> (conflict) nảy sinh trong phần cứng do giới hạn về chỗ đặt một mục (tính liên kết tập hợp). Loại thứ ba không xuất hiện trong bộ đệm trang của hệ điều hành, vì bộ đệm ấy luôn <i>liên kết đầy đủ</i> — một trang có thể nằm ở bất kỳ khung nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có ba lý do khiến cuốn sách bạn cần không có trên bàn: (1) đầu buổi, bàn còn trống — lần đầu cần cuốn nào cũng phải đi lấy; (2) bàn đầy nên cuốn đó đã bị cất đi; (3) có những bàn quy định "sách toán chỉ được để góc trái" — nhưng bàn của hệ điều hành không có quy định đó, sách để đâu cũng được. <b>Nhớ nhé: với bộ nhớ trang, chỉ có trượt "lần đầu" và trượt "vì hết chỗ".</b></p>
+      <p class="en-only" lang="en">Architects classify misses into the "Three C's": a <b>compulsory</b> (cold-start) miss happens because the cache starts empty and this is the first reference; a <b>capacity</b> miss happens because the cache ran out of space and had to evict an item; a <b>conflict</b> miss arises in hardware from limits on where an item may be placed (set-associativity). The third kind does not arise in the OS page cache, which is always <i>fully associative</i> — a page can go in any frame.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ba lần trượt đầu tiên của mọi vết trong chương này là trượt bắt buộc — vì thế sách báo cả tỉ lệ trúng "không tính trượt bắt buộc".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Lúc mới mở một ứng dụng, nó luôn chậm hơn những lần sau — đó là các lần "lấy lần đầu".</span>
+        <span class="en-only" lang="en">The first three misses of every trace in this chapter are compulsory — which is why the book also reports hit rates "excluding compulsory misses".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã có đồng hồ đo (AMAT) và vạch đích (tối ưu), câu hỏi kế tiếp là: những chính sách <i>làm được thật</i> đạt tới đâu? Sách bắt đầu từ hai cách đơn giản nhất — FIFO và ngẫu nhiên — rồi tới cách dùng lịch sử là LRU.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta đã biết cách chấm điểm và biết điểm tối đa. Giờ thử xem các cách chọn sách "đời thật" được bao nhiêu điểm. <b>Nhớ nhé: có thước đo rồi mới so được.</b></p>
+    <p class="en-only" lang="en">With a meter (AMAT) and a finish line (optimal) in hand, the next question is: how far do <i>buildable</i> policies get? The book starts with the two simplest — FIFO and Random — and then the history-based LRU.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="simple-vs-history" aria-labelledby="simple-vs-history-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="simple-vs-history-title">
+      <span class="standard-copy">Chính sách đơn giản đuổi nhầm trang quan trọng — lịch sử đoán tương lai tốt hơn</span>
+      <span class="easy-only">Cất sách theo thứ tự hay bốc thăm thì dễ cất nhầm — nhìn quá khứ thì khôn hơn</span>
+      <span class="en-only" lang="en">Simple policies evict important pages — history predicts the future better</span>
+    </h2>
+    <p class="standard-copy">FIFO và Random dễ hiện thực nhưng có chung một điểm yếu: chúng có thể đuổi một trang quan trọng sắp được dùng lại. Cũng như với lập lịch, để đoán tương lai tốt hơn, sách lại dựa vào quá khứ: nếu một chương trình vừa truy cập một trang, rất có thể nó sẽ truy cập lại trang đó sớm. Từ đó sinh ra họ chính sách dựa trên lịch sử — dùng <b>tần suất</b> (LFU) hoặc phổ biến hơn là <b>độ gần đây</b> (LRU).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cất cuốn sách lấy ra sớm nhất, hay bốc thăm một cuốn để cất, thì dễ — nhưng có khi lại cất đúng cuốn bạn sắp cần. Khôn hơn là nhìn lại: cuốn nào vừa dùng thì giữ, cuốn nào lâu rồi không đụng thì cất. <b>Nhớ nhé: thứ vừa dùng thường sẽ được dùng lại sớm.</b></p>
+    <p class="en-only" lang="en">FIFO and Random are easy to implement but share a weakness: they may kick out an important page that is about to be referenced again. As with scheduling, to improve our guess at the future the book leans on the past: if a program accessed a page in the near past, it is likely to access it again soon. That gives a family of history-based policies — using <b>frequency</b> (LFU) or, more commonly, <b>recency</b> (LRU).<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Nguyên lý cục bộ</b> (<span lang="en">principle of locality</span>) là một quan sát về hành vi chương trình: chúng hay truy cập lặp lại một số đoạn mã (ví dụ trong một vòng lặp) và cấu trúc dữ liệu (ví dụ mảng mà vòng lặp duyệt). Có hai dạng: cục bộ <b>không gian</b> — truy cập trang P thì dễ truy cập P−1, P+1; và cục bộ <b>thời gian</b> — trang vừa dùng dễ được dùng lại sớm. Đây là một kinh nghiệm hữu ích, không phải luật mà mọi chương trình phải tuân theo.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Khi làm bài tập toán, bạn cứ mở đi mở lại sách toán (cục bộ thời gian), và hay lật sang trang ngay cạnh (cục bộ không gian). Nhưng không phải ai cũng học như thế. <b>Nhớ nhé: cục bộ là thói quen thường gặp, không phải luật bắt buộc.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>principle of locality</b> is an observation about program behaviour: programs tend to access certain code sequences (e.g. in a loop) and data structures (e.g. an array the loop walks) repeatedly. It comes in two kinds: <b>spatial</b> — if page P is accessed, P−1 and P+1 are likely to be; and <b>temporal</b> — a page used recently is likely to be used again soon. It is a useful heuristic, not a rule every program must obey.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">vết: 0 1 2 0 1 3 0 3 1 2 1<br>bộ đệm = 3 trang · 11 truy cập<br>OPT&nbsp;&nbsp;&nbsp;&nbsp;6 trúng · 54,5%<br>FIFO&nbsp;&nbsp;&nbsp;4 trúng · 36,4%<br>Random 5 trúng (một lần chạy)<br>LRU&nbsp;&nbsp;&nbsp;&nbsp;6 trúng · bằng OPT</p>
+      <p class="easy-only">cùng một dãy 11 lần cần sách,<br>bàn để được 3 cuốn:<br>hoàn hảo → 6 lần có sẵn<br>theo thứ tự → 4 lần<br>nhìn quá khứ → 6 lần</p>
+      <p class="en-only" lang="en">trace: 0 1 2 0 1 3 0 3 1 2 1<br>cache = 3 pages · 11 accesses<br>OPT&nbsp;&nbsp;&nbsp;&nbsp;6 hits · 54.5%<br>FIFO&nbsp;&nbsp;&nbsp;4 hits · 36.4%<br>Random 5 hits (one run)<br>LRU&nbsp;&nbsp;&nbsp;&nbsp;6 hits · matches OPT</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">FIFO · Belady's anomaly</span>
+      <h3>
+        <span class="standard-copy">FIFO — đơn giản, nhưng không biết trang nào quan trọng</span>
+        <span class="easy-only">Vào trước thì ra trước — kể cả cuốn đang dùng nhiều</span>
+        <span class="en-only" lang="en">FIFO — simple, but blind to which pages matter</span>
+      </h3>
+      <p class="standard-copy">FIFO đặt các trang vào một hàng đợi khi chúng vào hệ thống và đuổi trang "vào trước" khi cần thay; ưu điểm lớn nhất của nó là rất dễ hiện thực. Trên vết mẫu, FIFO chỉ đạt 36,4% trúng (57,1% nếu bỏ trượt bắt buộc): ngay sau khi đuổi trang 0 — trang được truy cập nhiều lần — thì lại cần trang 0. FIFO không thể đánh giá tầm quan trọng của một trang; nó đuổi trang 0 chỉ vì trang 0 vào bộ nhớ đầu tiên.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">FIFO giống xếp hàng: cuốn sách được đặt lên bàn sớm nhất sẽ bị cất đầu tiên. Dễ làm, nhưng ngốc: nếu cuốn sớm nhất lại là cuốn bạn mở liên tục, nó vẫn bị cất, rồi bạn lại phải đi lấy về. <b>Nhớ nhé: FIFO chỉ nhìn "vào lúc nào", không nhìn "dùng nhiều không".</b></p>
+      <p class="en-only" lang="en">FIFO places pages in a queue as they enter the system and evicts the "first-in" page on replacement; its one great strength is that it is very simple to implement. On the sample trace FIFO reaches only 36.4% hits (57.1% excluding compulsory misses): right after evicting page 0 — which had been accessed several times — page 0 is needed again. FIFO simply cannot judge a page's importance; it kicks out page 0 just because page 0 came in first.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong nhiều hệ thống đời đầu, vốn tránh sự phức tạp của việc tiến gần tối ưu và dùng các chính sách rất đơn giản như FIFO.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như tủ lạnh dọn theo kiểu "đồ cũ nhất bỏ trước", dù đó là chai nước mắm ngày nào cũng dùng.</span>
+        <span class="en-only" lang="en">In many early systems, which avoided the complexity of approaching optimal and used very simple policies such as FIFO.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nghịch lý Belady</span><span class="en-only" lang="en">Belady's Anomaly</span></h4>
+          <p><span class="vi-only">Belady và cộng sự tìm ra dãy 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5: với FIFO, tăng bộ đệm từ 3 lên 4 trang lại làm tỉ lệ trúng <i>giảm</i>.<span class="cite"><a href="#ref-1">1</a></span> Tự tính theo dãy ấy: 3 khung cho 9 lỗi trang, 4 khung cho 10 — đúng con số 9 → 10 mà các tài liệu tham khảo thường nêu.<span class="cite"><a href="#ref-4">4</a></span> LRU không mắc nghịch lý này vì có <b>tính chất ngăn xếp</b> (stack property): bộ đệm cỡ N+1 luôn chứa nội dung của bộ đệm cỡ N, nên tăng bộ đệm chỉ giữ nguyên hoặc cải thiện tỉ lệ trúng; FIFO và Random không có tính chất này.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">Belady and colleagues found the stream 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5: under FIFO, growing the cache from 3 to 4 pages makes the hit rate <i>worse</i>.<span class="cite"><a href="#ref-1">1</a></span> Working it through: 3 frames give 9 page faults, 4 frames give 10 — the same 9 → 10 count reference sources commonly cite.<span class="cite"><a href="#ref-4">4</a></span> LRU is immune because it has the <b>stack property</b>: a cache of size N+1 always includes the contents of a cache of size N, so a larger cache can only keep or improve the hit rate; FIFO and Random lack this property.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Nghịch lý có thể tệ đến đâu</span><span class="en-only" lang="en">How bad can the anomaly get</span></h4>
+          <p><span class="vi-only">Sách chỉ nêu dãy ví dụ. Một nguồn tham khảo bổ sung rằng nhóm của Belady đã dựng các dãy cho gần gấp đôi số lỗi khi bộ nhớ lớn hơn và phỏng đoán 2 là cận trên, nhưng năm 2010 Fornai và Iványi chỉ ra nghịch lý này không bị chặn — đây là diễn giải của nguồn đó, không phải của sách.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book gives only the example stream. A reference source adds that Belady's group built strings producing nearly twice as many faults with more memory and conjectured 2 as an upper bound, but in 2010 Fornai and Iványi showed the anomaly is unbounded — that source's account, not the book's.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">Random</span>
+      <h3>
+        <span class="standard-copy">Random — hên xui, nhưng không có góc chết kỳ quặc</span>
+        <span class="easy-only">Bốc thăm cuốn sách để cất</span>
+        <span class="en-only" lang="en">Random — luck of the draw, but no weird corner cases</span>
+      </h3>
+      <p class="standard-copy">Random chọn ngẫu nhiên một trang để thay khi có áp lực bộ nhớ: dễ hiện thực như FIFO và cũng không cố tỏ ra thông minh. Kết quả phụ thuộc hoàn toàn vào vận may. Trên vết mẫu, một lần chạy cho kết quả hơi tốt hơn FIFO và hơi kém tối ưu; lặp thí nghiệm 10.000 lần với các hạt giống ngẫu nhiên khác nhau, sách thấy hơn 40% số lần Random tốt ngang tối ưu (6 trúng), nhưng có lúc tệ hơn nhiều — chỉ 2 trúng hoặc ít hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Random giống nhắm mắt bốc đại một cuốn trên bàn để cất. Có hôm hên, bốc trúng cuốn không cần nữa; có hôm xui, bốc trúng cuốn sắp phải mở. Trung bình thì không tệ, và điều hay là nó không bao giờ "ngốc theo một kiểu cố định". <b>Nhớ nhé: Random hên xui từng lần, nhưng không có điểm yếu cố định.</b></p>
+      <p class="en-only" lang="en">Random picks a random page to replace under memory pressure: as easy to implement as FIFO, and it doesn't try to be intelligent. How it does depends entirely on luck. On the sample trace, one run does a little better than FIFO and a little worse than optimal; repeating the experiment 10,000 times with different random seeds, the book finds Random matches optimal (6 hits) just over 40% of the time, but sometimes does much worse — 2 hits or fewer.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở tải lặp tuần tự (xem thẻ "ba kiểu tải" bên dưới), Random vượt hẳn LRU và FIFO — chính vì nó không có hành vi góc chết kỳ quặc.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi mọi cách "khôn" đều bị một kiểu dùng sách đánh lừa, bốc thăm lại an toàn hơn.</span>
+        <span class="en-only" lang="en">On the looping-sequential workload (see the "three workloads" card below), Random clearly beats LRU and FIFO — precisely because it has no weird corner-case behaviour.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">LRU · LFU</span>
+      <h3>
+        <span class="standard-copy">LRU — đuổi trang lâu nhất không được dùng</span>
+        <span class="easy-only">Cất cuốn lâu nhất chưa mở lại</span>
+        <span class="en-only" lang="en">LRU — evict the least-recently-used page</span>
+      </h3>
+      <p class="standard-copy"><b>LFU</b> (Least-Frequently-Used) thay trang được dùng ít nhất; <b>LRU</b> (Least-Recently-Used) thay trang lâu nhất không được dùng — tên gọi đã nói hết cách làm, một đặc tính rất đáng quý của một cái tên. Trên vết mẫu, lần thay đầu tiên LRU đuổi trang 2 vì 0 và 1 vừa được dùng; lần sau đuổi trang 0 vì 1 và 3 gần đây hơn — cả hai quyết định đều đúng, và LRU đạt đúng mức của tối ưu.<span class="cite"><a href="#ref-1">1</a></span> Các chính sách ngược lại — MFU và MRU — trong đa số trường hợp (không phải tất cả) làm việc kém, vì chúng phớt lờ thay vì tận dụng tính cục bộ của chương trình.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">LRU nhìn lại xem cuốn sách nào đã lâu nhất không ai mở, rồi cất cuốn đó. Vì bạn thường quay lại cuốn vừa đọc, cách này hay giữ đúng sách cần. Làm ngược lại — cất cuốn vừa mới đọc — thì thường dở. <b>Nhớ nhé: LRU giữ thứ vừa dùng, cất thứ bị bỏ quên lâu nhất.</b></p>
+      <p class="en-only" lang="en"><b>LFU</b> (Least-Frequently-Used) replaces the least-frequently-used page; <b>LRU</b> (Least-Recently-Used) replaces the least-recently-used page — once you know the name you know exactly what it does, an excellent property for a name. On the sample trace LRU first evicts page 2 because 0 and 1 were used more recently, then evicts page 0 because 1 and 3 are more recent — both decisions turn out right, and LRU matches optimal.<span class="cite"><a href="#ref-1">1</a></span> Their opposites — MFU and MRU — in most cases (not all!) do not work well, since they ignore rather than embrace the locality most programs exhibit.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong danh sách "mở gần đây" của mọi ứng dụng, và trong hầu hết bộ đệm phần mềm: ý tưởng "giữ thứ vừa dùng" là mặc định quen thuộc.</span>
+        <span class="easy-only">Danh sách "tệp mở gần đây" trong điện thoại — thứ lâu không đụng sẽ tụt xuống và biến mất.</span>
+        <span class="en-only" lang="en">In every app's "recently opened" list and most software caches: "keep what was just used" is the familiar default.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Chúng tôi đã nấu kết quả"</span><span class="en-only" lang="en">"We cooked the results"</span></h4>
+          <p><span class="vi-only">Sách tự thừa nhận trong chú thích rằng vết mẫu được chọn để LRU khớp tối ưu — "đôi khi phải nấu để chứng minh một điểm". Bài học: một vết ngắn chỉ minh hoạ cơ chế, còn đánh giá thật phải dựa vào các tải lớn hơn, như phần ba kiểu tải ngay sau.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book admits in a footnote that the sample trace was chosen so LRU matches optimal — "sometimes cooking is necessary to prove a point". The lesson: a short trace only illustrates a mechanism; real evaluation needs larger workloads, like the three that follow.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cục bộ không phải bảo đảm</span><span class="en-only" lang="en">Locality is not a guarantee</span></h4>
+          <p><span class="vi-only">Một số chương trình truy cập bộ nhớ (hay đĩa) gần như ngẫu nhiên, hầu như không có cục bộ. Với chúng, mọi chính sách dựa trên lịch sử mất lợi thế; sách gọi nguyên lý cục bộ là một <i>heuristic</i> thường hữu ích trong thiết kế hệ thống, chứ không phải bảo đảm thành công.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Some programs access memory (or disk) in a rather random fashion with little or no locality. For them, every history-based policy loses its edge; the book calls locality a <i>heuristic</i> that often proves useful in systems design, not a guarantee of success.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">workloads</span>
+      <h3>
+        <span class="standard-copy">Ba kiểu tải — không cục bộ, 80-20, và lặp tuần tự</span>
+        <span class="easy-only">Ba kiểu dùng sách, ba kết quả khác nhau</span>
+        <span class="en-only" lang="en">Three workloads — no-locality, 80-20, looping-sequential</span>
+      </h3>
+      <p class="standard-copy">Sách thử các chính sách trên tải lớn hơn, mỗi tải 10.000 truy cập, với bộ đệm từ 1 trang tới đủ chứa mọi trang. <b>Không cục bộ</b> (100 trang, chọn ngẫu nhiên): LRU, FIFO và Random như nhau, tỉ lệ trúng chỉ phụ thuộc kích thước bộ đệm; khi bộ đệm chứa đủ mọi trang thì mọi chính sách đều đạt 100%; tối ưu vẫn tốt hơn hẳn. <b>80-20</b>: 80% truy cập dồn vào 20% trang "nóng"; Random và FIFO khá, LRU tốt hơn vì giữ được trang nóng, tối ưu vẫn hơn LRU. <b>Lặp tuần tự</b>: 50 trang truy cập 0…49 rồi lặp lại — trường hợp xấu nhất cho cả LRU lẫn FIFO: ngay cả bộ đệm 49 trang cũng cho tỉ lệ trúng 0%, còn Random khá hơn hẳn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn mở sách hoàn toàn ngẫu nhiên, cách cất nào cũng như nhau. Nếu phần lớn thời gian bạn chỉ dùng vài cuốn "ruột", LRU giữ chúng lại rất giỏi. Nhưng nếu bạn đọc lần lượt 50 cuốn rồi quay lại từ đầu mà bàn chỉ để được 49 cuốn, LRU luôn cất đúng cuốn sắp đọc — không lần nào có sẵn! <b>Nhớ nhé: chính sách nào tốt còn tuỳ kiểu dùng — và LRU có một điểm mù chết người.</b></p>
+      <p class="en-only" lang="en">The book tests the policies on larger workloads, each with 10,000 accesses, varying the cache from 1 page up to all pages. <b>No-locality</b> (100 pages, chosen at random): LRU, FIFO and Random perform the same, with hit rate set by cache size alone; once the cache holds every page all policies reach 100%; optimal is still noticeably better. <b>80-20</b>: 80% of references go to 20% "hot" pages; Random and FIFO do reasonably, LRU better because it holds on to hot pages, and optimal still beats LRU. <b>Looping-sequential</b>: 50 pages accessed 0…49, then repeated — a worst case for both LRU and FIFO: even a 49-page cache yields a 0% hit rate, while Random fares notably better.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tải lặp tuần tự phổ biến ở nhiều ứng dụng, kể cả các ứng dụng thương mại quan trọng như cơ sở dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một phần mềm quét đi quét lại một tệp lớn hơn bộ nhớ một chút — nó chậm bất ngờ.</span>
+        <span class="en-only" lang="en">Looping-sequential access is common in many applications, including important commercial ones such as databases.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">LRU có đáng công không?</span><span class="en-only" lang="en">Is LRU worth it?</span></h4>
+          <p><span class="vi-only">Câu trả lời của sách là "tuỳ": nếu mỗi lần trượt rất đắt (không hiếm), một mức tăng nhỏ của tỉ lệ trúng cũng tạo khác biệt lớn về hiệu năng; nếu trượt không quá đắt, lợi ích của LRU kém quan trọng hơn nhiều.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's answer is "it depends": if each miss is very costly (not uncommon), even a small hit-rate gain makes a huge performance difference; if misses are cheap, LRU's benefits matter far less.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao vòng lặp giết LRU</span><span class="en-only" lang="en">Why the loop kills LRU</span></h4>
+          <p><span class="vi-only">Trong vòng lặp lớn hơn bộ đệm, trang "cũ nhất" mà LRU và FIFO chọn đuổi lại chính là trang sẽ được dùng sớm nhất — đúng ngược với tối ưu. Mọi tham chiếu đều trượt. Random, nhờ không theo một thứ tự cố định, giữ lại được một số trang qua mỗi vòng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">In a loop larger than the cache, the "oldest" page LRU and FIFO evict is exactly the one needed soonest — the reverse of optimal. Every reference misses. Random, following no fixed order, keeps some pages across each pass.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">LRU thường thắng các chính sách không có trí nhớ — nhưng nó đặt ra một bài toán mới: <i>hiện thực</i> nó thế nào khi mỗi lần truy cập bộ nhớ đều phải cập nhật lịch sử?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">LRU khôn, nhưng để biết "cuốn nào lâu nhất chưa mở" thì mỗi lần mở sách đều phải ghi sổ. Ghi chép như vậy có tốn quá không? <b>Nhớ nhé: cách khôn cũng phải rẻ thì mới dùng được.</b></p>
+    <p class="en-only" lang="en">LRU usually beats memoryless policies — but it poses a new problem: how do you <i>implement</i> it when every memory access must update the history?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="approximating-lru" aria-labelledby="approximating-lru-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="approximating-lru-title">
+      <span class="standard-copy">Xấp xỉ LRU cho rẻ, ưu tiên trang sạch — và chấp nhận rằng chính sách có giới hạn</span>
+      <span class="easy-only">Đoán gần đúng cho nhanh, cất sách không cần chép lại — và khi bàn quá chật</span>
+      <span class="en-only" lang="en">Approximate LRU cheaply, prefer clean pages — and accept that policy has limits</span>
+    </h2>
+    <p class="standard-copy">LRU hoàn hảo đòi hỏi mỗi lần truy cập bộ nhớ — mỗi lần nạp lệnh, mỗi lệnh load hay store — đều phải dời trang lên đầu danh sách; khác hẳn FIFO, vốn chỉ chạm vào danh sách khi đuổi hay thêm trang. Nếu không cẩn thận, việc ghi sổ này sẽ làm giảm hiệu năng nghiêm trọng. Câu hỏi then chốt thứ hai của chương vì thế là: có xấp xỉ được LRU mà vẫn giữ được hành vi mong muốn không? Câu trả lời là có, và đó là điều nhiều hệ thống hiện đại làm.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ghi chính xác giờ mở từng cuốn sách mỗi lần bạn chạm vào là quá mệt. Thay vào đó, chỉ cần dán một mẩu giấy "vừa dùng" lên cuốn nào bạn mở — vậy là đủ để đoán gần đúng. <b>Nhớ nhé: gần đúng mà rẻ thường tốt hơn chính xác mà đắt.</b></p>
+    <p class="en-only" lang="en">Perfect LRU requires that on every memory access — every instruction fetch, every load or store — the page be moved to the front of a list; unlike FIFO, which touches its list only on eviction or insertion. Without great care, such accounting could greatly reduce performance. Hence the chapter's second crux: can we approximate LRU and still get the desired behaviour? The answer is yes, and it is what many modern systems do.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Bit sử dụng</b> (<span lang="en">use bit</span>, hay <span lang="en">reference bit</span>) là một bit mỗi trang, do phần cứng đặt thành 1 mỗi khi trang được tham chiếu (đọc hay ghi). Phần cứng không bao giờ xoá bit về 0 — đó là trách nhiệm của hệ điều hành. Bit sử dụng đầu tiên xuất hiện trong hệ thống phân trang đầu tiên, Atlas one-level store.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi cuốn sách có một ô đánh dấu. Mở cuốn nào, ô của cuốn đó tự được tích. Chỉ có bạn (hệ điều hành) mới xoá dấu tích. <b>Nhớ nhé: dấu tích nghĩa là "gần đây có dùng".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>use bit</b> (or <b>reference bit</b>) is one bit per page, set to 1 by hardware whenever the page is referenced (read or written). The hardware never clears it to 0 — that is the OS's job. The first use bit appeared in the first system with paging, the Atlas one-level store.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">clock: các trang xếp thành vòng tròn<br>khi cần thay, xét trang P dưới kim:<br>&nbsp;&nbsp;use(P) = 1 → đặt use(P) = 0, kim → P+1<br>&nbsp;&nbsp;use(P) = 0 → đuổi P<br>ưu tiên: (không dùng, sạch) &gt; (không dùng, bẩn) &gt; …</p>
+      <p class="easy-only">sách xếp thành vòng tròn<br>có dấu tích → xoá dấu, cho qua<br>không dấu tích → cất cuốn này<br>ưu tiên cất cuốn không phải chép lại</p>
+      <p class="en-only" lang="en">clock: pages arranged in a circle<br>on replacement, check page P under the hand:<br>&nbsp;&nbsp;use(P) = 1 → set use(P) = 0, hand → P+1<br>&nbsp;&nbsp;use(P) = 0 → evict P<br>prefer: (unused, clean) &gt; (unused, dirty) &gt; …</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">cost of perfect LRU</span>
+      <h3>
+        <span class="standard-copy">LRU hoàn hảo quá đắt — một triệu trang để quét</span>
+        <span class="easy-only">Tìm cuốn "cũ nhất" trong một triệu cuốn thì quá lâu</span>
+        <span class="en-only" lang="en">Perfect LRU is too costly — a million pages to scan</span>
+      </h3>
+      <p class="standard-copy">Có thể nhờ phần cứng: mỗi lần truy cập trang, máy ghi thời điểm hiện tại vào một trường thời gian trong bộ nhớ; khi cần thay, hệ điều hành quét mọi trường để tìm trang lâu nhất. Nhưng khi số trang tăng, quét cả mảng thời gian để tìm trang <i>tuyệt đối</i> cũ nhất trở nên quá đắt: một máy 4GB với trang 4KB có 1 triệu trang. Từ đó câu hỏi: có thật cần trang cũ nhất tuyệt đối, hay một xấp xỉ là đủ?<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Dù có đồng hồ tự ghi giờ mở từng cuốn, khi cần cất bạn vẫn phải lật xem giờ của từng cuốn trong một triệu cuốn để tìm cuốn cũ nhất. Chậm quá! Chỉ cần tìm "một cuốn khá lâu rồi chưa dùng" là đủ tốt. <b>Nhớ nhé: tìm cái cũ nhất tuyệt đối thì đắt; tìm cái đủ cũ thì rẻ.</b></p>
+      <p class="en-only" lang="en">Hardware could help: on each page access, the machine writes the current time into a time field in memory; on replacement, the OS scans all the fields for the least-recently-used page. But as the number of pages grows, scanning a huge array of times for the <i>absolute</i> oldest page becomes prohibitively expensive: a 4GB machine with 4KB pages has 1 million pages. Hence the question: do we really need the absolute oldest page, or will an approximation do?<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phép chia nhẩm 4GB / 4KB = 2<sup>32</sup> / 2<sup>12</sup> = 2<sup>20</sup> ≈ một triệu khung — đủ để thấy một lần quét tuyến tính mỗi lần thay trang là không chấp nhận được.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như tìm món đồ mua lâu nhất trong một siêu thị — không ai kiểm từng món cả.</span>
+        <span class="en-only" lang="en">The arithmetic 4GB / 4KB = 2<sup>32</sup> / 2<sup>12</sup> = 2<sup>20</sup> ≈ one million frames — enough to see that a linear scan on every replacement is unacceptable.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">clock algorithm</span>
+      <h3>
+        <span class="standard-copy">Thuật toán đồng hồ — kim quay, xoá bit, cho cơ hội thứ hai</span>
+        <span class="easy-only">Kim đồng hồ đi quanh bàn tìm cuốn chưa được tích</span>
+        <span class="en-only" lang="en">The clock algorithm — a sweeping hand that clears bits</span>
+      </h3>
+      <p class="standard-copy">Corbató đề xuất <b>thuật toán đồng hồ</b>: mọi trang xếp thành danh sách vòng, một "kim" chỉ vào một trang. Khi cần thay, nếu trang dưới kim có bit sử dụng bằng 1 thì nó vừa được dùng — không phải ứng viên tốt — nên bit bị xoá về 0 và kim tiến sang trang kế; thuật toán dừng ở trang đầu tiên có bit 0. Trường hợp xấu nhất, kim đi hết một vòng, xoá mọi bit.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Sách nhấn mạnh đây không phải cách duy nhất: bất kỳ cách nào định kỳ xoá bit sử dụng rồi phân biệt trang có bit 1 với bit 0 đều dùng được; đồng hồ chỉ là một cách sớm, khá thành công, và không phải quét lại toàn bộ bộ nhớ mỗi lần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Sách xếp thành vòng tròn, một cây kim chỉ vào một cuốn. Cần cất sách thì xem cuốn dưới kim: có dấu tích "vừa dùng" thì xoá dấu, tha cho nó một lần, kim đi tiếp; không có dấu tích thì cất cuốn đó. Cuốn nào bạn hay dùng sẽ luôn kịp được tích lại trước khi kim quay về. <b>Nhớ nhé: đồng hồ cho mỗi trang một cơ hội thứ hai.</b></p>
+      <p class="en-only" lang="en">Corbató suggested the <b>clock algorithm</b>: all pages sit in a circular list with a "hand" pointing at one. On replacement, if the page under the hand has use bit 1 it was recently used — not a good candidate — so the bit is cleared to 0 and the hand advances; the algorithm stops at the first page with bit 0. In the worst case the hand sweeps the whole circle, clearing every bit.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> The book stresses it is not the only way: any scheme that periodically clears use bits and then tells 1s from 0s would do; clock was one early, fairly successful approach that avoids repeatedly scanning all of memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trên tải 80-20, một biến thể đồng hồ (quét ngẫu nhiên) không tốt bằng LRU hoàn hảo nhưng hơn hẳn các cách không xét lịch sử.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như người dọn phòng đi một vòng: món nào có người vừa đụng thì để lại, món nào không ai đụng thì cất.</span>
+        <span class="en-only" lang="en">On the 80-20 workload, a clock variant (random scan) does not quite match perfect LRU but beats approaches that ignore history.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Atlas có bit, nhưng chưa có bài toán</span><span class="en-only" lang="en">Atlas had the bit, not the problem</span></h4>
+          <p><span class="vi-only">Theo ghi chú tài liệu của sách, Atlas đã có bit sử dụng nhưng chỉ có rất ít trang, nên việc quét bit sử dụng trong bộ nhớ lớn chưa phải vấn đề mà các tác giả Atlas phải giải. Bài báo của Corbató (1969) là tham chiếu gốc — và khó tìm — cho thuật toán đồng hồ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">Per the book's reference notes, Atlas had a use bit but very few pages, so scanning use bits in large memories was not a problem its authors had to solve. Corbató's 1969 paper is the original — and hard-to-find — reference for clock.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao gọi là xấp xỉ</span><span class="en-only" lang="en">Why it is only an approximation</span></h4>
+          <p><span class="vi-only">Một bit chỉ phân biệt "có dùng kể từ lần xoá trước" với "không dùng", chứ không xếp hạng được thứ tự gần đây. Trang bị đuổi là một trang <i>không dùng gần đây</i>, không nhất thiết là trang <i>lâu nhất</i>. Đổi lại, phần cứng chỉ phải đặt một bit, và hệ điều hành chỉ làm việc khi cần thay trang.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">One bit only separates "used since the last clear" from "not used"; it cannot rank recency. The victim is a page <i>not recently used</i>, not necessarily the <i>least</i> recently used. In exchange, hardware sets a single bit and the OS does work only on replacement.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">dirty bit · page selection</span>
+      <h3>
+        <span class="standard-copy">Trang bẩn, phân trang theo yêu cầu, tiền nạp và gom ghi</span>
+        <span class="easy-only">Sách có ghi chú thì phải chép lại trước khi cất</span>
+        <span class="en-only" lang="en">Dirty pages, demand paging, prefetching, and clustering</span>
+      </h3>
+      <p class="standard-copy">Một sửa đổi nhỏ thường gặp (cũng do Corbató gợi ý) là xét xem trang đã bị <i>sửa</i> chưa. Trang <b>bẩn</b> (dirty) phải được ghi ngược ra đĩa khi bị đuổi — tốn kém; trang <b>sạch</b> thì đuổi miễn phí, khung có thể dùng lại ngay mà không cần I/O. Để làm vậy, phần cứng cần một <b>bit sửa đổi</b> (dirty bit) đặt mỗi khi trang bị ghi; thuật toán đồng hồ có thể tìm trước hết trang vừa không dùng vừa sạch, rồi mới tới trang không dùng mà bẩn.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Ngoài thay trang, hệ điều hành còn có các chính sách khác: <b>chọn trang</b> để nạp (thuật ngữ của Denning) — phần lớn là <b>phân trang theo yêu cầu</b> (demand paging), đôi khi <b>tiền nạp</b> (prefetching) như nạp luôn trang mã P+1 khi nạp P; và <b>gom ghi</b> (clustering) — gộp nhiều lần ghi đang chờ thành một lần ghi lớn, vì đĩa ghi một khối lớn hiệu quả hơn nhiều khối nhỏ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn đã viết ghi chú vào một cuốn vở, trước khi cất phải chép lại vào sổ lưu — mất công. Cuốn chưa viết gì thì cất luôn. Nên khi cần dọn bàn, ưu tiên cất cuốn vừa lâu không dùng vừa "sạch". Thêm hai mẹo: lấy sách đúng lúc cần, hoặc đoán trước cuốn kế tiếp mà lấy luôn; và khi có nhiều vở cần chép, chép một lượt cho nhanh. <b>Nhớ nhé: cất trang sạch là miễn phí, cất trang bẩn phải ghi đĩa.</b></p>
+      <p class="en-only" lang="en">A common small modification (also suggested by Corbató) considers whether a page has been <i>modified</i>. A <b>dirty</b> page must be written back to disk to evict it — expensive; a <b>clean</b> page is free to evict, its frame reusable without extra I/O. This needs a hardware <b>modified (dirty) bit</b> set whenever the page is written; clock can then look first for pages both unused and clean, and only then for unused dirty ones.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Beyond replacement the OS has other policies: <b>page selection</b> (Denning's term) — mostly <b>demand paging</b>, sometimes <b>prefetching</b>, e.g. bringing in code page P+1 along with P; and <b>clustering</b> of writes — collecting pending writes into one larger write, since disks perform one large write more efficiently than many small ones.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lưu ý chỉ nên tiền nạp khi có khả năng thành công hợp lý — đoán sai thì tốn công I/O và chiếm khung của trang khác.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như đọc truyện dài kỳ: đọc tập 3 thì lấy luôn tập 4 lên bàn.</span>
+        <span class="en-only" lang="en">The book notes prefetching should only be done when there is a reasonable chance of success — a wrong guess wastes I/O and takes another page's frame.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">thrashing</span>
+      <h3>
+        <span class="standard-copy">Thrashing — khi bộ nhớ đơn giản là không đủ</span>
+        <span class="easy-only">Khi bàn quá chật cho số sách cần dùng</span>
+        <span class="en-only" lang="en">Thrashing — when memory is simply oversubscribed</span>
+      </h3>
+      <p class="standard-copy">Khi nhu cầu bộ nhớ của các tiến trình đang chạy vượt quá bộ nhớ vật lý, hệ thống sẽ liên tục phân trang — tình trạng gọi là <b>thrashing</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Một số hệ điều hành đời đầu có cơ chế khá tinh vi để phát hiện và đối phó: chẳng hạn quyết định <i>không chạy</i> một tập con tiến trình, với hy vọng các <b>tập làm việc</b> (working set — các trang đang dùng tích cực) của nhóm còn lại vừa bộ nhớ. Cách này gọi là <b>kiểm soát nạp</b> (admission control): đôi khi làm ít việc cho tốt còn hơn làm mọi thứ cùng lúc mà dở. Một số hệ thống hiện đại mạnh tay hơn: vài phiên bản Linux chạy <b>out-of-memory killer</b>, một daemon chọn một tiến trình tốn bộ nhớ và giết nó — hiệu quả, nhưng có thể giết nhầm X server và làm mọi ứng dụng cần màn hình tê liệt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn cố học năm môn cùng lúc trên một bàn chỉ để được ba cuốn, bạn sẽ dành hết thời gian chạy đi chạy lại phòng bên mà chẳng học được gì. Cách khôn: tạm gác vài môn, học cho xong vài môn trước. Có nơi còn "thẳng tay" hơn: vứt hẳn một môn tốn chỗ nhất — nhanh, nhưng lỡ vứt trúng môn quan trọng thì hỏng. <b>Nhớ nhé: khi quá tải, làm ít mà tốt hơn làm nhiều mà dở.</b></p>
+      <p class="en-only" lang="en">When the memory demands of the running processes exceed physical memory, the system will constantly be paging — a condition called <b>thrashing</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Some earlier systems had fairly sophisticated mechanisms to detect and cope with it: e.g. deciding <i>not to run</i> a subset of processes, hoping the remaining processes' <b>working sets</b> (the pages they actively use) fit in memory. This is <b>admission control</b>: it is sometimes better to do less work well than everything at once poorly. Some current systems are more draconian: some versions of Linux run an <b>out-of-memory killer</b>, a daemon that picks a memory-intensive process and kills it — effective, but it may kill the X server and render every display-dependent application unusable.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi máy gần như đứng hình vì mải phân trang và chỉ "sống lại" sau khi bạn đóng bớt ứng dụng.<span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Khi máy treo cứng vì mở quá nhiều tab, và chỉ chạy lại khi bạn đóng bớt.</span>
+        <span class="en-only" lang="en">When the machine all but freezes because it is busy paging, and only "comes back" after you close some applications.<span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vượt LRU: chống quét</span><span class="en-only" lang="en">Beyond LRU: scan resistance</span></h4>
+          <p><span class="vi-only">Phần tổng kết của sách lưu ý hệ thống hiện đại thêm các tinh chỉnh vào xấp xỉ LRU như đồng hồ; <b>chống quét</b> (scan resistance) là một phần quan trọng của nhiều thuật toán hiện đại như ARC — giống LRU nhưng tránh trường hợp xấu nhất của tải lặp tuần tự.<span class="cite"><a href="#ref-1">1</a></span> Trang của hội nghị mô tả ARC là chính sách tự điều chỉnh, liên tục cân bằng giữa độ gần đây và tần suất, và cho các truy cập tuần tự một lần đi qua mà không làm "ô nhiễm" bộ đệm.<span class="cite"><a href="#ref-5">5</a></span> Về mốc của bài báo: sách ghi FAST 2003 tại San Jose, tháng 2/2003, còn trang USENIX ghi FAST '03 tại San Francisco, tháng 3/2003 — trang này theo sách ở chỗ chỉ nói "FAST 2003" và nêu chênh lệch ở đây.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book's summary notes that modern systems add tweaks to LRU approximations like clock; <b>scan resistance</b> is an important part of many modern algorithms such as ARC — LRU-like, but avoiding the worst case seen with the looping-sequential workload.<span class="cite"><a href="#ref-1">1</a></span> The conference page describes ARC as self-tuning, continually balancing recency and frequency, and letting one-time sequential requests pass through without polluting the cache.<span class="cite"><a href="#ref-5">5</a></span> On the paper's dateline: the book lists FAST 2003 in San Jose, February 2003, while the USENIX page lists FAST '03 in San Francisco, March 2003 — this page follows the book in saying only "FAST 2003" and notes the variation here.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lời giải "kém trí tuệ" nhất</span><span class="en-only" lang="en">The least intellectual answer</span></h4>
+          <p><span class="vi-only">Sách kết rằng tầm quan trọng của các thuật toán thay trang đã giảm trong nhiều trường hợp, vì khoảng cách giữa thời gian truy cập bộ nhớ và đĩa ngày càng lớn: phân trang ra đĩa đắt đến mức phân trang thường xuyên là không thể chấp nhận. Lời giải tốt nhất cho phân trang quá mức thường đơn giản (dù không thoả mãn về trí tuệ): mua thêm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book concludes that in many cases these algorithms matter less than before, because the gap between memory and disk access times has grown: paging to disk is so expensive that frequent paging is prohibitive. The best solution to excessive paging is often simple (if intellectually unsatisfying): buy more memory.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây phần ảo hoá bộ nhớ đã đủ cả cơ chế lẫn chính sách: dịch địa chỉ, TLB, hoán đổi, và luật đuổi trang. Phần Đồng thời tiếp theo chuyển sang một bài toán khác hẳn — nhiều luồng cùng chạy trong một không gian địa chỉ.<span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Giờ bạn đã biết máy "giả vờ" có nhiều bộ nhớ ra sao và cất trang nào khi chật. Phần sau là chuyện nhiều việc cùng chạy một lúc. <b>Nhớ nhé: cơ chế cho biết làm thế nào, chính sách cho biết làm cái gì.</b></p>
+    <p class="en-only" lang="en">At this point memory virtualization has both mechanism and policy: translation, TLBs, swapping, and the eviction rule. The Concurrency piece that follows turns to a very different problem — many threads running in one address space.<span class="cite"><a href="#ref-2">2</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Bộ đệm to hơn thì luôn trúng nhiều hơn”</span>
+          <span class="en-only" lang="en">“A bigger cache always hits more”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> thêm khung trang thì tỉ lệ trúng không thể giảm.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> với FIFO, dãy của Belady cho tỉ lệ trúng <i>kém đi</i> khi tăng từ 3 lên 4 trang. Chỉ các chính sách có tính chất ngăn xếp như LRU mới bảo đảm không tệ đi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> adding frames can never lower the hit rate.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> under FIFO, Belady's stream gets a <i>worse</i> hit rate going from 3 to 4 pages. Only stack-property policies like LRU guarantee no regression.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“LRU luôn là lựa chọn tốt nhất có thể làm được”</span>
+          <span class="en-only" lang="en">“LRU is always the best buildable choice”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> LRU luôn gần tối ưu và luôn hơn Random.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trên tải lặp tuần tự 50 trang, LRU (và FIFO) đạt 0% ngay cả với bộ đệm 49 trang, trong khi Random khá hơn hẳn; đó là lý do các thuật toán hiện đại như ARC cần chống quét.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> LRU is always near-optimal and always beats Random.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> on a 50-page looping-sequential workload, LRU (and FIFO) hit 0% even with a 49-page cache, while Random does notably better; that is why modern algorithms like ARC add scan resistance.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chính sách đủ khôn sẽ cứu được máy thiếu RAM”</span>
+          <span class="en-only" lang="en">“A clever enough policy rescues a RAM-starved machine”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> thrashing là vấn đề của thuật toán thay trang.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> khi tổng tập làm việc vượt bộ nhớ, mọi chính sách đều phân trang liên tục; lời giải là kiểm soát nạp, OOM killer, hoặc mua thêm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> thrashing is a replacement-algorithm problem.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> when total working sets exceed memory, every policy pages constantly; the answers are admission control, an OOM killer, or buying more memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm chính sách thay trang</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped replacement policies</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm vì sao trượt đắt, vì sao tối ưu chỉ là thước đo, khi nào LRU thắng và thua, và vì sao đồng hồ đủ tốt — khép lại phần ảo hoá bộ nhớ.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why misses are costly, why optimal is only a yardstick, when LRU wins and loses, and why clock is good enough — closing out memory virtualization.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Viết công thức AMAT. Với T<sub>M</sub> = 100 ns và T<sub>D</sub> = 10 ms, vì sao tỉ lệ trúng 90% vẫn cho AMAT gần 1 ms?</p>
+        <p class="deep-only">Gợi ý sâu hơn: tỉ lệ trượt phải nhỏ cỡ nào thì số hạng đĩa mới ngang số hạng bộ nhớ?</p>
+      </li>
+      <li>
+        <p>Chính sách tối ưu đuổi trang nào? Vì sao không hiện thực được, và vì sao nó vẫn hữu ích?</p>
+        <p class="deep-only">Gợi ý sâu hơn: tự chạy tối ưu trên vết 0, 1, 2, 0, 1, 3, 0, 3, 1, 2, 1 với ba khung.</p>
+      </li>
+      <li>
+        <p>Nghịch lý Belady là gì, và vì sao LRU không mắc phải?</p>
+        <p class="deep-only">Gợi ý sâu hơn: phát biểu tính chất ngăn xếp và kiểm nó trên FIFO với dãy 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5.</p>
+      </li>
+      <li>
+        <p>Trên tải lặp tuần tự 50 trang với bộ đệm 49 trang, vì sao LRU đạt 0% còn Random thì không?</p>
+        <p class="deep-only">Gợi ý sâu hơn: "chống quét" trong các thuật toán như ARC nhắm vào điều gì?</p>
+      </li>
+      <li>
+        <p>Thuật toán đồng hồ dùng bit sử dụng thế nào, và bit bẩn thay đổi lựa chọn nạn nhân ra sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: khi thrashing xảy ra, vì sao đổi chính sách không giúp được và kiểm soát nạp thì giúp?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao chỉ cần lỡ vài lần phải "đi lấy sách xa" là cả buổi học chậm hẳn?</p></li>
+      <li><p>Cách cất sách "hoàn hảo" là gì, và vì sao ngoài đời không làm được?</p></li>
+      <li><p>Vì sao cất sách theo kiểu "vào trước ra trước" có khi cất nhầm cuốn đang dùng nhiều?</p></li>
+      <li><p>Kim đồng hồ và dấu tích "vừa dùng" giúp chọn sách để cất như thế nào?</p></li>
+      <li><p>Khi bàn quá chật cho mọi môn học, nên làm gì?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Write the AMAT formula. With T<sub>M</sub> = 100 ns and T<sub>D</sub> = 10 ms, why does a 90% hit rate still give an AMAT near 1 ms?</p></li>
+      <li><p>Which page does the optimal policy evict? Why can't it be built, and why is it still useful?</p></li>
+      <li><p>What is Belady's Anomaly, and why is LRU immune to it?</p></li>
+      <li><p>On a 50-page looping-sequential workload with a 49-page cache, why does LRU get 0% while Random does not?</p></li>
+      <li><p>How does the clock algorithm use the use bit, and how does the dirty bit change victim selection?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Bộ nhớ là <span class="closing-accent">bộ đệm của đĩa</span>, và vì một lần trượt đắt đến mức chi phối mọi thứ, câu hỏi "đuổi trang nào" đáng được nghĩ kỹ. Tối ưu cần biết tương lai, nên ta <span class="closing-accent">mượn quá khứ</span> — tính cục bộ — để đoán, và xấp xỉ LRU cho rẻ bằng <span class="closing-accent">bit sử dụng và kim đồng hồ</span>, ưu tiên trang sạch. Nhưng khi bộ nhớ thật sự không đủ, không chính sách nào cứu được: làm ít việc hơn — hoặc mua thêm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bàn học là <span class="closing-accent">chỗ để tạm</span>, giá sách thì xa, nên cất nhầm sách rất tốn thời gian. Không đoán được tương lai thì <span class="closing-accent">nhìn vào quá khứ</span>: giữ cuốn vừa dùng, dùng <span class="closing-accent">dấu tích và kim đồng hồ</span> để chọn cuốn cất cho nhanh. Còn nếu bàn quá nhỏ thì học ít môn hơn, hoặc mua bàn to hơn. <b>Nhớ nhé: không biết tương lai thì nhìn quá khứ; bàn quá nhỏ thì không mẹo nào đủ.</b></p>
+    <p class="en-only" lang="en">Memory is <span class="closing-accent">a cache for disk</span>, and because a miss is so costly it dominates everything, "which page to evict" deserves careful thought. Optimal needs the future, so we <span class="closing-accent">borrow the past</span> — locality — to guess, and approximate LRU cheaply with <span class="closing-accent">a use bit and a clock hand</span>, preferring clean pages. But when memory is truly insufficient, no policy saves you: do less work — or buy more memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-21-beyond-physical-memory-mechanisms.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 21 · Vượt bộ nhớ vật lý: Cơ chế</span>
+    <span class="nav-title en-only" lang="en">Chapter 21 · Beyond Physical Memory: Mechanisms</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-26-concurrency-an-introduction.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 26 · Đồng thời: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 26 · Concurrency: An Introduction</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 22, “Beyond Physical Memory: Policies”, trang 243–259; sách đọc miễn phí trực tuyến, mỗi chương một tệp PDF.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 22, “Beyond Physical Memory: Policies”, pp. 243–259; the book is free online, one PDF per chapter.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — cách chọn này là của trang, không phải của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — that selection is this site's choice, not the authors'.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 22 “Beyond Physical Memory: Policies” (chapter PDF, 17 pp.). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i> — book home page and table of contents (Virtualization, Concurrency, Persistence). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Page replacement algorithm” — Wikipedia (theoretically optimal / Bélády algorithm, FIFO, LRU cost, clock and reference bit, NRU with modified bit, ARC). — <a href="https://en.wikipedia.org/wiki/Page_replacement_algorithm" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Page_replacement_algorithm</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Bélády's anomaly” — Wikipedia (FIFO 9 vs 10 faults with 3 vs 4 frames; stack algorithms such as LRU immune; 2010 unboundedness result). — <a href="https://en.wikipedia.org/wiki/B%C3%A9l%C3%A1dy%27s_anomaly" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Bélády's_anomaly</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Nimrod Megiddo &amp; Dharmendra S. Modha, “ARC: A Self-Tuning, Low Overhead Replacement Cache”, FAST '03 — USENIX conference page. — <a href="https://www.usenix.org/conference/fast-03/arc-self-tuning-low-overhead-replacement-cache" target="_blank" rel="noopener noreferrer">usenix.org — FAST '03: ARC</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“Thrashing (computer science)” — Wikipedia (constant paging when physical memory is overcommitted; working sets; recovery as applications are closed). — <a href="https://en.wikipedia.org/wiki/Thrashing_(computer_science)" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Thrashing_(computer_science)</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-21-beyond-physical-memory-mechanisms.html">chapter 21</a>
+      <a href="chapter-26-concurrency-an-introduction.html">chapter 26</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

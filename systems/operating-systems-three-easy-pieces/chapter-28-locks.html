@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 28 · Khoá — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 28 “Locks” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): khoá và đoạn găng, mutex POSIX, ba tiêu chí đúng–công bằng–hiệu năng, tắt ngắt, vì sao load/store không đủ, test-and-set và khoá quay, compare-and-swap, load-linked/store-conditional, fetch-and-add và khoá vé, yield, hàng đợi với park/unpark/setpark, futex của Linux, khoá hai pha, đảo ngược ưu tiên. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.28";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 28 · Locks</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 28 · Khoá</span>
+      <span class="en-only" lang="en">Chapter 28 · Locks</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Dựng một cái khoá: lệnh nguyên tử của phần cứng, sự giúp sức của hệ điều hành</span>
+      <span class="easy-only">Một cái khoá để chỉ một người được vào phòng mỗi lần</span>
+      <span class="en-only" lang="en">Building a lock: atomic hardware instructions, plus a helping hand from the OS</span>
+    </h1>
+
+    <p class="standard-copy">Chương 26 để lại một vấn đề nền tảng của lập trình đồng thời: ta muốn một chuỗi lệnh chạy <i>nguyên tử</i>, nhưng ngắt trên một bộ xử lý — hoặc nhiều luồng chạy cùng lúc trên nhiều bộ xử lý — khiến điều đó không xảy ra. Chương 28 tấn công thẳng vào vấn đề bằng <b>khoá</b> (<span lang="en">lock</span>): lập trình viên đặt khoá quanh <b>đoạn găng</b> (<span lang="en">critical section</span>), và nhờ đó đoạn găng chạy <i>như thể</i> là một lệnh nguyên tử duy nhất.<span class="cite"><a href="#ref-1">1</a></span> Phần lớn chương không bàn cách <i>dùng</i> khoá mà cách <i>dựng</i> nó: cần phần cứng hỗ trợ gì, hệ điều hành hỗ trợ gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một phòng thay đồ chỉ vừa một người. Ai vào thì cài then, người khác phải đứng chờ; ra thì mở then cho người sau. Máy tính cũng cần "cái then" như vậy cho những đoạn mã mà hai luồng không được chạy cùng lúc. Chương này hỏi: làm cái then đó bằng gì để nó thật sự chắc, công bằng và không phí thời gian? <b>Nhớ nhé: khoá biến một đoạn mã thành "mỗi lần một người".</b></p>
+    <p class="en-only" lang="en">Chapter 26 left a fundamental problem of concurrent programming: we want a series of instructions to execute <i>atomically</i>, but interrupts on a single processor — or multiple threads running at once on multiple processors — prevent it. Chapter 28 attacks the problem directly with the <b>lock</b>: programmers put locks around <b>critical sections</b>, ensuring each critical section executes <i>as if</i> it were a single atomic instruction.<span class="cite"><a href="#ref-1">1</a></span> Most of the chapter is not about <i>using</i> a lock but about <i>building</i> one: what hardware support is needed, and what OS support.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Sách nêu một ý ít người để tâm: khoá trao lại cho lập trình viên <i>một phần quyền điều khiển lập lịch</i>. Bình thường luồng do lập trình viên tạo nhưng do hệ điều hành lập lịch theo bất cứ cách nào nó chọn; đặt khoá quanh một đoạn mã là bảo đảm không bao giờ có quá một luồng hoạt động trong đó — biến sự hỗn loạn của lập lịch thành một hoạt động có kiểm soát hơn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book makes a point that is easy to miss: locks hand <i>some control over scheduling</i> back to the programmer. Threads are created by the programmer but scheduled by the OS in whatever fashion it chooses; putting a lock around a piece of code guarantees that no more than one thread is ever active within it — turning the chaos of scheduling into a more controlled activity.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> một cái khoá tốt được đo trên ba trục — <b>đúng</b> (loại trừ tương hỗ), <b>công bằng</b> (không ai chết đói) và <b>hiệu năng</b>; muốn đạt cả ba, ta cần <i>cả hai</i>: một <b>lệnh nguyên tử</b> mạnh hơn load/store của phần cứng (test-and-set, compare-and-swap, LL/SC, fetch-and-add) để khoá <i>đúng</i>, và <b>sự hỗ trợ của hệ điều hành</b> (yield, <code>park()</code>/<code>unpark()</code>, futex) để luồng chờ <i>ngủ</i> thay vì quay vô ích.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> cái then phải chắc (không ai lọt vào cùng lúc), phải công bằng (ai cũng tới lượt) và phải nhanh. Phần cứng cho ta một thao tác "xem và cài then trong một nhịp"; hệ điều hành cho người chờ được ngồi nghỉ thay vì đứng gõ cửa liên tục. <b>Nhớ nhé: khoá tốt = phần cứng + hệ điều hành.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a good lock is judged on three axes — <b>correctness</b> (mutual exclusion), <b>fairness</b> (no one starves) and <b>performance</b>; to meet all three we need <i>both</i> a hardware <b>atomic instruction</b> more powerful than plain loads and stores (test-and-set, compare-and-swap, LL/SC, fetch-and-add) to make the lock <i>correct</i>, and <b>OS support</b> (yield, <code>park()</code>/<code>unpark()</code>, futex) so waiting threads <i>sleep</i> instead of spinning uselessly.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: lời gọi lock() nằm ở trung tâm; nó dựa vào một lệnh nguyên tử của phần cứng, vào sự hỗ trợ ngủ/đánh thức của hệ điều hành, và được đánh giá theo ba tiêu chí đúng, công bằng, hiệu năng. Diagram: the lock() call sits at the centre; it relies on an atomic hardware instruction and on OS sleep/wake support, and is judged by three criteria: correctness, fairness, performance.">
+    <div class="core">
+      <b>lock() · unlock()</b>
+      <small class="standard-copy">Bao quanh đoạn găng để nó chạy như một lệnh nguyên tử</small>
+      <small class="easy-only">Cài then khi vào, mở then khi ra</small>
+      <small class="en-only" lang="en">Wrap a critical section so it runs as if atomic</small>
+    </div>
+
+    <div class="node">
+      <b>hardware · lệnh nguyên tử</b>
+      <small class="standard-copy">test-and-set, compare-and-swap, LL/SC, fetch-and-add</small>
+      <small class="easy-only">"Xem rồi cài then" trong đúng một nhịp</small>
+      <small class="en-only" lang="en">test-and-set, compare-and-swap, LL/SC, fetch-and-add</small>
+    </div>
+
+    <div class="node">
+      <b>OS · ngủ thay vì quay</b>
+      <small class="standard-copy">yield, park/unpark (Solaris), futex (Linux)</small>
+      <small class="easy-only">Người chờ được ngồi nghỉ, tới lượt thì được gọi</small>
+      <small class="en-only" lang="en">yield, park/unpark (Solaris), futex (Linux)</small>
+    </div>
+
+    <div class="node">
+      <b>criteria · tiêu chí</b>
+      <small class="standard-copy">Đúng · công bằng · hiệu năng (không tranh chấp, một CPU, nhiều CPU)</small>
+      <small class="easy-only">Chắc · công bằng · nhanh</small>
+      <small class="en-only" lang="en">Correctness · fairness · performance (uncontended, one CPU, many CPUs)</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#lock-basics">
+    <span>01</span>
+    <b class="standard-copy">Khoá là gì, đo nó thế nào, và hai lối mòn thất bại</b>
+    <b class="easy-only">Cái then, và hai cách làm then không ăn thua</b>
+    <b class="en-only" lang="en">What a lock is, how to judge it, and two dead ends</b>
+  </a>
+  <a href="#hardware-primitives">
+    <span>02</span>
+    <b class="standard-copy">Bốn lệnh nguyên tử và khoá quay</b>
+    <b class="easy-only">Phần cứng cho ta "xem và cài then trong một nhịp"</b>
+    <b class="en-only" lang="en">Four atomic instructions and the spin lock</b>
+  </a>
+  <a href="#os-support">
+    <span>03</span>
+    <b class="standard-copy">Quay quá nhiều: yield, hàng đợi, futex và khoá hai pha</b>
+    <b class="easy-only">Đừng đứng gõ cửa mãi — hãy ngồi chờ được gọi</b>
+    <b class="en-only" lang="en">Too much spinning: yield, queues, futex and two-phase locks</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="lock-basics" aria-labelledby="lock-basics-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="lock-basics-title">
+      <span class="standard-copy">Khoá: ý tưởng, tiêu chí đánh giá, và vì sao cách dễ nhất không dùng được</span>
+      <span class="easy-only">Cái then: dùng ra sao, thế nào là tốt, và hai cách làm hỏng</span>
+      <span class="en-only" lang="en">Locks: the idea, the yardstick, and why the easy ways fail</span>
+    </h2>
+    <p class="standard-copy">Ví dụ xuyên suốt của sách là đoạn găng kinh điển <code>balance = balance + 1;</code>. Để dùng khoá, ta khai báo một biến khoá (chẳng hạn <code>mutex</code>) rồi bọc đoạn găng giữa <code>lock(&amp;mutex)</code> và <code>unlock(&amp;mutex)</code>. Biến khoá giữ trạng thái của khoá: hoặc <b>rảnh</b> (<span lang="en">available / unlocked / free</span>) — không luồng nào giữ; hoặc <b>đã bị chiếm</b> (<span lang="en">acquired / locked / held</span>) — đúng một luồng giữ, và luồng đó có lẽ đang ở trong đoạn găng.<span class="cite"><a href="#ref-1">1</a></span> Trước khi dựng bất cứ khoá nào, sách đặt ra thước đo; rồi thử hai lối dễ nhất — tắt ngắt, và một biến cờ đọc/ghi bình thường — để thấy vì sao chúng không đủ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Khoá chỉ là một biến có hai trạng thái: "trống" hoặc "có người". Gọi <code>lock()</code> là xin vào: phòng trống thì vào và cài then; có người thì đứng chờ. Gọi <code>unlock()</code> là mở then đi ra. Trước khi làm then, ta phải biết thế nào là then tốt — và thử vài cách dễ để thấy chúng hỏng ở đâu. <b>Nhớ nhé: khoá có hai trạng thái — rảnh hoặc đang bị giữ.</b></p>
+    <p class="en-only" lang="en">The book's running example is the canonical critical section <code>balance = balance + 1;</code>. To use a lock, we declare a lock variable (say <code>mutex</code>) and wrap the critical section between <code>lock(&amp;mutex)</code> and <code>unlock(&amp;mutex)</code>. The lock variable holds the lock's state: either <b>available</b> (unlocked, free) — no thread holds it — or <b>acquired</b> (locked, held) — exactly one thread holds it and is presumably in a critical section.<span class="cite"><a href="#ref-1">1</a></span> Before building any lock, the book sets out a yardstick; then it tries the two easiest routes — disabling interrupts, and a flag accessed with ordinary loads and stores — to show why they fall short.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>lock()</code> cố chiếm khoá: nếu khoá rảnh, luồng gọi chiếm được, trở thành <b>chủ</b> (<span lang="en">owner</span>) của khoá và vào đoạn găng; nếu khoá đang bị giữ, lời gọi <i>không trả về</i> cho tới khi chiếm được. <code>unlock()</code> trả khoá về trạng thái rảnh; nếu có luồng đang chờ, một trong số đó (rốt cuộc) sẽ nhận ra, chiếm khoá và vào đoạn găng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> <code>lock()</code> = "cho tôi vào, nếu có người thì tôi chờ ở đây". <code>unlock()</code> = "tôi ra rồi, người kế tiếp vào đi". <b>Nhớ nhé: chưa chiếm được khoá thì <code>lock()</code> chưa trả về.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>lock()</code> tries to acquire the lock: if it is free, the calling thread acquires it, becomes its <b>owner</b> and enters the critical section; if it is held, the call <i>does not return</i> until the lock is acquired. <code>unlock()</code> makes the lock free again; if threads are waiting, one of them will (eventually) notice, acquire the lock and enter the critical section.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">lock(&amp;m);<br>&nbsp;&nbsp;balance = balance + 1; &nbsp;// đoạn găng<br>unlock(&amp;m);<br><br>Thước đo một khoá:<br>&nbsp;&nbsp;① đúng — loại trừ tương hỗ?<br>&nbsp;&nbsp;② công bằng — có ai chết đói?<br>&nbsp;&nbsp;③ hiệu năng — không tranh chấp / 1 CPU / nhiều CPU</p>
+      <p class="easy-only">cài then → làm việc → mở then<br><br>then tốt =<br>&nbsp;&nbsp;chắc + công bằng + nhanh</p>
+      <p class="en-only" lang="en">lock(&amp;m);<br>&nbsp;&nbsp;balance = balance + 1; &nbsp;// critical section<br>unlock(&amp;m);<br><br>Judging a lock:<br>&nbsp;&nbsp;① correctness — mutual exclusion?<br>&nbsp;&nbsp;② fairness — does anyone starve?<br>&nbsp;&nbsp;③ performance — uncontended / 1 CPU / many CPUs</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">mutex · coarse vs fine-grained</span>
+      <h3>
+        <span class="standard-copy">Mutex — tên POSIX của khoá, và chuyện khoá to hay khoá nhỏ</span>
+        <span class="easy-only">Mutex — một then cho cả nhà, hay mỗi phòng một then?</span>
+        <span class="en-only" lang="en">Mutex — POSIX's name for a lock, and coarse versus fine locking</span>
+      </h3>
+      <p class="standard-copy">Thư viện POSIX gọi khoá là <b>mutex</b>, vì nó cung cấp <i>loại trừ tương hỗ</i> (<span lang="en">mutual exclusion</span>) giữa các luồng: một luồng đang ở trong đoạn găng thì loại các luồng khác ra cho tới khi nó xong. Trong mã POSIX, khoá được khai báo <code>pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;</code> và truyền vào <code>pthread_mutex_lock</code>/<code>pthread_mutex_unlock</code> (sách dùng các hàm bọc kiểm lỗi).<span class="cite"><a href="#ref-1">1</a></span> Việc truyền <i>một biến khoá cụ thể</i> có ý nghĩa: thay vì một khoá to dùng cho mọi đoạn găng (chiến lược <b>khoá thô</b>, <span lang="en">coarse-grained</span>), ta thường bảo vệ các dữ liệu khác nhau bằng các khoá khác nhau (<b>khoá mịn</b>, <span lang="en">fine-grained</span>), để nhiều luồng cùng ở trong mã có khoá một lúc.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một ngôi nhà có thể chỉ có một then ở cửa chính — ai vào thì cả nhà bị khoá, người khác chờ hết. Hoặc mỗi phòng một then — người vào bếp không cản người vào phòng tắm. Chia nhỏ then thì nhiều người làm việc cùng lúc hơn. <b>Nhớ nhé: mỗi dữ liệu một khoá riêng thì nhiều luồng chạy song song được hơn.</b></p>
+      <p class="en-only" lang="en">The POSIX library calls a lock a <b>mutex</b>, because it provides <i>mutual exclusion</i> between threads: a thread in the critical section excludes the others until it is done. In POSIX code a lock is declared <code>pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;</code> and passed to <code>pthread_mutex_lock</code>/<code>pthread_mutex_unlock</code> (the book uses error-checking wrappers).<span class="cite"><a href="#ref-1">1</a></span> Passing <i>a specific lock variable</i> matters: instead of one big lock used whenever any critical section is entered (a <b>coarse-grained</b> strategy), one often protects different data with different locks (<b>fine-grained</b>), letting more threads be in locked code at once.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả POSIX của <code>pthread_mutex_lock()</code> mô tả đúng ngữ nghĩa này: nếu mutex đã bị khoá, luồng gọi bị chặn cho tới khi mutex rảnh.<span class="cite"><a href="#ref-9">9</a></span></span>
+        <span class="easy-only">Mọi chương trình C đa luồng trên Linux/macOS đều dùng <code>pthread_mutex_lock()</code> làm "cái then".</span>
+        <span class="en-only" lang="en">The POSIX specification of <code>pthread_mutex_lock()</code> states exactly these semantics: if the mutex is already locked, the calling thread blocks until the mutex becomes available.<span class="cite"><a href="#ref-9">9</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">evaluating locks</span>
+      <h3>
+        <span class="standard-copy">Ba trục đánh giá — đúng, công bằng, hiệu năng</span>
+        <span class="easy-only">Then tốt là then chắc, công bằng và nhanh</span>
+        <span class="en-only" lang="en">Three axes — correctness, fairness, performance</span>
+      </h3>
+      <p class="standard-copy">Trục thứ nhất: khoá có làm đúng việc cơ bản là <b>loại trừ tương hỗ</b> — ngăn nhiều luồng cùng vào đoạn găng — hay không. Trục thứ hai: <b>công bằng</b> — mỗi luồng tranh khoá có được một cơ hội sòng phẳng khi khoá rảnh không; nhìn ở thái cực, có luồng nào <b>chết đói</b> (<span lang="en">starve</span>), mãi không chiếm được khoá không. Trục thứ ba: <b>hiệu năng</b>, tức chi phí thời gian mà khoá thêm vào, xét trong ba tình huống: không có tranh chấp (một luồng chiếm rồi nhả), nhiều luồng tranh trên <i>một</i> CPU, và nhiều luồng tranh trên <i>nhiều</i> CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cái then tốt phải: (1) chắc — không bao giờ hai người cùng lọt vào; (2) công bằng — không ai đứng chờ mãi mà không tới lượt; (3) nhanh — lúc vắng thì vào ra nhẹ nhàng, lúc đông cũng không ùn tắc vô lý. <b>Nhớ nhé: chắc, công bằng, nhanh — ba câu hỏi cho mọi cái khoá.</b></p>
+      <p class="en-only" lang="en">The first axis: does the lock do its basic job of <b>mutual exclusion</b> — preventing multiple threads from entering a critical section? The second: <b>fairness</b> — does each thread contending for the lock get a fair shot at it once it is free; at the extreme, does any thread <b>starve</b>, never obtaining it? The third: <b>performance</b>, the time overhead the lock adds, examined in three cases: no contention (one thread grabs and releases), multiple threads contending on <i>one</i> CPU, and multiple threads contending across <i>many</i> CPUs.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ba trục này là khung để chấm mọi thiết kế trong phần còn lại của chương — sách quay lại chấm khoá quay theo đúng thứ tự ấy ở mục 28.8.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi gặp một kiểu khoá mới trong chương, hãy hỏi lại ba câu: chắc chưa, công bằng chưa, nhanh chưa?</span>
+        <span class="en-only" lang="en">These axes are the grid on which every design in the rest of the chapter is scored — the book returns to grade the spin lock in exactly this order in section 28.8.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">controlling interrupts</span>
+      <h3>
+        <span class="standard-copy">Tắt ngắt — đơn giản, nhưng đòi quá nhiều lòng tin</span>
+        <span class="easy-only">Tắt chuông báo để không ai chen vào — nhưng ai cũng tắt được thì nguy</span>
+        <span class="en-only" lang="en">Disabling interrupts — simple, but demands too much trust</span>
+      </h3>
+      <p class="standard-copy">Một trong những giải pháp sớm nhất, sinh ra cho máy một bộ xử lý: <code>lock()</code> tắt ngắt, <code>unlock()</code> bật lại. Không có ngắt thì mã trong đoạn găng không bị chen ngang và chạy như thể nguyên tử. Ưu điểm chính là sự đơn giản.<span class="cite"><a href="#ref-1">1</a></span> Nhưng nhược điểm thì nhiều. Một: mọi luồng gọi được phép làm một thao tác <i>đặc quyền</i> — một chương trình tham lam có thể gọi <code>lock()</code> ngay từ đầu và độc chiếm bộ xử lý, tệ hơn là gọi <code>lock()</code> rồi rơi vào vòng lặp vô tận, khi đó hệ điều hành không bao giờ lấy lại quyền điều khiển và chỉ còn cách khởi động lại. Hai: nó không có tác dụng trên máy nhiều bộ xử lý, vì luồng trên CPU khác vẫn vào được đoạn găng. Ba: tắt ngắt quá lâu có thể làm <i>mất</i> ngắt — chẳng hạn CPU bỏ lỡ việc đĩa đã đọc xong.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống như tắt chuông cửa và điện thoại để làm việc không bị phiền. Hiệu quả — nhưng nếu ai cũng được tắt chuông, một người xấu có thể tắt mãi, và cả nhà không ai liên lạc được nữa. Hơn nữa, nhà có nhiều cửa (nhiều CPU) thì tắt chuông một cửa chẳng chặn được ai. <b>Nhớ nhé: tắt ngắt chỉ an toàn bên trong hệ điều hành, không phải cho chương trình thường.</b></p>
+      <p class="en-only" lang="en">One of the earliest solutions, invented for single-processor systems: <code>lock()</code> disables interrupts, <code>unlock()</code> re-enables them. With no interrupts, the code inside the critical section is not interrupted and runs as if atomic. Its main positive is simplicity.<span class="cite"><a href="#ref-1">1</a></span> The negatives are many. First, any calling thread must be allowed a <i>privileged</i> operation — a greedy program could call <code>lock()</code> at the start and monopolize the processor, or worse, call <code>lock()</code> and loop forever, leaving the OS no way to regain control short of a restart. Second, it does not work on multiprocessors, since threads on other CPUs can still enter the critical section. Third, disabling interrupts for long can cause interrupts to be <i>lost</i> — say, the CPU missing that a disk read has finished.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ngay trong nhân: hệ điều hành đôi khi tự che ngắt để bảo đảm tính nguyên tử khi truy cập cấu trúc dữ liệu của chính nó — ở đó vấn đề lòng tin biến mất, vì hệ điều hành vốn luôn tin chính mình.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Chỉ "chủ nhà" (hệ điều hành) mới được tắt chuông, và chỉ trong chốc lát.</span>
+        <span class="en-only" lang="en">Inside the kernel: an OS sometimes masks interrupts itself to guarantee atomicity when accessing its own data structures — there the trust issue disappears, since the OS always trusts itself.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bốn nhược điểm (v1.00) hay ba (v1.10)?</span><span class="en-only" lang="en">Four negatives (v1.00) or three (v1.10)?</span></h4>
+          <p><span class="vi-only">Bản 1.00 mà trang này theo kể <b>bốn</b> nhược điểm: ngoài ba điều trên, điều cuối — "có lẽ ít quan trọng nhất" — là kém hiệu quả, vì mã che/bỏ che ngắt có xu hướng chạy chậm trên CPU hiện đại so với lệnh thường.<span class="cite"><a href="#ref-1">1</a></span> Tệp PDF trực tuyến hiện tại (bản 1.10, tháng 11/2023) đã <b>bỏ</b> đoạn thứ tư này, chỉ còn ba nhược điểm. Thân trang giữ cách kể của bản 1.00.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Version 1.00, which this page follows, lists <b>four</b> negatives: besides the three above, the last — "probably least important" — is inefficiency, since code that masks or unmasks interrupts tends to run slowly on modern CPUs compared with normal instructions.<span class="cite"><a href="#ref-1">1</a></span> The current online PDF (version 1.10, November 2023) <b>drops</b> this fourth paragraph and keeps three. The body above follows v1.00.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao "đòi quá nhiều lòng tin"</span><span class="en-only" lang="en">Why "too much trust"</span></h4>
+          <p><span class="vi-only">Đây là tiếng vọng của chương 6 về thực thi trực tiếp có giới hạn: hệ điều hành phải luôn giữ được đường lấy lại CPU (ngắt định thời). Trao công tắc ngắt cho chương trình người dùng là trao luôn chìa khoá của đường lui đó — nên sách kết luận dùng tắt ngắt làm cơ chế đồng bộ đa dụng là đòi hỏi quá nhiều lòng tin vào ứng dụng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This echoes Chapter 6 on limited direct execution: the OS must always keep a way to regain the CPU (the timer interrupt). Handing the interrupt switch to user programs hands over the key to that escape route — hence the book's verdict that interrupt disabling as a general-purpose synchronization solution requires too much trust in applications.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">loads / stores · spin-waiting</span>
+      <h3>
+        <span class="standard-copy">Một biến cờ đọc/ghi bình thường — hỏng cả về đúng lẫn về hiệu năng</span>
+        <span class="easy-only">Tấm biển "có người" lật bằng tay — hai người có thể cùng lật</span>
+        <span class="en-only" lang="en">A plain flag with loads and stores — fails on correctness and performance</span>
+      </h3>
+      <p class="standard-copy">Thử dựng khoá chỉ bằng một biến <code>flag</code>: <code>lock()</code> lặp <code>while (flag == 1)</code> rồi đặt <code>flag = 1</code>; <code>unlock()</code> đặt lại 0 (Hình 28.1). Vấn đề <b>đúng</b>: với một ngắt đến đúng lúc (hay đúng ra là <i>sai</i> lúc), luồng 1 vừa thấy <code>flag == 0</code> thì bị chuyển sang luồng 2; luồng 2 cũng thấy 0, đặt 1, rồi bị chuyển ngược lại; luồng 1 đặt 1 <i>lần nữa</i> — cả hai cùng ở trong đoạn găng (Hình 28.2). Vấn đề <b>hiệu năng</b>: luồng chờ cứ kiểm tra <code>flag</code> mãi, một kỹ thuật gọi là <b>chờ quay</b> (<span lang="en">spin-waiting</span>), phí thời gian — đặc biệt phí trên máy một CPU, nơi luồng đang được chờ thậm chí không thể chạy cho tới khi có chuyển ngữ cảnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cửa phòng có tấm biển "trống / có người". Bạn nhìn thấy "trống", định lật sang "có người" — nhưng đúng lúc đó bị gọi đi chỗ khác một giây. Người kia cũng thấy "trống", lật biển, đi vào. Bạn quay lại, lật biển (đã lật rồi!) và cũng đi vào. Hai người trong một phòng! Vấn đề là "nhìn" và "lật" là hai bước rời nhau. <b>Nhớ nhé: kiểm tra rồi mới đặt, hai bước tách rời, thì không làm nên một cái khoá.</b></p>
+      <p class="en-only" lang="en">Try a lock with just a <code>flag</code> variable: <code>lock()</code> loops <code>while (flag == 1)</code> and then sets <code>flag = 1</code>; <code>unlock()</code> clears it (Figure 28.1). The <b>correctness</b> problem: with a timely (untimely?) interrupt, thread 1 sees <code>flag == 0</code> and is switched out; thread 2 also sees 0, sets 1, and is switched out; thread 1 sets 1 <i>too</i> — both are in the critical section (Figure 28.2). The <b>performance</b> problem: the waiter endlessly checks <code>flag</code>, a technique called <b>spin-waiting</b>, which wastes time — exceptionally so on a uniprocessor, where the thread being waited for cannot even run until a context switch.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phần bài tập mô phỏng của chương (chương trình <code>x86.py</code>, tệp <code>flag.s</code>) cho bạn tự chạy đúng kiểu khoá-bằng-cờ này với các khoảng ngắt khác nhau để xem khi nào nó hỏng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi thấy mã kiểu "nếu chưa có ai thì ta đánh dấu là có" mà không có khoá — đó là tấm biển lật tay.</span>
+        <span class="en-only" lang="en">The chapter's simulation homework (the <code>x86.py</code> program, file <code>flag.s</code>) lets you run exactly this flag "lock" under different interrupt intervals to see when it breaks.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hãy nghĩ như một bộ lập lịch độc ác</span><span class="en-only" lang="en">Think like a malicious scheduler</span></h4>
+          <p><span class="vi-only">Mẹo của sách để hiểu thực thi đồng thời: hãy đóng vai một bộ lập lịch <i>độc ác</i>, ngắt các luồng vào những lúc bất tiện nhất. Một chuỗi ngắt cụ thể có thể khó xảy ra, nhưng chỉ cần nó <i>có thể</i> xảy ra là đủ để chứng minh một cách tiếp cận không đúng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's tip for reasoning about concurrency: pretend to be a <i>malicious</i> scheduler that interrupts threads at the most inopportune times. A given interrupt sequence may be improbable, but its being <i>possible</i> is all that is needed to show an approach does not work.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Dekker và Peterson: chỉ dùng load/store vẫn làm được — một thời</span><span class="en-only" lang="en">Dekker and Peterson: loads and stores can work — once</span></h4>
+          <p><span class="vi-only">Một khung bên lề kể rằng vào những năm 1960, Dijkstra đặt bài toán đồng thời cho bạn bè, và nhà toán học Theodorus Jozef Dekker tìm ra lời giải chỉ dùng load/store (giả định chúng nguyên tử với nhau, điều đúng trên phần cứng thời đó); Peterson sau đó tinh giản lại, với hai biến <code>flag[2]</code> và <code>turn</code> cho hai luồng.<span class="cite"><a href="#ref-1">1</a></span> Nhưng sách nhận xét hướng này trở nên vô dụng khi người ta nhận ra giả định một chút hỗ trợ phần cứng dễ hơn nhiều, và các thuật toán ấy <i>không chạy</i> trên phần cứng hiện đại vì mô hình nhất quán bộ nhớ nới lỏng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span><span class="en-only" lang="en">A sidebar recounts that in the 1960s Dijkstra posed the concurrency problem to his friends, and the mathematician Theodorus Jozef Dekker found a solution using only loads and stores (assuming they are atomic with respect to each other, true on early hardware); Peterson later refined it, with <code>flag[2]</code> and <code>turn</code> variables for two threads.<span class="cite"><a href="#ref-1">1</a></span> But the book notes this line of work became rather useless once people realized it is far easier to assume a little hardware support, and such algorithms <i>do not work</i> on modern hardware because of relaxed memory consistency models.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Cả hai lối dễ đều vấp cùng một chỗ: "kiểm tra" và "đặt" là hai bước, và giữa chúng có kẽ hở cho bộ lập lịch chen vào. Tắt ngắt bịt kẽ hở bằng cách cấm chen — nhưng chỉ trên một CPU và với cái giá quá đắt về lòng tin. Lối ra thật sự là xin phần cứng một lệnh làm <i>cả hai bước trong một nhịp nguyên tử</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">"Nhìn biển" và "lật biển" phải thành một động tác duy nhất, không ai chen được vào giữa. Phần cứng có thể làm được điều đó. <b>Nhớ nhé: cần một thao tác "xem và đặt" không thể bị cắt đôi.</b></p>
+    <p class="en-only" lang="en">Both easy routes trip on the same spot: "test" and "set" are two steps, and between them is a gap for the scheduler to slip into. Disabling interrupts plugs the gap by forbidding interruption — but only on one CPU, and at too high a price in trust. The real way out is to ask the hardware for an instruction that does <i>both steps in one atomic stroke</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="hardware-primitives" aria-labelledby="hardware-primitives-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="hardware-primitives-title">
+      <span class="standard-copy">Lệnh nguyên tử của phần cứng: từ khoá quay đến khoá vé</span>
+      <span class="easy-only">Phần cứng cho ta "xem và cài then trong một nhịp"</span>
+      <span class="en-only" lang="en">Atomic hardware instructions: from spin locks to ticket locks</span>
+    </h2>
+    <p class="standard-copy">Vì tắt ngắt không chạy trên nhiều bộ xử lý và load/store đơn thuần không đủ, các nhà thiết kế hệ thống bắt đầu đưa hỗ trợ khoá vào phần cứng. Sách kể rằng những hệ đa xử lý sớm nhất, như Burroughs B5000 đầu thập niên 1960, đã có hỗ trợ như vậy; ngày nay mọi hệ thống đều có, kể cả máy một CPU.<span class="cite"><a href="#ref-1">1</a></span> Chương đi qua bốn lệnh — test-and-set, compare-and-swap, load-linked/store-conditional và fetch-and-add — mỗi lệnh đều là một cách làm "đọc-rồi-ghi" trong một bước không thể chia cắt. Sách không học cách phần cứng hiện thực chúng (đó là việc của môn kiến trúc máy tính) mà học cách <i>dùng</i> chúng để dựng khoá.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phần cứng có những lệnh đặc biệt: trong đúng một nhịp, nó vừa đọc giá trị cũ vừa ghi giá trị mới, không ai chen vào được. Có bốn lệnh như vậy, và với lệnh nào ta cũng làm được một cái then chắc chắn. <b>Nhớ nhé: lệnh nguyên tử = đọc và ghi trong một nhịp không thể cắt.</b></p>
+    <p class="en-only" lang="en">Because disabling interrupts does not work on multiple processors and plain loads and stores are not enough, system designers began adding hardware support for locking. The book notes that the earliest multiprocessor systems, such as the Burroughs B5000 in the early 1960s, had such support; today all systems do, even single-CPU ones.<span class="cite"><a href="#ref-1">1</a></span> The chapter walks through four instructions — test-and-set, compare-and-swap, load-linked/store-conditional and fetch-and-add — each a way to do a read-then-write in one indivisible step. The book does not study how hardware implements them (that is for an architecture class) but how to <i>use</i> them to build a lock.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Test-and-set</b> (còn gọi là <b>trao đổi nguyên tử</b>, <span lang="en">atomic exchange</span>) trả về giá trị cũ tại một địa chỉ và <i>đồng thời</i> ghi giá trị mới vào đó, tất cả trong một thao tác nguyên tử. Với nó, <code>lock()</code> chỉ cần lặp <code>while (TestAndSet(&amp;flag, 1) == 1);</code> — ra khỏi vòng lặp nghĩa là mình chính là luồng đã đổi 0 thành 1. Khoá kiểu này gọi là <b>khoá quay</b> (<span lang="en">spin lock</span>): nó quay, đốt chu kỳ CPU, cho tới khi khoá rảnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Test-and-set giống một cái núm mà khi vặn, nó vừa cho bạn biết "trước đó có ai chưa" vừa đặt thành "có người" — cùng một lúc. Thấy "trước đó trống" là bạn đã vào. Thấy "có người" thì vặn lại, vặn mãi cho tới khi trống. <b>Nhớ nhé: khoá quay = vặn núm liên tục cho tới khi vào được.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Test-and-set</b> (also called <b>atomic exchange</b>) returns the old value at an address and <i>simultaneously</i> stores a new value there, all in one atomic operation. With it, <code>lock()</code> just loops <code>while (TestAndSet(&amp;flag, 1) == 1);</code> — leaving the loop means you are the thread that changed 0 into 1. Such a lock is a <b>spin lock</b>: it spins, burning CPU cycles, until the lock is free.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">TestAndSet(p, new): &nbsp;cũ ← *p; *p ← new; trả cũ<br>CompareAndSwap(p, e, new): nếu *p == e thì *p ← new; trả *p cũ<br>LL(p) … SC(p, v): SC chỉ thành công nếu *p không bị ghi xen giữa<br>FetchAndAdd(p): &nbsp;cũ ← *p; *p ← cũ + 1; trả cũ<br><br>— tất cả: <b>một bước, không thể chia cắt</b></p>
+      <p class="easy-only">vặn núm: xem + đặt<br>so rồi đổi: chỉ đổi nếu đúng như mình nghĩ<br>bốc số: lấy số kế tiếp, đợi gọi tới số mình</p>
+      <p class="en-only" lang="en">TestAndSet(p, new): &nbsp;old ← *p; *p ← new; return old<br>CompareAndSwap(p, e, new): if *p == e then *p ← new; return old *p<br>LL(p) … SC(p, v): SC succeeds only if no store to *p intervened<br>FetchAndAdd(p): &nbsp;old ← *p; *p ← old + 1; return old<br><br>— all: <b>one step, indivisible</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">test-and-set spin lock</span>
+      <h3>
+        <span class="standard-copy">Khoá quay bằng test-and-set — đúng, nhưng không công bằng</span>
+        <span class="easy-only">Vặn núm liên tục — chắc chắn, nhưng ai nhanh tay người ấy được</span>
+        <span class="en-only" lang="en">The test-and-set spin lock — correct, but not fair</span>
+      </h3>
+      <p class="standard-copy">Sách chấm khoá quay theo ba trục đã đặt. <b>Đúng</b>: có — chỉ một luồng vào đoạn găng tại một thời điểm. <b>Công bằng</b>: không — khoá quay không bảo đảm gì; dưới tranh chấp, một luồng có thể quay mãi, tức là có thể chết đói. <b>Hiệu năng</b>: trên một CPU thì có thể rất tệ — nếu luồng giữ khoá bị giành CPU giữa đoạn găng, bộ lập lịch có thể chạy lần lượt N − 1 luồng còn lại, mỗi luồng quay suốt một lát thời gian rồi mới nhả CPU. Trên nhiều CPU thì khá ổn (nếu số luồng xấp xỉ số CPU): đoạn găng thường ngắn, nên luồng B quay trên CPU 2 chẳng phải chờ lâu khi luồng A trên CPU 1 nhả khoá.<span class="cite"><a href="#ref-1">1</a></span> Sách cũng lưu ý: trên một CPU, khoá quay cần <b>bộ lập lịch có giành quyền</b> (<span lang="en">preemptive</span>); không có giành quyền, luồng đang quay sẽ không bao giờ nhả CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cái núm làm then chắc chắn: không bao giờ hai người cùng vào. Nhưng khi nhiều người cùng vặn, chẳng ai xếp hàng cả — người kém may có thể vặn cả buổi mà không vào được. Và nếu chỉ có một "cửa sổ làm việc" (một CPU), người đứng vặn núm còn chiếm luôn chỗ của người đang ở trong phòng, khiến người ấy không ra được. <b>Nhớ nhé: khoá quay chắc chắn, nhưng không công bằng và phí CPU khi chỉ có một CPU.</b></p>
+      <p class="en-only" lang="en">The book grades the spin lock on its three axes. <b>Correctness</b>: yes — only one thread enters the critical section at a time. <b>Fairness</b>: no — spin locks give no guarantee; under contention a thread may spin forever, i.e. starve. <b>Performance</b>: on one CPU it can be painful — if the lock holder is preempted mid-critical-section, the scheduler may run each of the N − 1 other threads, each spinning for a whole time slice before giving up the CPU. On many CPUs it works reasonably well (if threads roughly equal CPUs): critical sections are presumably short, so thread B spinning on CPU 2 waits little when thread A on CPU 1 releases.<span class="cite"><a href="#ref-1">1</a></span> The book also notes that on a single CPU a spin lock requires a <b>preemptive</b> scheduler; without preemption, a spinning thread would never relinquish the CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trên x86, test-and-set chính là phiên bản có khoá của lệnh trao đổi nguyên tử <code>xchg</code>; trên SPARC là <code>ldstub</code> — chú thích của sách lưu ý mỗi kiến trúc gọi nó một tên khác.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bài tập <code>test-and-set.s</code> của chương dùng đúng lệnh <code>xchg</code> để làm then.</span>
+        <span class="en-only" lang="en">On x86, test-and-set is the locked version of the atomic exchange <code>xchg</code>; on SPARC it is <code>ldstub</code> — the book's footnote notes each architecture names it differently.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao chỉ một luồng thắng</span><span class="en-only" lang="en">Why only one thread wins</span></h4>
+          <p><span class="vi-only">Hai trường hợp. Khoá rảnh (<code>flag</code> = 0): <code>TestAndSet</code> trả 0 nên luồng không mắc trong vòng lặp, và đồng thời đã đặt 1 — chiếm khoá. Khoá đang bị giữ (<code>flag</code> = 1): <code>TestAndSet</code> trả 1 (và đặt 1 lần nữa, vô hại), nên luồng quay mãi cho tới khi chủ khoá đặt 0; lần gọi kế tiếp trả 0 và nguyên tử đặt 1. Vì "test" và "set" là <i>một</i> thao tác, không có kẽ hở nào cho hai luồng cùng thấy 0.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Two cases. Lock free (<code>flag</code> = 0): <code>TestAndSet</code> returns 0, so the thread does not get caught in the loop, and it has also set 1 — the lock is acquired. Lock held (<code>flag</code> = 1): <code>TestAndSet</code> returns 1 (and sets 1 again, harmlessly), so the thread spins until the owner sets 0; the next call returns 0 and atomically sets 1. Because "test" and "set" are <i>one</i> operation, there is no gap in which two threads both see 0.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Đúng" ≠ "tốt"</span><span class="en-only" lang="en">"Correct" ≠ "good"</span></h4>
+          <p><span class="vi-only">Điểm mấu chốt của mục 28.8 là sự tách bạch giữa ba trục: một khoá có thể đạt tuyệt đối trục đúng mà trượt hai trục kia. Phần còn lại của chương có thể đọc như hai cuộc sửa chữa riêng biệt: khoá vé sửa trục công bằng, còn hỗ trợ của hệ điều hành sửa trục hiệu năng trên một CPU.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The crux of section 28.8 is that the three axes are separate: a lock can score perfectly on correctness yet fail the other two. The rest of the chapter reads as two distinct repairs: the ticket lock fixes fairness, and OS support fixes single-CPU performance.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">compare-and-swap</span>
+      <h3>
+        <span class="standard-copy">Compare-and-swap — chỉ đổi khi giá trị đúng như mình mong đợi</span>
+        <span class="easy-only">So rồi mới đổi: "nếu vẫn trống thì tôi đặt là có người"</span>
+        <span class="en-only" lang="en">Compare-and-swap — swap only if the value is what you expected</span>
+      </h3>
+      <p class="standard-copy">Lệnh <b>compare-and-swap</b> (tên trên SPARC) hay <b>compare-and-exchange</b> (tên trên x86) kiểm tra giá trị tại <code>ptr</code> có bằng <code>expected</code> không; nếu bằng thì ghi <code>new</code> vào, không thì thôi; trong cả hai trường hợp đều trả về giá trị thật tại đó, để bên gọi biết mình thành công hay không. Dựng khoá với nó gần y như test-and-set: <code>while (CompareAndSwap(&amp;flag, 0, 1) == 1);</code>.<span class="cite"><a href="#ref-1">1</a></span> Sách nhận xét CAS là lệnh <i>mạnh hơn</i> test-and-set — sức mạnh ấy sẽ dùng tới khi bàn về đồng bộ không khoá (<span lang="en">lock-free</span>); nhưng nếu chỉ dựng một khoá quay đơn giản, hành vi của nó y hệt khoá quay đã phân tích.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nói: "Nếu phòng <i>vẫn</i> đang trống thì ghi tên tôi vào; nếu không thì thôi, và cho tôi biết hiện giờ thế nào." Đó là compare-and-swap. Làm then bằng nó cũng chắc như vặn núm. <b>Nhớ nhé: CAS chỉ ghi khi giá trị vẫn đúng như mình nghĩ.</b></p>
+      <p class="en-only" lang="en">The <b>compare-and-swap</b> instruction (SPARC's name) or <b>compare-and-exchange</b> (x86's) checks whether the value at <code>ptr</code> equals <code>expected</code>; if so it stores <code>new</code>, otherwise it does nothing; either way it returns the actual value there, so the caller knows whether it succeeded. Building a lock with it is nearly identical to test-and-set: <code>while (CompareAndSwap(&amp;flag, 0, 1) == 1);</code>.<span class="cite"><a href="#ref-1">1</a></span> The book calls CAS a <i>more powerful</i> instruction than test-and-set — power it will use when touching on lock-free synchronization; but for a simple spin lock its behavior is identical to the spin lock already analyzed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Kho mã <code>ostep-code</code> của các tác giả (thư mục <code>threads-locks</code>) có trình tự x86 thật để gọi compare-and-swap từ C, như chú thích của sách chỉ dẫn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Các thư viện "không khoá" hiện đại dựng gần như mọi thứ trên CAS.</span>
+        <span class="en-only" lang="en">The authors' <code>ostep-code</code> repository (directory <code>threads-locks</code>) has a real x86 sequence for calling compare-and-swap from C, as the book's footnote points out.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt nhỏ giữa hai phiên bản</span><span class="en-only" lang="en">A small difference between versions</span></h4>
+          <p><span class="vi-only">Trong Hình 28.4 của bản 1.00, biến cục bộ giữ giá trị đọc được tên là <code>actual</code>; bản PDF trực tuyến 1.10 đổi tên thành <code>original</code>. Logic không đổi; trang này theo bản 1.00.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In Figure 28.4 of v1.00 the local variable holding the value read is named <code>actual</code>; the v1.10 online PDF renames it <code>original</code>. The logic is unchanged; this page follows v1.00.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">load-linked / store-conditional</span>
+      <h3>
+        <span class="standard-copy">LL/SC — một cặp lệnh: ghi chỉ thành công nếu không ai ghi xen</span>
+        <span class="easy-only">Đánh dấu rồi mới ghi — ai chen vào giữa thì lần ghi của bạn bị huỷ</span>
+        <span class="en-only" lang="en">LL/SC — a pair: the store succeeds only if no one stored in between</span>
+      </h3>
+      <p class="standard-copy">Trên MIPS (và tương tự trên Alpha, PowerPC, ARM), <b>load-linked</b> đọc một giá trị như lệnh load thường; <b>store-conditional</b> chỉ ghi thành công — trả 1 và cập nhật — nếu <i>không có lần ghi nào xen vào</i> địa chỉ đó kể từ load-linked; ngược lại nó trả 0 và không cập nhật. Khoá dựng bằng cặp này: quay chờ cho tới khi load-linked thấy 0, rồi thử store-conditional đặt 1; thành công là đã chiếm khoá, thất bại thì làm lại từ đầu. Nếu hai luồng cùng load-linked thấy 0, chỉ một luồng store-conditional thành công; luồng kia thất bại vì giá trị đã bị ghi xen.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhìn tấm biển và để ý "trống". Khi bạn định lật, hệ thống kiểm tra: từ lúc bạn nhìn tới giờ có ai đụng vào biển chưa? Có rồi thì lần lật của bạn không được tính, bạn phải nhìn lại từ đầu. <b>Nhớ nhé: LL/SC cho phép ghi chỉ khi không ai chen vào giữa lúc đọc và lúc ghi.</b></p>
+      <p class="en-only" lang="en">On MIPS (and similarly on Alpha, PowerPC and ARM), <b>load-linked</b> fetches a value like an ordinary load; <b>store-conditional</b> succeeds — returning 1 and updating — only if <i>no intervening store</i> to that address has happened since the load-linked; otherwise it returns 0 and leaves the value alone. A lock from this pair: spin until load-linked sees 0, then try store-conditional to set 1; success means the lock is acquired, failure means start over. If two threads both load-link a 0, only one store-conditional succeeds; the other fails because the value was stored in between.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Danh mục tham khảo của sách liệt kê tên cặp lệnh trên từng kiến trúc: <code>ll</code>/<code>sc</code> (MIPS), <code>lwarx</code>/<code>stwcx</code> (PowerPC), <code>ldrex</code>/<code>strex</code> (ARM).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Điện thoại ARM của bạn dùng kiểu "đánh dấu rồi ghi có điều kiện" này.</span>
+        <span class="en-only" lang="en">The book's reference list names the pair on each architecture: <code>ll</code>/<code>sc</code> (MIPS), <code>lwarx</code>/<code>stwcx</code> (PowerPC), <code>ldrex</code>/<code>strex</code> (ARM).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Phiên bản ngắn gọn — và Luật Lauer</span><span class="en-only" lang="en">The concise version — and Lauer's Law</span></h4>
+          <p><span class="vi-only">Sách kể một sinh viên đại học, David Capel, đề xuất dạng gọn hơn dựa vào đánh giá ngắn mạch: <code>while (LoadLinked(&amp;flag) || !StoreConditional(&amp;flag, 1));</code>. Ngay sau đó là mẹo "ít mã hơn là mã tốt hơn" — sách gọi là Luật Lauer, theo lời Hugh Lauer về việc xây hệ điều hành Pilot: cùng những người ấy, nếu có gấp đôi thời gian, sẽ làm ra một hệ thống tốt ngang thế với một nửa lượng mã.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book relates that undergraduate David Capel suggested a more concise form using short-circuit evaluation: <code>while (LoadLinked(&amp;flag) || !StoreConditional(&amp;flag, 1));</code>. Right after comes the tip "less code is better code" — the book's Lauer's Law, after Hugh Lauer's remark on building the Pilot OS: given twice as much time, the same people could produce as good a system in half the code.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fetch-and-add · ticket lock</span>
+      <h3>
+        <span class="standard-copy">Fetch-and-add và khoá vé — lần đầu có công bằng</span>
+        <span class="easy-only">Bốc số thứ tự — ai bốc trước vào trước</span>
+        <span class="en-only" lang="en">Fetch-and-add and the ticket lock — fairness at last</span>
+      </h3>
+      <p class="standard-copy"><b>Fetch-and-add</b> tăng một giá trị lên một cách nguyên tử và trả về giá trị cũ. Sách dùng nó để dựng <b>khoá vé</b> (<span lang="en">ticket lock</span>) do Mellor-Crummey và Scott giới thiệu: khoá có hai biến, <code>ticket</code> và <code>turn</code>. Muốn chiếm khoá, luồng làm fetch-and-add trên <code>ticket</code>; giá trị nhận được là "lượt" của nó (<code>myturn</code>), rồi nó quay cho tới khi <code>turn == myturn</code>. Nhả khoá chỉ là tăng <code>turn</code> để luồng chờ kế tiếp được vào.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> Khác biệt quan trọng so với mọi cách trước: khoá vé <b>bảo đảm tiến triển cho mọi luồng</b> — đã nhận vé thì chắc chắn sẽ tới lượt, khi những luồng đứng trước đã đi qua đoạn găng. Với test-and-set thì không có bảo đảm đó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Như ở ngân hàng: vào cửa bốc một số, rồi ngồi nhìn bảng "đang phục vụ số…". Khi bảng hiện đúng số của bạn thì bạn lên. Người phục vụ xong chỉ việc tăng số trên bảng thêm 1. Không ai chen ngang được, ai đến trước được phục vụ trước. <b>Nhớ nhé: khoá vé là bốc số thứ tự — công bằng vì ai cũng chắc chắn tới lượt.</b></p>
+      <p class="en-only" lang="en"><b>Fetch-and-add</b> atomically increments a value and returns the old value. The book uses it to build the <b>ticket lock</b> introduced by Mellor-Crummey and Scott: the lock has two variables, <code>ticket</code> and <code>turn</code>. To acquire, a thread does a fetch-and-add on <code>ticket</code>; the value it gets is its "turn" (<code>myturn</code>), and it spins until <code>turn == myturn</code>. Unlocking simply increments <code>turn</code> so the next waiter may enter.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> The key difference from every earlier attempt: the ticket lock <b>ensures progress for all threads</b> — once a thread has its ticket, it will get its turn after those ahead have passed through the critical section. Test-and-set offers no such guarantee.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài báo gốc của Mellor-Crummey và Scott mô tả khoá vé gồm hai bộ đếm và phục vụ các bộ xử lý theo đúng thứ tự chúng yêu cầu khoá.<span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Máy bốc số ở ngân hàng, bệnh viện, quầy thủ tục — đều là khoá vé ngoài đời.</span>
+        <span class="en-only" lang="en">Mellor-Crummey and Scott's original paper describes the ticket lock as two counters that grant the lock to processors in the order in which they requested it.<span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Công bằng nhưng vẫn quay</span><span class="en-only" lang="en">Fair, but still spinning</span></h4>
+          <p><span class="vi-only">Khoá vé sửa trục công bằng, nhưng trong Hình 28.7 luồng chờ vẫn <i>quay</i> trên <code>turn</code>. Vậy trên một CPU, nếu chủ khoá bị giành quyền, những người cầm vé phía sau vẫn đốt nguyên lát thời gian của mình. Đó là lý do mục 28.12 mở ra bài toán tiếp theo — quay quá nhiều — mà phần cứng một mình không giải được.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The ticket lock fixes fairness, but in Figure 28.7 waiters still <i>spin</i> on <code>turn</code>. So on one CPU, if the holder is preempted, the ticket-holders behind it still burn their whole time slices. That is why section 28.12 opens the next problem — too much spinning — which hardware alone cannot solve.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc thêm về khoá mở rộng được</span><span class="en-only" lang="en">Further reading on scalable locks</span></h4>
+          <p><span class="vi-only">Bài báo 1991 của Mellor-Crummey và Scott — mà sách gọi là một khảo sát xuất sắc về các thuật toán khoá, chỉ dùng lệnh phần cứng chứ không cần hệ điều hành — còn đề xuất một khoá quay mới trong đó mỗi bộ xử lý quay trên một biến cờ riêng, để giảm tranh chấp bộ nhớ khi số bộ xử lý tăng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">Mellor-Crummey and Scott's 1991 paper — which the book calls an excellent survey of locking algorithms that use only hardware instructions, no OS support — also proposes a new spin lock in which each processor spins on its own flag variable, to cut memory contention as processor counts grow.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Phần cứng đưa ta khá xa: khoá đúng, và với khoá vé, cả công bằng. Nhưng mọi khoá trong cụm này đều <i>quay</i>. Hai luồng trên một CPU, luồng giữ khoá bị ngắt: luồng kia quay, quay mãi, tới khi ngắt định thời trả CPU về cho chủ khoá. Với N luồng, có thể phí tới N − 1 lát thời gian. Sách chốt: phần cứng một mình không giải được — cần hệ điều hành.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Then đã chắc, đã công bằng. Nhưng người chờ vẫn phải đứng gõ cửa liên tục, tốn sức vô ích — nhất là khi người trong phòng đang "ngủ gật" (bị tạm dừng). Cần ai đó cho người chờ ngồi nghỉ và gọi khi tới lượt. <b>Nhớ nhé: phần cứng làm then chắc; hệ điều hành giúp người chờ khỏi phí sức.</b></p>
+    <p class="en-only" lang="en">Hardware got us far: correct locks and, with the ticket lock, fairness too. But every lock in this cluster <i>spins</i>. Two threads on one CPU, the holder interrupted: the other spins, and spins, until a timer interrupt gives the CPU back to the holder. With N threads, up to N − 1 time slices may be wasted. The book's verdict: hardware alone cannot solve this — we need the OS.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="os-support" aria-labelledby="os-support-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="os-support-title">
+      <span class="standard-copy">Quay quá nhiều: hệ điều hành cho luồng chờ được ngủ</span>
+      <span class="easy-only">Đừng gõ cửa mãi — ngồi nghỉ và chờ được gọi</span>
+      <span class="en-only" lang="en">Too much spinning: the OS lets waiters sleep</span>
+    </h2>
+    <p class="standard-copy">Câu hỏi trung tâm thứ hai của chương: làm sao dựng một khoá <i>không phí thời gian quay vô ích trên CPU</i>? Sách đi qua bốn bước, mỗi bước thêm một chút hỗ trợ từ hệ điều hành: nhường CPU bằng <code>yield()</code>; xếp hàng và ngủ bằng <code>park()</code>/<code>unpark()</code> của Solaris; futex của Linux; và cuối cùng là khoá hai pha, kết hợp quay một chút rồi mới ngủ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đứng gõ cửa liên tục là phí. Cách tốt hơn: thấy có người thì ghi tên vào danh sách, ra ghế ngồi nghỉ; người trong phòng ra thì gọi đúng tên người kế tiếp. Hệ điều hành chính là người giữ danh sách và gọi tên. <b>Nhớ nhé: ngủ chờ được gọi thì không phí CPU.</b></p>
+    <p class="en-only" lang="en">The chapter's second crux: how can we build a lock that <i>doesn't needlessly waste time spinning on the CPU</i>? The book walks four steps, each adding a little OS support: giving up the CPU with <code>yield()</code>; queuing and sleeping with Solaris's <code>park()</code>/<code>unpark()</code>; Linux's futex; and finally the two-phase lock, which spins a little before sleeping.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một khoá có hàng đợi <b>ngủ thay vì quay</b>: khi khoá đang bị giữ, luồng gọi thêm mình vào một hàng đợi các luồng chờ rồi tự ngủ (<code>park()</code>); khi chủ khoá nhả, nếu hàng đợi không rỗng, nó đánh thức <i>đúng</i> luồng ở đầu hàng (<code>unpark(threadID)</code>). Nhờ hàng đợi, ta kiểm soát tường minh ai được khoá tiếp theo — không phó mặc cho bộ lập lịch, và tránh chết đói.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Có người trong phòng? Ghi tên vào sổ, đi ngủ. Người trong phòng ra, nhìn sổ, gọi đúng người đầu tiên dậy. Không ai phải đứng gõ cửa, không ai bị bỏ quên. <b>Nhớ nhé: hàng đợi + ngủ/đánh thức = không phí CPU và không ai chết đói.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A queue-based lock <b>sleeps instead of spinning</b>: when the lock is held, the caller adds itself to a queue of waiters and puts itself to sleep (<code>park()</code>); when the holder releases, if the queue is non-empty it wakes <i>exactly</i> the thread at the head (<code>unpark(threadID)</code>). With the queue we explicitly control who gets the lock next — not leaving it to the scheduler — and avoid starvation.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">quay&nbsp;&nbsp;&nbsp;→ phí ≈ N − 1 lát thời gian<br>yield → phí ≈ chuyển ngữ cảnh × số luồng chờ; vẫn có thể chết đói<br>park/unpark + hàng đợi → chỉ quay trên <code>guard</code> (vài lệnh)<br>futex → không tranh chấp: chỉ vài thao tác nguyên tử<br>hai pha → quay một lúc, rồi ngủ</p>
+      <p class="easy-only">gõ cửa liên tục → mệt<br>nhường lượt → đỡ mệt, vẫn có người bị quên<br>ghi sổ + ngủ + gọi tên → vừa nghỉ vừa công bằng</p>
+      <p class="en-only" lang="en">spin&nbsp;&nbsp;→ waste ≈ N − 1 time slices<br>yield → waste ≈ context switches × waiters; starvation still possible<br>park/unpark + queue → spin only on <code>guard</code> (a few instructions)<br>futex → uncontended: just a few atomic operations<br>two-phase → spin a while, then sleep</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">yield()</span>
+      <h3>
+        <span class="standard-copy">"Cứ nhường đi" — yield bớt phí, nhưng chưa đủ</span>
+        <span class="easy-only">Thấy có người thì nhường lượt — đỡ hơn, nhưng vẫn lộn xộn</span>
+        <span class="en-only" lang="en">"Just yield, baby" — yield cuts waste, but not enough</span>
+      </h3>
+      <p class="standard-copy">Cách đầu tiên, thân thiện và đơn giản: thay vì quay, hãy nhường CPU cho luồng khác — hay, như sách mượn lời Al Davis, "just yield, baby!". <code>yield()</code> là một lời gọi hệ thống chuyển luồng gọi từ trạng thái <i>đang chạy</i> sang <i>sẵn sàng</i>, tức là tự huỷ lập lịch mình. Với hai luồng trên một CPU, cách này chạy tốt. Nhưng với nhiều luồng — sách lấy ví dụ 100 — nếu một luồng chiếm khoá rồi bị giành quyền, 99 luồng còn lại sẽ lần lượt gọi <code>lock()</code>, thấy khoá bị giữ và nhường CPU. Tốt hơn việc phí 99 lát thời gian để quay, nhưng chi phí chuyển ngữ cảnh có thể đáng kể. Tệ hơn, cách này hoàn toàn chưa xử lý chết đói: một luồng có thể kẹt trong vòng nhường vô tận trong khi các luồng khác cứ ra vào đoạn găng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thấy phòng có người, bạn nhường chỗ đứng cho người khác và quay lại sau. Nếu chỉ hai người thì ổn. Nhưng nếu 100 người cùng làm vậy, cả đám cứ lần lượt "nhìn – thấy có người – nhường", tốn công đi tới đi lui. Và chẳng ai bảo đảm bạn sẽ tới lượt. <b>Nhớ nhé: yield đỡ phí hơn quay, nhưng vẫn tốn chuyển ngữ cảnh và vẫn có thể chết đói.</b></p>
+      <p class="en-only" lang="en">The first try, simple and friendly: instead of spinning, give up the CPU to another thread — or, as the book borrows from Al Davis, "just yield, baby!". <code>yield()</code> is a system call that moves the caller from <i>running</i> to <i>ready</i>, in effect descheduling itself. With two threads on one CPU it works well. But with many threads — the book's example is 100 — if one acquires the lock and is preempted, the other 99 will each call <code>lock()</code>, find it held and yield. Better than wasting 99 time slices spinning, but context switches can be costly. Worse, it does nothing about starvation: a thread may get caught in an endless yield loop while others repeatedly enter and exit the critical section.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập <code>yield.s</code> của chương yêu cầu tìm một kịch bản mà <code>test-and-set.s</code> phí chu kỳ quay còn <code>yield.s</code> thì không, và đếm số lệnh tiết kiệm được.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thử bài tập <code>yield.s</code>: đếm xem nhường lượt tiết kiệm được bao nhiêu bước so với đứng quay.</span>
+        <span class="en-only" lang="en">The chapter's <code>yield.s</code> homework asks for a scenario where <code>test-and-set.s</code> wastes cycles spinning but <code>yield.s</code> does not, and how many instructions are saved.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Câu chữ hơi khác ở bản 1.10</span><span class="en-only" lang="en">Slightly different wording in v1.10</span></h4>
+          <p><span class="vi-only">Bản 1.00 nói "ta hoàn toàn chưa xử lý vấn đề chết đói"; bản PDF trực tuyến 1.10 viết lại thành "cách này không xử lý chết đói", và ở đầu mục 28.14 thêm một câu thu hẹp: vấn đề thật của <i>một số</i> cách trước — <i>trừ khoá vé</i> — là phó mặc quá nhiều cho may rủi. Chỗ thu hẹp đó phù hợp với điều mục 28.11 đã nói: khoá vé đã bảo đảm tiến triển. Trang này theo câu chữ bản 1.00.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">v1.00 says "we have not tackled the starvation problem at all"; the v1.10 online PDF rewords this to "this approach does not address starvation", and at the start of section 28.14 adds a narrowing: the real problem with <i>some</i> previous approaches — <i>other than the ticket lock</i> — is that they leave too much to chance. That narrowing matches what section 28.11 already established: the ticket lock guarantees progress. This page follows the v1.00 wording.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">park() · unpark() · setpark()</span>
+      <h3>
+        <span class="standard-copy">Hàng đợi với park/unpark — ngủ thay vì quay, và cuộc đua đánh thức/chờ</span>
+        <span class="easy-only">Ghi sổ rồi đi ngủ — nhưng cẩn thận kẻo ngủ quên mãi mãi</span>
+        <span class="en-only" lang="en">Queues with park/unpark — sleeping instead of spinning, and the wakeup/waiting race</span>
+      </h3>
+      <p class="standard-copy">Hình 28.9 kết hợp test-and-set với một hàng đợi tường minh. Một biến <code>guard</code> đóng vai khoá quay bảo vệ <code>flag</code> và hàng đợi; vì chỉ quay trong vài lệnh của <code>lock()</code>/<code>unlock()</code> chứ không phải trong cả đoạn găng do người dùng viết, thời gian quay được giới hạn. Khi khoá bị giữ, luồng thêm mình vào hàng (<code>gettid()</code>), đặt <code>guard</code> về 0, rồi <code>park()</code>. Khi nhả, nếu hàng có người, chủ khoá <code>unpark()</code> luồng đầu hàng mà <i>không</i> đặt <code>flag</code> về 0: khoá được <b>trao thẳng</b> cho luồng kế tiếp, vì luồng vừa thức dậy không giữ <code>guard</code> nên không thể tự đặt <code>flag</code>.<span class="cite"><a href="#ref-1">1</a></span> Còn một kẽ hở ngay trước <code>park()</code>: nếu luồng sắp ngủ bị chuyển đi và chủ khoá nhả khoá đúng lúc ấy, lần <code>park()</code> sau có thể ngủ mãi — sách gọi là <b>cuộc đua đánh thức/chờ</b> (<span lang="en">wakeup/waiting race</span>). Solaris thêm lời gọi thứ ba, <code>setpark()</code>: báo trước "tôi sắp ngủ"; nếu có <code>unpark</code> chen vào trước <code>park</code>, <code>park</code> sẽ trả về ngay.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thấy phòng có người, bạn ghi tên vào sổ rồi ra ghế ngủ. Người trong phòng ra, không treo biển "trống" mà đi thẳng tới đánh thức bạn và trao chìa khoá luôn. Có một rủi ro: bạn vừa ghi tên, chưa kịp nhắm mắt, thì người kia đã ra và gọi bạn — bạn chưa ngủ nên không nghe, rồi sau đó mới ngủ… và ngủ mãi. Cách sửa: trước khi ngủ, bạn dặn "nếu ai gọi tôi trong lúc tôi đang nằm xuống thì coi như tôi đã được gọi". <b>Nhớ nhé: phải chặn kẽ hở giữa "ghi tên" và "đi ngủ", kẻo ngủ quên mãi mãi.</b></p>
+      <p class="en-only" lang="en">Figure 28.9 combines test-and-set with an explicit queue. A <code>guard</code> variable acts as a spin lock around <code>flag</code> and the queue; since it spins only over a few instructions inside <code>lock()</code>/<code>unlock()</code>, not over the user's critical section, spinning time is limited. When the lock is held, the thread adds itself to the queue (<code>gettid()</code>), sets <code>guard</code> to 0, and calls <code>park()</code>. On release, if the queue is non-empty, the holder <code>unpark()</code>s the head thread <i>without</i> setting <code>flag</code> to 0: the lock is <b>passed directly</b> to the next thread, since the woken thread does not hold <code>guard</code> and cannot set <code>flag</code> itself.<span class="cite"><a href="#ref-1">1</a></span> One gap remains just before <code>park()</code>: if the would-be sleeper is switched out and the holder releases right then, the later <code>park()</code> could sleep forever — the book's <b>wakeup/waiting race</b>. Solaris adds a third call, <code>setpark()</code>: announce "I am about to park"; if an <code>unpark</code> slips in before the <code>park</code>, the <code>park</code> returns immediately.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách gợi ý một cách sửa khác: đưa <code>guard</code> vào nhân, để nhân thận trọng nhả khoá và đưa luồng ra khỏi hàng chạy một cách nguyên tử. Đó chính là tinh thần của futex trên Linux, ở thẻ kế tiếp.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thư viện luồng Solaris dùng đúng bộ ba park/unpark/setpark này.</span>
+        <span class="en-only" lang="en">The book suggests another fix: pass the <code>guard</code> into the kernel, which can then atomically release the lock and dequeue the running thread. That is the spirit of Linux's futex, on the next card.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Câu đố của sách: nhả guard sau park()?</span><span class="en-only" lang="en">The book's puzzle: release guard after park()?</span></h4>
+          <p><span class="vi-only">Sách hỏi: điều gì xảy ra nếu nhả <code>guard</code> <i>sau</i> <code>park()</code> thay vì trước? Gợi ý của sách: "điều gì đó tệ". Lý giải: luồng ngủ trong khi vẫn giữ <code>guard</code>, nên chủ khoá — muốn vào <code>unlock()</code> — phải quay mãi trên <code>guard</code>, và không ai còn có thể đánh thức luồng đang ngủ kia.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book asks: what if <code>guard</code> were released <i>after</i> <code>park()</code> rather than before? Its hint: "something bad". Reasoning: the thread sleeps while still holding <code>guard</code>, so the holder — needing to enter <code>unlock()</code> — spins forever on <code>guard</code>, and no one can ever wake the sleeper.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đảo ngược ưu tiên: thêm một lý do để tránh khoá quay</span><span class="en-only" lang="en">Priority inversion: one more reason to avoid spinning</span></h4>
+          <p><span class="vi-only">Một khung bên lề cho thấy khoá quay còn có thể sai về <i>tính đúng</i>. Luồng ưu tiên thấp T1 giữ khoá quay; luồng ưu tiên cao T2 thức dậy, được lập lịch ngay và quay chờ khoá — vì bộ lập lịch luôn ưu tiên T2, T1 không bao giờ được chạy để nhả khoá, hệ thống treo. Bỏ khoá quay cũng chưa hết: với ba luồng, T3 (cao nhất) chờ khoá của T1 (thấp nhất) trong khi T2 (giữa) chiếm CPU. Cách chữa: <b>thừa kế ưu tiên</b> (<span lang="en">priority inheritance</span>) — tạm nâng ưu tiên của luồng thấp — hoặc đơn giản là cho mọi luồng cùng ưu tiên.<span class="cite"><a href="#ref-1">1</a></span> Sách gọi đây là tai hoạ "liên hành tinh" và dẫn sự cố trên tàu Mars Pathfinder; bản tường thuật của Glenn Reeves kể đội JPL đã sửa bằng cách bật tuỳ chọn thừa kế ưu tiên.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">A sidebar shows that spin locks can also break <i>correctness</i>. Low-priority T1 holds a spin lock; high-priority T2 wakes, is scheduled at once and spins on the lock — since the scheduler always prefers T2, T1 never runs to release it, and the system hangs. Avoiding spin locks is not enough: with three threads, T3 (highest) waits on a lock held by T1 (lowest) while T2 (middle) owns the CPU. The fixes: <b>priority inheritance</b> — temporarily boosting the low thread — or simply giving all threads the same priority.<span class="cite"><a href="#ref-1">1</a></span> The book calls it an "intergalactic scourge" and cites the Mars Pathfinder incident; Glenn Reeves's account relates that the JPL team fixed it by enabling the priority-inheritance option.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">futex</span>
+      <h3>
+        <span class="standard-copy">Futex của Linux — một số nguyên, một hàng đợi trong nhân, và đường nhanh</span>
+        <span class="easy-only">Futex — chỉ gọi người giữ sổ khi thật sự phải chờ</span>
+        <span class="en-only" lang="en">Linux's futex — one integer, an in-kernel queue, and a fast path</span>
+      </h3>
+      <p class="standard-copy">Linux cung cấp <b>futex</b>, tương tự giao diện của Solaris nhưng làm nhiều việc hơn trong nhân: mỗi futex gắn với một vị trí bộ nhớ vật lý và một hàng đợi riêng trong nhân. <code>futex_wait(address, expected)</code> cho luồng gọi ngủ <i>nếu</i> giá trị tại <code>address</code> bằng <code>expected</code>, nếu không thì trả về ngay; <code>futex_wake(address)</code> đánh thức một luồng đang chờ.<span class="cite"><a href="#ref-1">1</a></span> Đoạn mã từ <code>lowlevellock.h</code> trong thư viện nptl của glibc (Hình 28.10) thú vị ở hai điểm: nó dùng <i>một số nguyên</i> cho cả hai việc — bit cao (bit 31) cho biết khoá có bị giữ không (nên khoá bị giữ thì số âm), các bit còn lại đếm số luồng chờ; và nó tối ưu cho trường hợp phổ biến không tranh chấp — chỉ một test-and-set bit nguyên tử để khoá và một phép cộng nguyên tử để nhả.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Futex giống một cánh cửa có tấm bảng nhỏ ghi "có người + số người đang chờ". Lúc vắng, bạn tự lật bảng vào ra, không cần làm phiền ai. Chỉ khi phải chờ, bạn mới nhờ người giữ sổ (nhân hệ điều hành) cho mình ngủ — và người giữ sổ còn kiểm tra lại tấm bảng trước khi cho bạn ngủ, để bạn không ngủ quên. <b>Nhớ nhé: futex = tự làm khi vắng, nhờ nhân khi phải chờ.</b></p>
+      <p class="en-only" lang="en">Linux provides the <b>futex</b>, similar to the Solaris interface but with more in-kernel functionality: each futex is associated with a physical memory location and a per-futex in-kernel queue. <code>futex_wait(address, expected)</code> puts the caller to sleep <i>if</i> the value at <code>address</code> equals <code>expected</code>, otherwise returns immediately; <code>futex_wake(address)</code> wakes one waiting thread.<span class="cite"><a href="#ref-1">1</a></span> The snippet from <code>lowlevellock.h</code> in glibc's nptl library (Figure 28.10) is interesting in two ways: it uses <i>one integer</i> for both jobs — the high bit (bit 31) says whether the lock is held (so a held lock is negative), the other bits count waiters; and it optimizes for the common uncontended case — just an atomic bit test-and-set to lock and an atomic add to release.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trang man <code>futex(2)</code> mô tả futex là "khoá nhanh ở không gian người dùng": phần lớn thao tác đồng bộ diễn ra ở không gian người dùng, chỉ gọi vào nhân khi có khả năng phải chặn lâu.<span class="cite"><a href="#ref-4">4</a></span> Trang <code>FUTEX_WAIT(2const)</code> nói rõ: việc đọc giá trị, so với giá trị mong đợi và bắt đầu ngủ diễn ra nguyên tử — mục đích chính là ngăn <i>mất tín hiệu đánh thức</i>, tức đúng cuộc đua đánh thức/chờ ở thẻ trước.<span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Mỗi lần một chương trình C trên Linux gọi <code>pthread_mutex_lock()</code> mà phải chờ, rất có thể nó đang dùng futex bên dưới.</span>
+        <span class="en-only" lang="en">The <code>futex(2)</code> man page describes futexes as "fast user-space locking": most synchronization happens in user space, calling into the kernel only when likely to block for a long time.<span class="cite"><a href="#ref-4">4</a></span> The <code>FUTEX_WAIT(2const)</code> page states that loading the value, comparing it with the expected value, and starting to sleep happen atomically — the purpose being to prevent <i>lost wake-ups</i>, exactly the wakeup/waiting race of the previous card.<span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc Hình 28.10 từng dòng</span><span class="en-only" lang="en">Reading Figure 28.10 line by line</span></h4>
+          <p><span class="vi-only"><code>mutex_lock</code>: nếu <code>atomic_bit_test_set(mutex, 31)</code> trả 0 thì bit 31 vốn trống — đã chiếm khoá theo đường nhanh. Nếu không, tăng bộ đếm (đăng ký là người chờ) rồi lặp: thử lại bit 31, được thì giảm bộ đếm và trả về; không được thì đọc <code>v = *mutex</code>, chỉ <code>futex_wait(mutex, v)</code> khi <code>v</code> thật sự âm (đang bị khoá). <code>mutex_unlock</code>: cộng <code>0x80000000</code>; kết quả bằng 0 khi và chỉ khi không còn ai quan tâm — trả về luôn; ngược lại <code>futex_wake</code> một người. Sách mời người đọc tự "giải đố" phần còn lại.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en"><code>mutex_lock</code>: if <code>atomic_bit_test_set(mutex, 31)</code> returns 0, bit 31 was clear — the lock is taken on the fast path. Otherwise increment the counter (register as a waiter) and loop: retry bit 31, and on success decrement the counter and return; on failure read <code>v = *mutex</code> and <code>futex_wait(mutex, v)</code> only if <code>v</code> is truly negative (locked). <code>mutex_unlock</code>: add <code>0x80000000</code>; the result is 0 if and only if no other threads are interested — return at once; otherwise <code>futex_wake</code> one. The book invites the reader to puzzle out the rest.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">two-phase lock</span>
+      <h3>
+        <span class="standard-copy">Khoá hai pha — quay một chút, rồi mới ngủ</span>
+        <span class="easy-only">Đợi ở cửa một lát; lâu quá thì mới đi ngủ</span>
+        <span class="en-only" lang="en">The two-phase lock — spin a little, then sleep</span>
+      </h3>
+      <p class="standard-copy">Cách của Linux mang hơi hướng một ý tưởng cũ, có từ ít nhất <b>khoá Dahm</b> đầu thập niên 1960, nay gọi là <b>khoá hai pha</b> (<span lang="en">two-phase lock</span>). Nó thừa nhận rằng quay <i>có thể</i> hữu ích, nhất là khi khoá sắp được nhả. Pha một: quay một lúc, hy vọng chiếm được khoá. Không được thì sang pha hai: luồng gọi được cho ngủ và chỉ được đánh thức khi khoá rảnh. Khoá Linux ở trên là một dạng như vậy nhưng chỉ quay một lần; dạng tổng quát có thể quay trong một khoảng thời gian cố định rồi mới dùng futex để ngủ.<span class="cite"><a href="#ref-1">1</a></span> Sách xếp đây vào loại <b>cách tiếp cận lai</b>: gộp hai ý tốt có thể cho ra một ý tốt hơn — nhưng có hay không còn tuỳ phần cứng, số luồng và khối lượng công việc; làm một khoá đa dụng tốt cho mọi trường hợp là một thách thức thật sự.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu người trong phòng sắp ra, đứng chờ ở cửa vài giây là nhanh nhất — khỏi phải đi ngủ rồi bị gọi dậy. Nhưng nếu chờ một lát mà vẫn chưa thấy ra, thì đi ngủ cho đỡ phí sức. <b>Nhớ nhé: khoá hai pha = chờ ngắn thì đứng, chờ lâu thì ngủ.</b></p>
+      <p class="en-only" lang="en">Linux's approach has the flavor of an old idea, going back at least to <b>Dahm Locks</b> in the early 1960s, now called the <b>two-phase lock</b>. It recognizes that spinning <i>can</i> be useful, especially if the lock is about to be released. Phase one: spin for a while, hoping to acquire the lock. If not, phase two: the caller is put to sleep and woken only when the lock becomes free. The Linux lock above is such a lock but spins only once; a generalization could spin for a fixed time before using futex support to sleep.<span class="cite"><a href="#ref-1">1</a></span> The book files this under <b>hybrid approaches</b>: combining two good ideas may yield a better one — but whether it does depends on the hardware, the number of threads and the workload; building a single general-purpose lock good for every case is a real challenge.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Danh mục tham khảo của sách ghi lại nguồn gốc: Dave Dahm trên Burroughs B5000 đã tạo ra cả khoá quay ("Buzz Locks") lẫn một khoá hai pha gọi là "Dahm Locks".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn đợi thang máy: đợi vài giây thì đứng; đợi lâu thì đi làm việc khác rồi quay lại.</span>
+        <span class="en-only" lang="en">The book's reference list records the origin: Dave Dahm, on the Burroughs B5000, created both spin locks ("Buzz Locks") and a two-phase lock called "Dahm Locks".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tổng kết của sách: khoá thật ngày nay được dựng bằng <i>một chút</i> hỗ trợ phần cứng — một lệnh mạnh hơn — cộng <i>một chút</i> hỗ trợ hệ điều hành — <code>park()</code>/<code>unpark()</code> trên Solaris hay futex trên Linux; chi tiết khác nhau và mã thật thường được tinh chỉnh kỹ.<span class="cite"><a href="#ref-1">1</a></span> Nhưng khoá mới giải một nửa bài toán đồng thời. Chương 30 mở đầu bằng nhận xét rằng khoá không phải nguyên thuỷ duy nhất ta cần: nhiều khi một luồng phải <i>chờ một điều kiện</i> trở thành đúng — chẳng hạn chờ luồng con kết thúc — và đó là việc của biến điều kiện.<span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Then chắc nhờ phần cứng, người chờ được nghỉ nhờ hệ điều hành. Nhưng đôi khi ta không chờ "phòng trống" mà chờ "việc gì đó xong" — đó là chuyện của chương sau. <b>Nhớ nhé: khoá lo "mỗi lần một người"; chờ một điều kiện là việc khác.</b></p>
+    <p class="en-only" lang="en">The book's summary: real locks today are built from <i>some</i> hardware support — a more powerful instruction — plus <i>some</i> OS support — <code>park()</code>/<code>unpark()</code> on Solaris or futex on Linux; details differ and real code is usually highly tuned.<span class="cite"><a href="#ref-1">1</a></span> But locks solve only half the concurrency problem. Chapter 30 opens by observing that locks are not the only primitive we need: often a thread must <i>wait for a condition</i> to become true — say, for a child thread to finish — and that is the job of condition variables.<span class="cite"><a href="#ref-3">3</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Khoá đã đúng thì cũng công bằng”</span>
+          <span class="en-only" lang="en">“A correct lock is also a fair lock”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> đã bảo đảm loại trừ tương hỗ thì mọi luồng chờ rồi sẽ tới lượt.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> khoá quay test-and-set đúng nhưng không bảo đảm công bằng — dưới tranh chấp một luồng có thể quay mãi. Phải tới khoá vé (fetch-and-add) mới có bảo đảm tiến triển cho mọi luồng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> once mutual exclusion is guaranteed, every waiter eventually gets its turn.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the test-and-set spin lock is correct but gives no fairness guarantee — under contention a thread may spin forever. Only the ticket lock (fetch-and-add) ensures progress for all threads.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Quay luôn là lãng phí”</span>
+          <span class="en-only" lang="en">“Spinning is always wasteful”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> một khoá tốt không bao giờ nên quay.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trên nhiều CPU với đoạn găng ngắn, quay chờ khoá do CPU khác giữ không phí bao nhiêu và có thể hiệu quả; khoá hai pha cố ý quay trước khi ngủ, vì quay hữu ích khi khoá sắp được nhả. Ngay khoá có hàng đợi cũng vẫn quay — nhưng chỉ trên <code>guard</code>, trong vài lệnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a good lock should never spin.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> on multiple CPUs with short critical sections, spinning for a lock held on another processor wastes few cycles and can be effective; the two-phase lock spins on purpose before sleeping, because spinning helps when the lock is about to be released. Even the queue lock still spins — but only on <code>guard</code>, for a few instructions.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Bỏ khoá quay là hết đảo ngược ưu tiên”</span>
+          <span class="en-only" lang="en">“Avoid spin locks and priority inversion goes away”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> đảo ngược ưu tiên chỉ là hệ quả của việc quay.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> với ba luồng, luồng ưu tiên cao nhất vẫn có thể kẹt chờ luồng thấp nhất trong khi luồng ưu tiên giữa chiếm CPU, dù không có khoá quay. Cách chữa tổng quát là thừa kế ưu tiên, hoặc cho mọi luồng cùng ưu tiên.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> priority inversion is merely a side effect of spinning.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> with three threads, the highest-priority one can still be stuck waiting on the lowest while the middle one owns the CPU, with no spin lock involved. The general fix is priority inheritance, or giving all threads equal priority.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cách dựng một cái khoá</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you can build a lock</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể tự đóng vai "bộ lập lịch độc ác" mà sách đề nghị: chỉ ra một chuỗi ngắt làm hỏng một khoá, và giải thích vì sao khoá thật cần cả phần cứng lẫn hệ điều hành.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can play the "malicious scheduler" the book recommends: point to an interrupt sequence that breaks a lock, and explain why real locks need both hardware and the OS.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Ba trục đánh giá một khoá là gì, và với trục hiệu năng cần xét những tình huống nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao tắt ngắt đạt trục đúng trên một CPU mà vẫn bị loại làm giải pháp đa dụng?</p>
+      </li>
+      <li>
+        <p>Hãy dựng một chuỗi xen kẽ khiến khoá dùng một biến cờ và load/store thường để hai luồng cùng vào đoạn găng.</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao thuật toán Peterson chạy được chỉ với load/store, mà lại hỏng trên phần cứng hiện đại?</p>
+      </li>
+      <li>
+        <p>Test-and-set, compare-and-swap, LL/SC và fetch-and-add — mỗi lệnh làm gì nguyên tử, và dựng khoá bằng nó thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: khoá vé bảo đảm điều gì mà khoá quay test-and-set không bảo đảm, và nó vẫn còn thiếu điều gì?</p>
+      </li>
+      <li>
+        <p>Vì sao yield giảm phí so với quay nhưng chưa đủ? Hàng đợi với <code>park()</code>/<code>unpark()</code> sửa được những gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cuộc đua đánh thức/chờ xảy ra ở đâu, và <code>setpark()</code> hay futex chặn nó thế nào?</p>
+      </li>
+      <li>
+        <p>Futex của Linux dùng một số nguyên duy nhất để mã hoá những gì, và tối ưu cho trường hợp nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: khoá hai pha đánh cược vào điều gì, và khi nào cuộc đánh cược ấy thua?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Một cái then tốt cần đạt ba điều gì?</p></li>
+      <li><p>Vì sao tấm biển "trống / có người" lật bằng tay để hai người cùng lọt vào?</p></li>
+      <li><p>Lệnh "xem và cài then trong một nhịp" giúp gì? Bốc số thứ tự thêm được điều gì?</p></li>
+      <li><p>Vì sao ngồi nghỉ chờ gọi tên tốt hơn đứng gõ cửa liên tục?</p></li>
+      <li><p>Khi nào nên đứng chờ ở cửa, khi nào nên đi ngủ?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>What are the three axes for judging a lock, and which cases does the performance axis consider?</p></li>
+      <li><p>Construct an interleaving in which a flag-based lock using plain loads and stores lets two threads into the critical section.</p></li>
+      <li><p>Test-and-set, compare-and-swap, LL/SC and fetch-and-add — what does each do atomically, and how do you build a lock with it?</p></li>
+      <li><p>Why does yield reduce waste versus spinning but still fall short? What does a queue with <code>park()</code>/<code>unpark()</code> fix?</p></li>
+      <li><p>What does Linux's futex encode in a single integer, and which case does it optimize for?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Một cái khoá là lời hứa rằng đoạn găng sẽ chạy <span class="closing-accent">như thể là một lệnh nguyên tử</span>. Giữ lời hứa ấy cần <span class="closing-accent">một lệnh phần cứng đọc-và-ghi trong một nhịp</span> để khoá đúng, và <span class="closing-accent">một hệ điều hành cho luồng chờ được ngủ</span> để khoá không phí — còn công bằng thì phải được thiết kế vào, nó không tự đến.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cái then hứa rằng <span class="closing-accent">mỗi lần chỉ một người</span>. Để giữ lời hứa, cần <span class="closing-accent">một động tác "xem và cài" không thể cắt đôi</span>, và <span class="closing-accent">một người giữ sổ gọi tên</span> để người chờ khỏi đứng gõ cửa. <b>Nhớ nhé: then chắc nhờ phần cứng, chờ nhẹ nhàng nhờ hệ điều hành, công bằng nhờ xếp hàng.</b></p>
+    <p class="en-only" lang="en">A lock is a promise that a critical section will run <span class="closing-accent">as if it were a single atomic instruction</span>. Keeping that promise takes <span class="closing-accent">a hardware instruction that reads and writes in one stroke</span> to make the lock correct, and <span class="closing-accent">an OS that lets waiters sleep</span> to keep it from wasting time — while fairness has to be designed in; it does not come for free.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-26-concurrency-an-introduction.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 26 · Đồng thời: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 26 · Concurrency: An Introduction</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-30-condition-variables.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 30 · Biến điều kiện</span>
+    <span class="nav-title en-only" lang="en">Chapter 30 · Condition Variables</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 28, “Locks”, trang 315–336 (phần II · Concurrency). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; tệp PDF trực tuyến hiện là bản 1.10 (tháng 11/2023), những chỗ khác với bản 1.00 được ghi trong lớp <b>Đầy đủ</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 28, “Locks”, pp. 315–336 (Part II · Concurrency). The book is free online, one PDF per chapter; the online PDF is currently version 1.10 (November 2023), and places where it differs from v1.00 are noted in the <b>Đầy đủ</b> (deep) layer.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này — kể cả việc gom chương thành ba cụm khái niệm; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (phòng thay đồ, tấm biển, bốc số ở ngân hàng, người giữ sổ) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own — including the grouping of the chapter into three concept clusters; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the changing room, the sign, the bank queue ticket, the record-keeper) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 28 “Locks” (per-chapter PDF, served online as v1.10; includes the chapter's own references to Dijkstra, Peterson, Mellor-Crummey &amp; Scott, Lauer, Mayer on the B5000, Reeves, and glibc nptl). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 30 “Condition Variables” (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“futex(2) — Linux manual page” (fast user-space locking; the futex word). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man2/futex.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/futex.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“FUTEX_WAIT(2const) — Linux manual page” (atomic compare-and-sleep; preventing lost wake-ups). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Glenn E. Reeves, “What Really Happened on Mars?” — account of the Mars Pathfinder priority-inversion resets, hosted on the OSTEP site (cited by the book as [R97]). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/Citations/mars.html" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/Citations/mars.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">John M. Mellor-Crummey &amp; Michael L. Scott, “Algorithms for Scalable Synchronization on Shared-Memory Multiprocessors”, <i>ACM TOCS</i> 9(1), February 1991 (cited by the book as [MS91]). — <a href="https://www.cs.rochester.edu/u/scott/papers/1991_TOCS_synch.pdf" target="_blank" rel="noopener noreferrer">cs.rochester.edu/u/scott/papers/1991_TOCS_synch.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“Peterson's algorithm”, Wikipedia (two-process original, 1981; failure on modern hardware without memory barriers). — <a href="https://en.wikipedia.org/wiki/Peterson%27s_algorithm" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Peterson's_algorithm</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">“pthread_mutex_lock(3p) — POSIX Programmer's Manual” (lock, trylock, unlock semantics). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man3/pthread_mutex_lock.3p.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man3/pthread_mutex_lock.3p.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-26-concurrency-an-introduction.html">chapter 26</a>
+      <a href="chapter-30-condition-variables.html">chapter 30</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

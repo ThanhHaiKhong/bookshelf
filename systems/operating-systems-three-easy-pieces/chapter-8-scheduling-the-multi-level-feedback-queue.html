@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 8 · Lập lịch: Hàng đợi phản hồi đa mức (MLFQ) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 8 “Scheduling: The Multi-Level Feedback Queue” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): lập lịch không có hiểu biết trước, hai luật nền độ ưu tiên + luân phiên, đổi độ ưu tiên và xấp xỉ SJF, ba lỗ hổng (bỏ đói, lừa bộ lập lịch, đổi hành vi), nâng ưu tiên định kỳ, kế toán theo phần được cấp, hằng số bùa chú, Solaris TS, FreeBSD decay-usage và nice. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.08";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 8 · Scheduling: The Multi-Level Feedback Queue</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 8 · Lập lịch — hàng đợi phản hồi đa mức (MLFQ)</span>
+      <span class="en-only" lang="en">Chapter 8 · Scheduling: The Multi-Level Feedback Queue</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Lập lịch khi không biết trước tương lai: để bộ lập lịch tự học từ lịch sử</span>
+      <span class="easy-only">Chia lượt cho các chương trình khi không biết việc nào dài, việc nào ngắn</span>
+      <span class="en-only" lang="en">Scheduling without knowing the future: let the scheduler learn from history</span>
+    </h1>
+
+    <p class="standard-copy">Chương trước để lại một nghịch lý: <span lang="en">SJF</span>/<span lang="en">STCF</span> tối ưu <i>thời gian hoàn tất</i> (<span lang="en">turnaround time</span>) nhưng đòi biết trước mỗi việc chạy bao lâu — điều hệ điều hành gần như không bao giờ biết; còn <span lang="en">Round Robin</span> cho <i>thời gian phản hồi</i> (<span lang="en">response time</span>) tốt nhưng lại tệ cho thời gian hoàn tất.<span class="cite"><a href="#ref-1">1</a></span> Chương 8 giới thiệu lời giải kinh điển: <b>hàng đợi phản hồi đa mức</b> (<span lang="en">Multi-Level Feedback Queue</span>, MLFQ), do Corbató và cộng sự mô tả lần đầu năm 1962 trong hệ <span lang="en">Compatible Time-Sharing System</span> (CTSS) — công trình mà cùng với Multics đã đưa Corbató tới giải Turing.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Hai tác giả dựng MLFQ từng bước: hai luật nền, một lần thử đổi độ ưu tiên, rồi vá dần ba lỗ hổng cho tới bộ năm luật cuối cùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một quầy phục vụ có nhiều hàng người xếp theo "mức ưu tiên". Người phục vụ không biết ai cần việc nhanh, ai cần việc lâu. Vậy nên ai mới đến cũng được xếp vào hàng ưu tiên nhất; ai cứ chiếm quầy lâu thì dần bị chuyển xuống hàng thấp hơn; và thỉnh thoảng, mọi người được mời lên lại hàng đầu cho công bằng. Đó chính là MLFQ. <b>Nhớ nhé: MLFQ đoán tương lai của một chương trình bằng cách nhìn nó đã cư xử ra sao.</b></p>
+    <p class="en-only" lang="en">The previous chapter left a paradox: SJF/STCF optimise <i>turnaround time</i> but require knowing in advance how long each job runs — which the OS almost never knows; Round Robin gives good <i>response time</i> but is terrible for turnaround.<span class="cite"><a href="#ref-1">1</a></span> Chapter 8 introduces the classic answer: the <b>Multi-Level Feedback Queue</b> (MLFQ), first described by Corbató et al. in 1962 in the Compatible Time-Sharing System (CTSS) — work that, together with Multics, led to Corbató's Turing Award.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The authors build MLFQ step by step: two basic rules, a first attempt at changing priority, then patches for three flaws until the final set of five rules.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Điểm đáng chú ý về phương pháp: chương không trình bày MLFQ như một thiết kế hoàn chỉnh rơi từ trên xuống, mà như một chuỗi "Attempt #1, #2, #3" — mỗi lần thử bị phản ví dụ đánh đổ rồi được sửa. Cách kể này dạy một thói quen thiết kế hệ thống: đề xuất luật, tìm cách phá nó "một cách xảo quyệt nhất có thể", rồi vá. Giải Turing của Corbató được trao năm 1990.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">A methodological point: the chapter does not present MLFQ as a finished design handed down from above, but as a sequence of "Attempt #1, #2, #3" — each attempt knocked down by a counter-example and then repaired. The telling teaches a systems-design habit: propose a rule, try to break it "as deviously as you can", then patch. Corbató's Turing Award was conferred in 1990.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> không cần biết trước độ dài công việc, một bộ lập lịch vẫn có thể vừa phản hồi nhanh vừa hoàn tất tốt nếu nó <i>quan sát hành vi</i> của từng việc và dùng lịch sử để đoán tương lai — giả định mọi việc là ngắn, hạ dần những việc dùng hết phần CPU được cấp, và định kỳ nâng tất cả lên lại để không ai bị bỏ đói.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> không biết việc nào dài, ta cứ coi mọi việc là ngắn và cho chạy trước; việc nào hoá ra dài thì tự lộ diện và bị xếp xuống; thỉnh thoảng ta "làm mới" để ai cũng có lượt. <b>Nhớ nhé: nhìn quá khứ để đoán tương lai — đó là trái tim của MLFQ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> without knowing job lengths in advance, a scheduler can still deliver both fast response and good turnaround if it <i>observes each job's behaviour</i> and uses history to predict the future — assume every job is short, demote those that use up their CPU allotment, and periodically boost everyone back up so no job starves.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: MLFQ ở trung tâm, với ba nhóm luật — luật 1 và 2 chọn việc theo độ ưu tiên và chạy luân phiên trong cùng mức; luật 3 và 4 đặt việc mới ở mức cao nhất và hạ mức khi dùng hết phần thời gian; luật 5 định kỳ nâng mọi việc lên mức cao nhất. Diagram: MLFQ at the centre with three rule groups — rules 1 and 2 pick by priority and round-robin within a level; rules 3 and 4 place new jobs at the top and demote them once their allotment is used; rule 5 periodically boosts every job to the top.">
+    <div class="core">
+      <b>MLFQ</b>
+      <small class="standard-copy">Nhiều hàng đợi theo mức ưu tiên; độ ưu tiên thay đổi theo hành vi quan sát được</small>
+      <small class="easy-only">Nhiều hàng xếp theo mức ưu tiên, ai cư xử sao thì được xếp vậy</small>
+      <small class="en-only" lang="en">Many priority queues; priority changes with observed behaviour</small>
+    </div>
+
+    <div class="node">
+      <b>Rules 1–2 · priority + RR</b>
+      <small class="standard-copy">Mức cao chạy trước; cùng mức thì chạy luân phiên</small>
+      <small class="easy-only">Hàng cao được phục vụ trước; cùng hàng thì lần lượt</small>
+      <small class="en-only" lang="en">Higher level runs first; same level runs round-robin</small>
+    </div>
+
+    <div class="node">
+      <b>Rules 3–4 · start high, demote</b>
+      <small class="standard-copy">Việc mới vào mức cao nhất; dùng hết phần thời gian thì xuống một mức</small>
+      <small class="easy-only">Mới đến thì lên đầu; chiếm quầy lâu thì xuống hàng dưới</small>
+      <small class="en-only" lang="en">New jobs enter at the top; using up the allotment demotes one level</small>
+    </div>
+
+    <div class="node">
+      <b>Rule 5 · priority boost</b>
+      <small class="standard-copy">Sau mỗi chu kỳ S, đưa mọi việc lên lại mức cao nhất</small>
+      <small class="easy-only">Thỉnh thoảng mời tất cả lên hàng đầu lại</small>
+      <small class="en-only" lang="en">After each period S, move every job back to the top</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#basic-rules">
+    <span>01</span>
+    <b class="standard-copy">Bài toán và hai luật nền: độ ưu tiên + luân phiên</b>
+    <b class="easy-only">Nhiều hàng đợi và ai được chạy trước</b>
+    <b class="en-only" lang="en">The problem and two basic rules: priority + round robin</b>
+  </a>
+  <a href="#changing-priority">
+    <span>02</span>
+    <b class="standard-copy">Lần thử #1: đổi độ ưu tiên — và ba lỗ hổng</b>
+    <b class="easy-only">Lên hàng, xuống hàng — và ba chỗ hỏng</b>
+    <b class="en-only" lang="en">Attempt #1: changing priority — and three flaws</b>
+  </a>
+  <a href="#boost-accounting">
+    <span>03</span>
+    <b class="standard-copy">Lần thử #2 và #3: nâng ưu tiên định kỳ và kế toán tốt hơn</b>
+    <b class="easy-only">Làm mới định kỳ và ghi sổ cho chặt</b>
+    <b class="en-only" lang="en">Attempts #2 and #3: priority boost and better accounting</b>
+  </a>
+  <a href="#tuning">
+    <span>04</span>
+    <b class="standard-copy">Tinh chỉnh MLFQ và các hệ thống thật</b>
+    <b class="easy-only">Chỉnh núm vặn và MLFQ ngoài đời</b>
+    <b class="en-only" lang="en">Tuning MLFQ and real systems</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="basic-rules" aria-labelledby="basic-rules-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="basic-rules-title">
+      <span class="standard-copy">Lập lịch không có hiểu biết hoàn hảo — và hai luật nền của MLFQ</span>
+      <span class="easy-only">Chia lượt khi không biết trước — và hai luật đầu tiên</span>
+      <span class="en-only" lang="en">Scheduling without perfect knowledge — and MLFQ's two basic rules</span>
+    </h2>
+    <p class="standard-copy">"Mấu chốt" (<span lang="en">crux</span>) của chương được phát biểu rõ: làm sao thiết kế một bộ lập lịch vừa giảm thời gian phản hồi cho các việc tương tác, vừa giảm thời gian hoàn tất, mà <i>không có hiểu biết trước</i> về độ dài công việc?<span class="cite"><a href="#ref-1">1</a></span> Câu trả lời của MLFQ bắt đầu bằng một cấu trúc: nhiều hàng đợi riêng biệt, mỗi hàng ứng với một mức ưu tiên; tại mỗi thời điểm, một việc sẵn sàng chạy nằm trên đúng một hàng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Máy tính có rất nhiều chương trình muốn chạy, nhưng nó không biết chương trình nào sẽ xong nhanh. Ý tưởng đầu tiên: chia các chương trình vào nhiều hàng, hàng trên được ưu tiên hơn hàng dưới. <b>Nhớ nhé: mỗi chương trình đang chờ chỉ đứng ở một hàng duy nhất.</b></p>
+    <p class="en-only" lang="en">The chapter's crux is stated plainly: how can we design a scheduler that minimises response time for interactive jobs while also minimising turnaround time, <i>without a priori knowledge</i> of job length?<span class="cite"><a href="#ref-1">1</a></span> MLFQ's answer starts with a structure: a number of distinct queues, each assigned a priority level; at any given time, a ready job sits on exactly one queue.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>MLFQ</b> là bộ lập lịch có <i>nhiều mức</i> hàng đợi và dùng <i>phản hồi</i> (<span lang="en">feedback</span>) — tức hành vi quan sát được của mỗi việc — để quyết định độ ưu tiên của nó. Thay vì gán độ ưu tiên cố định, MLFQ thay đổi độ ưu tiên dựa trên cách việc đó cư xử khi chạy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> "Đa mức" là có nhiều hàng; "phản hồi" là máy nhìn xem chương trình cư xử thế nào rồi đổi hàng cho nó. <b>Nhớ nhé: tên gọi MLFQ đã nói hết cách nó làm việc.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>MLFQ</b> is a scheduler with <i>multiple levels</i> of queues that uses <i>feedback</i> — each job's observed behaviour — to determine its priority. Instead of assigning a fixed priority, MLFQ varies a job's priority based on how it behaves while running.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Luật 1: Ưu tiên(A) &gt; Ưu tiên(B)<br>&nbsp;&nbsp;→ A chạy, B không<br>Luật 2: Ưu tiên(A) = Ưu tiên(B)<br>&nbsp;&nbsp;→ A và B chạy luân phiên (RR)</p>
+      <p class="easy-only">hàng cao hơn → được chạy trước<br>cùng một hàng → chia lượt đều nhau</p>
+      <p class="en-only" lang="en">Rule 1: Priority(A) &gt; Priority(B)<br>&nbsp;&nbsp;→ A runs (B doesn't)<br>Rule 2: Priority(A) = Priority(B)<br>&nbsp;&nbsp;→ A &amp; B run in RR</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">priority queues</span>
+      <h3>
+        <span class="standard-copy">Luật 1 — mức cao hơn luôn thắng</span>
+        <span class="easy-only">Hàng trên luôn được phục vụ trước</span>
+        <span class="en-only" lang="en">Rule 1 — the higher level always wins</span>
+      </h3>
+      <p class="standard-copy">MLFQ chọn việc theo độ ưu tiên: việc ở hàng cao hơn được chạy. Hình 8.1 của sách vẽ tám hàng Q1–Q8: hai việc A và B ở mức cao nhất, C ở giữa, D ở thấp nhất. Chỉ với hai luật nền, bộ lập lịch sẽ chỉ luân phiên giữa A và B — còn C và D "thậm chí không bao giờ được chạy", như tác giả đùa là "thật phẫn nộ!".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống thang máy ưu tiên: ai ở hàng trên thì được đi trước, hàng dưới phải chờ. Nếu hàng trên không bao giờ hết người, hàng dưới chờ mãi. <b>Nhớ nhé: chỉ có luật 1 thì người ở hàng dưới có thể đợi vô tận.</b></p>
+      <p class="en-only" lang="en">MLFQ picks by priority: a job on a higher queue is chosen to run. The book's Figure 8.1 draws eight queues Q1–Q8: jobs A and B at the top, C in the middle, D at the bottom. With only the two basic rules, the scheduler would just alternate between A and B — poor C and D "would never even get to run", which the authors jokingly call "an outrage!".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ảnh chụp tĩnh ở Hình 8.1 chưa nói lên cách MLFQ vận hành — tác giả nhấn mạnh rằng điều cần hiểu là độ ưu tiên <i>thay đổi theo thời gian</i> ra sao.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một bức ảnh chụp các hàng chưa đủ — điều quan trọng là người ta di chuyển giữa các hàng thế nào.</span>
+        <span class="en-only" lang="en">The static snapshot in Figure 8.1 does not show how MLFQ works — the authors stress that what matters is how priority <i>changes over time</i>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">round robin within a level</span>
+      <h3>
+        <span class="standard-copy">Luật 2 — cùng mức thì luân phiên</span>
+        <span class="easy-only">Cùng hàng thì chia lượt đều</span>
+        <span class="en-only" lang="en">Rule 2 — same level, take turns</span>
+      </h3>
+      <p class="standard-copy">Một hàng có thể chứa nhiều việc cùng độ ưu tiên; khi đó MLFQ đơn giản dùng <span lang="en">round-robin</span> giữa chúng. Ở bản tóm tắt cuối chương, luật 2 được làm rõ thêm: việc cùng mức chạy luân phiên với <i>lát thời gian</i> (<span lang="en">time slice</span>, hay <span lang="en">quantum</span>) của chính hàng đó — chi tiết quan trọng vì mỗi hàng có thể có lát thời gian khác nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong cùng một hàng, mỗi người được dùng quầy một lúc ngắn rồi nhường người kế, cứ thế xoay vòng. <b>Nhớ nhé: cùng hàng thì công bằng, xoay vòng.</b></p>
+      <p class="en-only" lang="en">More than one job may share a queue and thus the same priority; MLFQ then simply uses round-robin among them. The end-of-chapter summary refines Rule 2: same-priority jobs run round-robin using the <i>time slice</i> (quantum length) of that queue — an important detail, since each queue can have a different slice.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đây chính là <span lang="en">Round Robin</span> của Chương 7, giờ chỉ áp dụng <i>bên trong</i> từng mức thay vì cho toàn hệ thống.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Đây là cách "xoay vòng" bạn đã gặp ở chương trước, giờ dùng trong từng hàng.</span>
+        <span class="en-only" lang="en">This is Chapter 7's Round Robin, now applied <i>within</i> each level instead of across the whole system.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">learn from history</span>
+      <h3>
+        <span class="standard-copy">Học từ lịch sử — dùng quá khứ để đoán tương lai</span>
+        <span class="easy-only">Nhìn cách cư xử cũ để đoán cách cư xử mới</span>
+        <span class="en-only" lang="en">Learn from history — use the past to predict the future</span>
+      </h3>
+      <p class="standard-copy">Chìa khoá của MLFQ nằm ở cách đặt độ ưu tiên. Nếu một việc liên tục nhả CPU để chờ bàn phím, MLFQ giữ độ ưu tiên cao cho nó — đó là dáng dấp của một tiến trình tương tác; nếu một việc dùng CPU dày đặc trong thời gian dài, MLFQ hạ độ ưu tiên của nó.<span class="cite"><a href="#ref-1">1</a></span> Hộp "Tip: Learn From History" xếp MLFQ chung họ với bộ dự đoán rẽ nhánh phần cứng và các thuật toán cache — những cách tiếp cận hiệu quả khi công việc có các <i>pha</i> hành vi dự đoán được, nhưng có thể sai và đẩy hệ thống vào quyết định tệ hơn cả khi không biết gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một bạn hay trả lời nhanh rồi ngồi chờ thì được coi là "khách vội", được ưu tiên. Một bạn cứ chiếm quầy rất lâu thì bị coi là "việc dài", xếp xuống dưới. Cách đoán này thường đúng — nhưng không phải lúc nào cũng đúng. <b>Nhớ nhé: đoán theo quá khứ là mạnh, nhưng có thể đoán sai.</b></p>
+      <p class="en-only" lang="en">The key to MLFQ lies in how priorities are set. If a job repeatedly relinquishes the CPU while waiting for keyboard input, MLFQ keeps its priority high — that is how an interactive process behaves; if a job uses the CPU intensively for long periods, MLFQ reduces its priority.<span class="cite"><a href="#ref-1">1</a></span> The "Tip: Learn From History" box places MLFQ alongside hardware branch predictors and caching algorithms — approaches that work when jobs have predictable <i>phases</i> of behaviour, but can be wrong and drive a system to worse decisions than having no knowledge at all.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Cùng một mô thức "quá khứ dự báo tương lai" xuất hiện ở bộ dự đoán rẽ nhánh trong CPU và ở các thuật toán cache.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Điện thoại gợi ý từ bạn hay gõ cũng là "đoán theo thói quen cũ" — cùng một ý tưởng.</span>
+        <span class="en-only" lang="en">The same "past predicts future" pattern shows up in CPU branch predictors and in caching algorithms.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai mục tiêu kéo ngược nhau</span><span class="en-only" lang="en">Two goals pulling apart</span></h4>
+          <p><span class="vi-only">Thời gian hoàn tất được tối ưu bằng cách chạy việc ngắn trước (SJF/STCF), nhưng điều đó cần biết độ dài; thời gian phản hồi được tối ưu bằng <span lang="en">Round Robin</span>, nhưng điều đó làm hỏng thời gian hoàn tất. MLFQ không chọn một phía: nó dùng <i>độ ưu tiên học được</i> để xấp xỉ SJF cho việc ngắn, và chia sẻ đều cho việc dài.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Turnaround is optimised by running short jobs first (SJF/STCF), which needs job lengths; response time is optimised by Round Robin, which ruins turnaround. MLFQ picks neither side: it uses <i>learned priority</i> to approximate SJF for short jobs while sharing fairly among long ones.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Nhiều biến thể, một khung</span><span class="en-only" lang="en">Many variants, one frame</span></h4>
+          <p><span class="vi-only">Tác giả lưu ý rằng chi tiết của nhiều MLFQ thực tế khác nhau (dẫn bài tổng quan của Epema), nhưng phần lớn cách tiếp cận tương tự — nên chương mô tả "thuật toán cơ bản" thay vì một hiện thực cụ thể.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The authors note that the specifics of many implemented MLFQs differ (citing Epema's survey), but most approaches are similar — so the chapter describes the "basic algorithms" rather than one particular implementation.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Hai luật nền mới nói <i>ai chạy</i> khi độ ưu tiên đã có. Toàn bộ trí tuệ của MLFQ nằm ở câu hỏi tiếp theo: độ ưu tiên của một việc <i>thay đổi</i> thế nào trong suốt đời của nó?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Giờ ta biết hàng trên chạy trước. Câu hỏi kế: một chương trình được lên hàng, xuống hàng khi nào? <b>Nhớ nhé: bí quyết nằm ở việc đổi hàng.</b></p>
+    <p class="en-only" lang="en">The two basic rules only say <i>who runs</i> once priorities exist. All of MLFQ's intelligence lies in the next question: how does a job's priority <i>change</i> over its lifetime?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="changing-priority" aria-labelledby="changing-priority-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="changing-priority-title">
+      <span class="standard-copy">Lần thử #1: cứ coi mọi việc là ngắn — rồi để việc dài tự lộ diện</span>
+      <span class="easy-only">Ai mới đến cũng lên đầu — việc dài sẽ tự lộ ra</span>
+      <span class="en-only" lang="en">Attempt #1: assume every job is short — let long jobs reveal themselves</span>
+    </h2>
+    <p class="standard-copy">Khối công việc mà MLFQ nhắm tới là một hỗn hợp: các việc tương tác chạy ngắn (và hay nhả CPU), cùng các việc "<span lang="en">CPU-bound</span>" chạy dài, cần nhiều CPU nhưng không cần phản hồi nhanh. Lần thử đầu tiên thêm ba luật để điều chỉnh độ ưu tiên.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có hai kiểu chương trình: kiểu "hỏi–đáp nhanh" (như khi bạn gõ phím) và kiểu "cày lâu" (như tính toán nặng). Ta cần luật để phân biệt hai kiểu mà không cần hỏi trước. <b>Nhớ nhé: MLFQ phân biệt hai kiểu này bằng cách quan sát.</b></p>
+    <p class="en-only" lang="en">The workload MLFQ targets is a mix: short-running interactive jobs (which may frequently relinquish the CPU) and longer-running "CPU-bound" jobs that need a lot of CPU but where response time is not important. The first attempt adds three rules for adjusting priority.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Luật 3:</b> việc mới vào hệ thống được đặt ở mức ưu tiên cao nhất. <b>Luật 4a:</b> nếu việc dùng hết trọn một lát thời gian khi chạy, nó bị hạ một mức. <b>Luật 4b:</b> nếu việc nhả CPU trước khi lát thời gian hết, nó giữ nguyên mức.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mới đến thì lên hàng đầu. Dùng quầy hết lượt thì xuống một hàng. Tự rời quầy sớm thì giữ chỗ. <b>Nhớ nhé: dùng hết lượt là dấu hiệu "việc dài".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Rule 3:</b> when a job enters the system, it is placed at the highest priority. <b>Rule 4a:</b> if a job uses up an entire time slice while running, its priority is reduced by one level. <b>Rule 4b:</b> if a job gives up the CPU before the time slice is up, it stays at the same priority level.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">việc mới → mức cao nhất (L3)<br>dùng hết lát → xuống 1 mức (L4a)<br>nhả CPU sớm → giữ mức (L4b)<br>⇒ việc ngắn xong sớm ≈ SJF<br>⇒ việc dài chìm dần xuống đáy</p>
+      <p class="easy-only">mới đến → lên đầu<br>dùng hết lượt → xuống hàng<br>tự rời sớm → giữ chỗ</p>
+      <p class="en-only" lang="en">new job → top level (R3)<br>full slice used → down 1 level (R4a)<br>CPU released early → same level (R4b)<br>⇒ short jobs finish early ≈ SJF<br>⇒ long jobs sink to the bottom</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">approximating SJF</span>
+      <h3>
+        <span class="standard-copy">Giả định "có thể ngắn" — MLFQ xấp xỉ SJF</span>
+        <span class="easy-only">Cho mọi việc cơ hội làm "việc ngắn"</span>
+        <span class="en-only" lang="en">Assume "might be short" — MLFQ approximates SJF</span>
+      </h3>
+      <p class="standard-copy">Ví dụ 1 của sách: một việc chạy dài trong hệ ba hàng vào ở Q2, sau một lát 10 ms bị hạ xuống Q1, sau một lát nữa xuống Q0 và ở lại đó. Ví dụ 2: việc dài A đang chạy ở Q0 thì việc ngắn B đến tại T = 100; B được đặt ở hàng cao nhất và, vì chỉ cần 20 ms, nó hoàn tất trong hai lát trước khi chạm đáy; sau đó A chạy tiếp.<span class="cite"><a href="#ref-1">1</a></span> Bài học: không biết việc ngắn hay dài, MLFQ <i>giả định trước</i> rằng nó có thể ngắn và cho ưu tiên cao; nếu thật sự ngắn, nó xong nhanh; nếu không, nó từ từ chìm xuống và "tự chứng minh" là việc dài kiểu <span lang="en">batch</span>. Theo cách đó, MLFQ xấp xỉ SJF.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một người mới đến quầy được phục vụ ngay. Nếu chỉ cần hỏi một câu, họ xong và đi luôn. Nếu cần làm thủ tục rất dài, họ sẽ dần bị chuyển xuống hàng sau để người khác được phục vụ. <b>Nhớ nhé: không cần hỏi ai "bạn cần bao lâu" — cứ để thời gian trả lời.</b></p>
+      <p class="en-only" lang="en">The book's Example 1: a long-running job in a three-queue system enters at Q2, drops to Q1 after a single 10 ms slice, drops to Q0 after another slice, and stays there. Example 2: long job A is running in Q0 when short job B arrives at T = 100; B is placed in the top queue and, needing only 20 ms, completes in two slices before reaching the bottom; then A resumes.<span class="cite"><a href="#ref-1">1</a></span> The lesson: not knowing whether a job is short or long, MLFQ <i>first assumes</i> it might be short and gives it high priority; if it really is short, it finishes quickly; if not, it slowly moves down and "proves itself" a long-running, batch-like process. In this manner MLFQ approximates SJF.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hình 8.2 và 8.3 của sách vẽ đúng hai kịch bản này: một việc dài đơn độc trượt xuống từng bậc, và một việc ngắn chen vào rồi xong ngay ở các mức cao.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một lệnh gõ nhanh trong terminal trong lúc máy đang chạy việc nặng vẫn phản hồi ngay — đó là tinh thần này.</span>
+        <span class="en-only" lang="en">The book's Figures 8.2 and 8.3 plot exactly these two scenarios: a lone long job stepping down level by level, and a short job cutting in and finishing at the high levels.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">I/O and Rule 4b</span>
+      <h3>
+        <span class="standard-copy">Việc nhả CPU để chờ I/O thì không bị phạt</span>
+        <span class="easy-only">Rời quầy để chờ thì không bị xuống hàng</span>
+        <span class="en-only" lang="en">Jobs that yield for I/O are not penalised</span>
+      </h3>
+      <p class="standard-copy">Ý đồ của luật 4b rất đơn giản: một việc tương tác làm nhiều I/O (chờ bàn phím, chuột) sẽ nhả CPU trước khi lát thời gian hết, và ta không muốn phạt nó. Ví dụ 3 của sách: việc tương tác B chỉ cần CPU 1 ms rồi làm I/O, cạnh tranh với việc batch dài A; MLFQ giữ B ở mức cao nhất vì B liên tục nhả CPU — nhờ vậy đạt mục tiêu chạy việc tương tác nhanh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một người chạy ra ngoài lấy giấy tờ rồi quay lại không bị coi là "chiếm quầy" — họ giữ nguyên chỗ trong hàng. <b>Nhớ nhé: chờ bàn phím, chờ chuột thì không bị phạt.</b></p>
+      <p class="en-only" lang="en">Rule 4b's intent is simple: an interactive job doing a lot of I/O (waiting on keyboard or mouse) will relinquish the CPU before its slice is complete, and we don't wish to penalise it. The book's Example 3: interactive job B needs the CPU for only 1 ms before performing I/O, competing with long batch job A; MLFQ keeps B at the highest priority because B keeps releasing the CPU — achieving the goal of running interactive jobs quickly.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hình 8.4 của sách: một khối công việc trộn việc nặng I/O và việc nặng CPU.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trình soạn thảo vẫn gõ mượt khi máy đang nén một tệp lớn — việc gõ phím được giữ ở hàng cao.</span>
+        <span class="en-only" lang="en">The book's Figure 8.4: a workload mixing an I/O-intensive and a CPU-intensive job.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">starvation · gaming · phase change</span>
+      <h3>
+        <span class="standard-copy">Ba lỗ hổng: bỏ đói, lừa bộ lập lịch, và đổi tính nết</span>
+        <span class="easy-only">Ba chỗ hỏng của cách làm đầu tiên</span>
+        <span class="en-only" lang="en">Three flaws: starvation, gaming, and changing behaviour</span>
+      </h3>
+      <p class="standard-copy">Sau khi mời người đọc "dừng lại và nghĩ xảo quyệt nhất có thể", tác giả nêu ba lỗi nghiêm trọng. <b>Bỏ đói</b> (<span lang="en">starvation</span>): nếu có "quá nhiều" việc tương tác, chúng cộng lại chiếm hết CPU và việc dài không bao giờ được chạy. <b>Lừa bộ lập lịch</b> (<span lang="en">gaming the scheduler</span>): một chương trình khéo có thể phát một thao tác I/O vô nghĩa ngay trước khi hết lát, nhờ luật 4b giữ nguyên mức — làm đúng cách (ví dụ chạy 99% lát rồi mới nhả CPU), nó gần như độc chiếm CPU. <b>Đổi hành vi</b>: một việc đang <span lang="en">CPU-bound</span> có thể chuyển sang pha tương tác, nhưng với luật hiện tại nó đã kẹt ở đáy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cách đầu tiên có ba chỗ hỏng. Một: nếu quá nhiều khách "vội", khách "lâu" không bao giờ tới lượt. Hai: một khách gian có thể giả vờ rời quầy đúng trước khi hết lượt để giữ chỗ hàng đầu mãi. Ba: ai đã bị xuống hàng thì không lên lại được, kể cả khi họ đổi sang chỉ hỏi nhanh. <b>Nhớ nhé: luật tốt phải chịu được cả người gian lẫn người thay đổi.</b></p>
+      <p class="en-only" lang="en">After inviting readers to "pause and think as deviously as you can", the authors name three serious flaws. <b>Starvation</b>: if there are "too many" interactive jobs, they combine to consume all CPU time and long-running jobs never run. <b>Gaming the scheduler</b>: a clever program can issue a pointless I/O just before its slice ends, keeping its level under Rule 4b — done right (e.g., running for 99% of a slice before relinquishing the CPU), it could nearly monopolise the CPU. <b>Changing behaviour</b>: a CPU-bound job may transition to an interactive phase, but under the current rules it is stuck at the bottom.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hộp "Tip: Scheduling Must Be Secure From Attack" mở rộng ý này sang trung tâm dữ liệu hiện đại: khi người dùng khắp thế giới chia sẻ CPU, bộ nhớ, mạng và lưu trữ, một chính sách lập lịch thiết kế ẩu cho phép một người gây hại cho người khác — nên chính sách lập lịch là một phần của an ninh hệ thống.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trên máy chủ dùng chung, một người "lách luật" lập lịch có thể làm chậm cả nghìn người khác.</span>
+        <span class="en-only" lang="en">The "Tip: Scheduling Must Be Secure From Attack" box extends this to the modern datacenter: when users worldwide share CPUs, memory, networks and storage, a carelessly designed scheduling policy lets one user harm others — so scheduling policy is part of a system's security.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Lỗ hổng nằm ở đâu, chính xác</span><span class="en-only" lang="en">Where exactly the hole is</span></h4>
+          <p><span class="vi-only">Luật 4a/4b đo hành vi <i>trên từng lát</i> và quên ngay sau đó. Một kẻ tấn công chỉ cần không bao giờ dùng trọn một lát là không bao giờ bị hạ mức — dù tổng CPU nó tiêu thụ là khổng lồ. Thủ phạm, như chương nói ở phần sau, chính là việc cho phép giữ độ ưu tiên chỉ nhờ nhả CPU trước khi lát hết.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Rules 4a/4b measure behaviour <i>per slice</i> and then forget. An attacker that simply never uses a full slice is never demoted — however much total CPU it consumes. The culprit, as the chapter later says, is letting a job retain its priority merely by relinquishing the CPU before the slice expires.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Một nguyên lý rộng hơn</span><span class="en-only" lang="en">A broader principle</span></h4>
+          <p><span class="vi-only">Hộp tip dẫn một công trình của chính nhóm tác giả về lập lịch yêu cầu I/O trong hệ lưu trữ phân tán: không cẩn thận thì một người dùng đơn lẻ có thể độc chiếm tài nguyên. Lập lịch không chỉ là chuyện hiệu năng mà còn là chuyện cô lập giữa các bên.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The tip cites the authors' own group's work on scheduling I/O requests in distributed storage systems: without care, a single user can monopolise resources. Scheduling is not only about performance but about isolation between parties.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">MLFQ cơ bản đã làm khá tốt: chia CPU công bằng giữa việc dài và để việc ngắn hay việc nặng I/O chạy nhanh. Nhưng ba lỗ hổng trên buộc phải sửa luật — và hai lần thử tiếp theo vá chúng bằng hai ý tưởng riêng biệt.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cách đầu tiên dùng được, nhưng còn hở. Hai sửa chữa tiếp theo sẽ bịt các chỗ hở ấy. <b>Nhớ nhé: thiết kế tốt là thiết kế đã bị thử phá nhiều lần.</b></p>
+    <p class="en-only" lang="en">Basic MLFQ already does a fairly good job: sharing the CPU fairly among long jobs and letting short or I/O-intensive jobs run quickly. But the three flaws force a change of rules — and the next two attempts patch them with two separate ideas.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="boost-accounting" aria-labelledby="boost-accounting-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="boost-accounting-title">
+      <span class="standard-copy">Nâng ưu tiên định kỳ chống bỏ đói; kế toán theo tổng phần được cấp chống gian lận</span>
+      <span class="easy-only">Làm mới định kỳ để không ai bị bỏ quên; ghi sổ tổng để không ai gian được</span>
+      <span class="en-only" lang="en">Periodic boosting against starvation; allotment accounting against gaming</span>
+    </h2>
+    <p class="standard-copy">Lần thử #2 thêm luật 5 để trị bỏ đói và hành vi thay đổi; lần thử #3 gộp luật 4a và 4b thành một luật 4 mới để trị gian lận. Kết quả là bộ năm luật mà tác giả chép lại ở cuối chương.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai sửa chữa: một là "thỉnh thoảng cho mọi người lên hàng đầu lại", hai là "đếm tổng thời gian mỗi người đã dùng quầy ở mỗi hàng". <b>Nhớ nhé: hai sửa chữa, mỗi cái bịt một kiểu lỗ hổng.</b></p>
+    <p class="en-only" lang="en">Attempt #2 adds Rule 5 to cure starvation and changing behaviour; Attempt #3 merges Rules 4a and 4b into a new Rule 4 to cure gaming. The result is the five-rule set the authors reproduce at the end of the chapter.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Luật 5 (<span lang="en">priority boost</span>):</b> sau một chu kỳ thời gian S, đưa mọi việc trong hệ thống lên hàng cao nhất. <b>Luật 4 (kế toán tốt hơn):</b> khi một việc đã dùng hết <i>phần thời gian được cấp</i> (<span lang="en">time allotment</span>) ở một mức — bất kể nó đã nhả CPU bao nhiêu lần — nó bị hạ một mức.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Luật 5: cứ định kỳ, ai cũng được lên hàng đầu lại. Luật 4: mỗi hàng cho bạn một "ngân sách" thời gian; tiêu hết là xuống hàng, dù bạn tiêu một lần hay chia nhỏ nhiều lần. <b>Nhớ nhé: tiêu hết ngân sách là xuống hàng, chia nhỏ cũng không thoát.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Rule 5 (priority boost):</b> after some time period S, move all the jobs in the system to the topmost queue. <b>Rule 4 (better accounting):</b> once a job uses up its <i>time allotment</i> at a given level — regardless of how many times it has given up the CPU — its priority is reduced by one level.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">L5: mỗi S → mọi việc lên mức cao nhất<br>&nbsp;&nbsp;⇒ không bỏ đói + đón việc đổi tính nết<br>L4: Σ CPU dùng ở mức này ≥ phần cấp<br>&nbsp;&nbsp;→ xuống 1 mức<br>&nbsp;&nbsp;⇒ một lần dài hay nhiều lần ngắn: như nhau</p>
+      <p class="easy-only">cứ mỗi chu kỳ → tất cả lên đầu<br>tiêu hết ngân sách → xuống hàng<br>(chia nhỏ cũng tính gộp)</p>
+      <p class="en-only" lang="en">R5: every S → all jobs to the top<br>&nbsp;&nbsp;⇒ no starvation + catches phase changes<br>R4: Σ CPU used at this level ≥ allotment<br>&nbsp;&nbsp;→ down 1 level<br>&nbsp;&nbsp;⇒ one long burst or many short ones: same</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">priority boost</span>
+      <h3>
+        <span class="standard-copy">Luật 5 — một luật giải hai bài</span>
+        <span class="easy-only">Làm mới định kỳ — một phép sửa, hai lợi ích</span>
+        <span class="en-only" lang="en">Rule 5 — one rule, two problems solved</span>
+      </h3>
+      <p class="standard-copy">Luật nâng ưu tiên giải cùng lúc hai vấn đề. Thứ nhất, tiến trình được đảm bảo không bị bỏ đói: ngồi ở hàng cao nhất, nó chia CPU kiểu luân phiên với các việc ưu tiên cao khác và rốt cuộc được phục vụ. Thứ hai, nếu một việc <span lang="en">CPU-bound</span> đã chuyển sang tương tác, nó được đối xử đúng sau khi được nâng. Hình 8.5 so sánh: không nâng, việc dài bị bỏ đói khi hai việc ngắn tới; nâng mỗi 50 ms (tác giả nói giá trị này "có lẽ quá nhỏ", chỉ dùng để minh hoạ), việc dài ít nhất vẫn tiến triển định kỳ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Định kỳ, người phục vụ hô "tất cả lên hàng đầu!". Người chờ lâu nhất cũng sẽ có lượt, và người nào đổi sang chỉ hỏi nhanh thì giờ được phục vụ nhanh. <b>Nhớ nhé: làm mới định kỳ chữa cả chuyện bị bỏ quên lẫn chuyện đổi tính nết.</b></p>
+      <p class="en-only" lang="en">The boost rule solves two problems at once. First, processes are guaranteed not to starve: sitting in the top queue, a job shares the CPU round-robin with other high-priority jobs and eventually receives service. Second, if a CPU-bound job has become interactive, it is treated properly once boosted. Figure 8.5 compares: without boosting, the long job starves once two short jobs arrive; boosting every 50 ms (a value the authors call "likely too small", used only for illustration), the long job at least makes periodic progress.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập mô phỏng cuối chương (<code>mlfq.py</code>) có cờ <code>-B</code> để đặt chu kỳ nâng và hỏi cần nâng thường xuyên thế nào để một việc dài nhận ít nhất 5% CPU khi lượng tử ở hàng cao nhất là 10 ms.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bạn có thể tự chạy mô phỏng của sách và chỉnh "bao lâu làm mới một lần" để xem kết quả thay đổi.</span>
+        <span class="en-only" lang="en">The end-of-chapter simulation homework (<code>mlfq.py</code>) has a <code>-B</code> flag to set the boost period and asks how often you must boost so a long job gets at least 5% of the CPU when the top queue's quantum is 10 ms.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">voo-doo constants</span>
+      <h3>
+        <span class="standard-copy">Chọn S bằng gì? — "hằng số bùa chú"</span>
+        <span class="easy-only">Bao lâu làm mới một lần? Không có đáp án sẵn</span>
+        <span class="en-only" lang="en">What should S be? — "voo-doo constants"</span>
+      </h3>
+      <p class="standard-copy">Thêm S lập tức đặt ra câu hỏi: S nên bằng bao nhiêu? John Ousterhout — nhà nghiên cứu hệ thống được kính trọng, người thầy hệ điều hành cũ của hai tác giả — từng gọi những giá trị như vậy là <i><span lang="en">voo-doo constants</span></i>, vì dường như cần chút ma thuật đen mới đặt đúng được. S đặt quá cao thì việc dài có thể bị bỏ đói; quá thấp thì việc tương tác không nhận đủ phần CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Làm mới quá thưa thì người chờ lâu vẫn đói; làm mới quá dày thì người hỏi nhanh lại bị chen lấn. Chọn con số vừa phải giống như nêm gia vị: phải thử mới biết. <b>Nhớ nhé: có những con số trong hệ thống chỉ chỉnh được bằng kinh nghiệm.</b></p>
+      <p class="en-only" lang="en">Adding S immediately raises the question: what should S be? John Ousterhout — a well-regarded systems researcher and the authors' former OS professor — used to call such values <i>voo-doo constants</i>, because they seemed to require some black magic to set correctly. Set S too high and long jobs could starve; too low and interactive jobs may not get a proper share of the CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">"Định luật Ousterhout" trong hộp tip: hệ quả thường gặp là một tệp cấu hình đầy giá trị mặc định mà quản trị viên dày dạn có thể chỉnh — nhưng thường để nguyên, nên ta chỉ còn hy vọng mặc định chạy tốt ngoài thực tế.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Các tệp cấu hình dài dằng dặc đầy số mặc định mà hầu như không ai sửa — đó là "hằng số bùa chú".</span>
+        <span class="en-only" lang="en">"Ousterhout's Law" in the tip box: the frequent result is a configuration file full of default values a seasoned administrator can tweak — but which are often left unmodified, leaving us to hope the defaults work well in the field.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">better accounting</span>
+      <h3>
+        <span class="standard-copy">Luật 4 mới — ghi sổ tổng, không quên giữa chừng</span>
+        <span class="easy-only">Ghi sổ tổng thời gian để không ai gian được</span>
+        <span class="en-only" lang="en">The new Rule 4 — keep a running tally, never forget</span>
+      </h3>
+      <p class="standard-copy">Thủ phạm của chuyện gian lận là luật 4a và 4b, vốn cho phép giữ ưu tiên chỉ nhờ nhả CPU trước khi lát hết. Lời giải là <b>kế toán CPU tốt hơn</b> ở mỗi mức: thay vì quên mất một tiến trình đã dùng bao nhiêu của lát, bộ lập lịch ghi lại; khi tiến trình dùng hết phần được cấp, nó bị hạ xuống — dùng trong một lần dài hay nhiều lần ngắn đều không quan trọng. Hình 8.6 cho thấy: với luật cũ, tiến trình gian lận chiếm lĩnh CPU; với luật 4 mới, bất kể hành vi I/O, nó vẫn từ từ trượt xuống và không giành được phần CPU bất công.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trước đây người phục vụ chỉ nhìn từng lượt: "lượt này bạn rời sớm, vậy giữ chỗ". Giờ họ ghi sổ: "ở hàng này bạn đã dùng tổng cộng bao nhiêu phút". Hết ngân sách là xuống hàng, mẹo rời quầy sớm hết tác dụng. <b>Nhớ nhé: ghi sổ tổng thì chia nhỏ không lừa được ai.</b></p>
+      <p class="en-only" lang="en">The culprit behind gaming is Rules 4a and 4b, which let a job retain its priority merely by relinquishing the CPU before the slice expires. The fix is <b>better accounting</b> of CPU time at each level: instead of forgetting how much of a slice a process used, the scheduler keeps track; once the process has used its allotment, it is demoted — whether it used it in one long burst or many small ones does not matter. Figure 8.6 shows: under the old rules, the gaming process dominates the CPU; under the new Rule 4, regardless of its I/O behaviour, it slowly moves down and cannot gain an unfair share.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bộ mô phỏng của sách, cờ <code>-S</code> bật lại luật 4a/4b cũ; một bài tập yêu cầu dựng khối công việc gian lận để giành 99% CPU trong một khoảng thời gian.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bạn có thể tự đóng vai "kẻ gian" trong mô phỏng của sách để thấy luật cũ hở ra sao.</span>
+        <span class="en-only" lang="en">In the book's simulator, the <code>-S</code> flag turns the old Rules 4a/4b back on; one exercise asks you to craft a gaming workload that grabs 99% of the CPU over an interval.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Lát" khác "phần được cấp"</span><span class="en-only" lang="en">"Slice" versus "allotment"</span></h4>
+          <p><span class="vi-only">Luật 4 mới chuyển đơn vị đo từ <i>lát thời gian</i> (một lần chạy liên tục) sang <i>phần thời gian được cấp</i> ở một mức (tổng cộng dồn qua nhiều lần chạy). Đây là thay đổi về <i>trạng thái</i>: bộ lập lịch phải nhớ thêm một con số cho mỗi tiến trình ở mỗi mức — cái giá nhỏ để đổi lấy khả năng chống gian lận.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The new Rule 4 shifts the unit of measurement from a <i>time slice</i> (one continuous run) to a level's <i>time allotment</i> (a running total across many runs). It is a change of <i>state</i>: the scheduler must remember one more number per process per level — a small price for resistance to gaming.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Hai luật, hai tác dụng phụ trợ nhau</span><span class="en-only" lang="en">Two rules that complement each other</span></h4>
+          <p><span class="vi-only">Luật 4 mới đẩy mọi việc ngốn CPU xuống dưới, kể cả việc "nguỵ trang"; luật 5 kéo tất cả lên lại theo chu kỳ. Một bên chống tham lam, một bên chống bỏ quên — cân bằng giữa chúng chính là chỗ các "hằng số bùa chú" như S và độ dài phần được cấp lên tiếng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The new Rule 4 pushes every CPU-hungry job down, disguised or not; Rule 5 pulls everyone back up periodically. One guards against greed, the other against neglect — and the balance between them is exactly where voo-doo constants such as S and the allotment length come into play.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây bộ luật đã đủ năm. Nhưng một MLFQ thật còn cần trả lời những câu hỏi kỹ thuật: bao nhiêu hàng, lát thời gian mỗi hàng dài bao nhiêu, nâng ưu tiên thường xuyên thế nào? Tác giả thừa nhận không có câu trả lời dễ dàng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta đã có đủ năm luật. Giờ đến phần "chỉnh núm vặn" cho hệ thống thật. <b>Nhớ nhé: luật đúng vẫn cần con số đúng.</b></p>
+    <p class="en-only" lang="en">The rule set now numbers five. But a real MLFQ still has to answer engineering questions: how many queues, how long a slice per queue, how often to boost? The authors admit there are no easy answers.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 4 ===================== -->
+<section class="section" id="tuning" aria-labelledby="tuning-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 04</span>
+      <span class="en-only" lang="en">Concept cluster 04</span>
+    </p>
+    <h2 id="tuning-title">
+      <span class="standard-copy">Tinh chỉnh MLFQ: lát thời gian theo mức, bảng tham số, công thức suy giảm và lời khuyên của người dùng</span>
+      <span class="easy-only">Chỉnh MLFQ cho máy thật</span>
+      <span class="en-only" lang="en">Tuning MLFQ: per-level slices, parameter tables, decay formulas, and user advice</span>
+    </h2>
+    <p class="standard-copy">Số hàng, độ dài lát mỗi hàng, tần suất nâng ưu tiên — theo tác giả, chỉ kinh nghiệm với khối công việc thực và việc tinh chỉnh dần mới đưa tới một cân bằng thoả đáng. Phần này điểm qua cách các hệ thống thật trả lời những câu hỏi ấy.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi hệ điều hành chỉnh MLFQ theo cách riêng: có hệ dùng bảng số, có hệ dùng công thức. <b>Nhớ nhé: cùng một ý tưởng, nhiều cách hiện thực.</b></p>
+    <p class="en-only" lang="en">Number of queues, slice length per queue, boost frequency — according to the authors, only experience with workloads and subsequent tuning lead to a satisfactory balance. This section surveys how real systems answer these questions.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Lời khuyên</b> (<span lang="en">advice</span>) là gợi ý mà người dùng hoặc quản trị viên cung cấp cho hệ điều hành; hệ điều hành không bắt buộc phải nghe, nhưng có thể tính đến để quyết định tốt hơn — ví dụ <code>nice</code> cho bộ lập lịch, <code>madvise</code> cho bộ quản lý bộ nhớ, và <span lang="en">informed prefetching and caching</span> cho hệ thống tệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> "Lời khuyên" là khi bạn nhắn với máy: "việc này không gấp đâu" hoặc "việc này quan trọng". Máy có thể nghe, có thể không. <b>Nhớ nhé: lời khuyên là gợi ý, không phải mệnh lệnh.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Advice</b> is a hint that users or administrators give the OS; the OS need not heed it, but may take it into account to make a better decision — e.g., <code>nice</code> for the scheduler, <code>madvise</code> for the memory manager, and informed prefetching and caching for the file system.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">mức cao: lát ngắn (≤ 10 ms) — việc tương tác<br>mức thấp: lát dài (hàng trăm ms) — việc CPU-bound<br>Solaris TS: 60 hàng · 20 ms → vài trăm ms · nâng ~1 s<br>FreeBSD 4.3: ưu tiên = f(CPU đã dùng, suy giảm)</p>
+      <p class="easy-only">hàng trên: lượt ngắn, đổi người nhanh<br>hàng dưới: lượt dài, ít đổi người<br>mỗi hệ điều hành chỉnh theo kiểu riêng</p>
+      <p class="en-only" lang="en">high levels: short slices (≤ 10 ms) — interactive jobs<br>low levels: long slices (100s of ms) — CPU-bound jobs<br>Solaris TS: 60 queues · 20 ms → few hundred ms · boost ~1 s<br>FreeBSD 4.3: priority = f(CPU used, decayed)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">per-level time slices</span>
+      <h3>
+        <span class="standard-copy">Lát thời gian khác nhau theo mức</span>
+        <span class="easy-only">Hàng trên lượt ngắn, hàng dưới lượt dài</span>
+        <span class="en-only" lang="en">Different time slices per level</span>
+      </h3>
+      <p class="standard-copy">Phần lớn biến thể MLFQ cho phép độ dài lát khác nhau giữa các hàng. Hàng ưu tiên cao thường có lát ngắn (ví dụ 10 ms hoặc ít hơn), vì chứa việc tương tác nên luân phiên nhanh là hợp lý; hàng thấp chứa việc dài <span lang="en">CPU-bound</span> nên lát dài (hàng trăm ms) hiệu quả hơn. Hình 8.7: hai việc chạy 20 ms ở hàng cao nhất (lát 10 ms), 40 ms ở hàng giữa (lát 20 ms), và với lát 40 ms ở hàng thấp nhất.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ở hàng "khách vội", mỗi người chỉ được một chút để đổi người liên tục. Ở hàng "việc dài", mỗi người được làm lâu hơn một mạch, đỡ mất công đổi người. <b>Nhớ nhé: lát ngắn cho phản hồi nhanh, lát dài cho làm việc hiệu quả.</b></p>
+      <p class="en-only" lang="en">Most MLFQ variants allow varying time-slice length across queues. High-priority queues usually get short slices (e.g., 10 ms or fewer), since they hold interactive jobs and quick alternation makes sense; low-priority queues hold long CPU-bound jobs, so longer slices (100s of ms) work well. Figure 8.7: two jobs run for 20 ms at the highest queue (10 ms slice), 40 ms in the middle (20 ms slice), and with a 40 ms slice at the lowest.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Diễn giải của trang này: lát dài ở các mức thấp nghĩa là ít lần chuyển qua lại giữa các việc dài — hợp lý vì những việc ấy không cần phản hồi nhanh, đúng như tác giả nói lát dài "hoạt động tốt" cho chúng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Đổi người liên tục tốn công; với việc dài không vội, cho làm một mạch lâu là hợp lý.</span>
+        <span class="en-only" lang="en">This page's reading: long slices at low levels mean fewer switches among long jobs — sensible because those jobs don't need fast response, just as the authors say longer slices "work well" for them.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">Solaris TS · FreeBSD decay-usage</span>
+      <h3>
+        <span class="standard-copy">Bảng tham số và công thức suy giảm — hai cách hiện thực</span>
+        <span class="easy-only">Một hệ dùng bảng, một hệ dùng công thức</span>
+        <span class="en-only" lang="en">Parameter tables and decay formulas — two implementations</span>
+      </h3>
+      <p class="standard-copy">Hiện thực MLFQ của Solaris — lớp lập lịch <span lang="en">Time-Sharing</span> (TS) — đặc biệt dễ cấu hình: nó cung cấp bộ bảng quy định chính xác độ ưu tiên thay đổi thế nào, mỗi lát dài bao nhiêu, và bao lâu thì nâng ưu tiên; mặc định là 60 hàng, độ dài lát tăng dần từ 20 ms (ưu tiên cao nhất) tới vài trăm ms (thấp nhất), và nâng ưu tiên khoảng mỗi 1 giây. Các MLFQ khác không dùng bảng mà dùng công thức: bộ lập lịch FreeBSD (phiên bản 4.3) tính mức ưu tiên dựa trên lượng CPU tiến trình đã dùng, và lượng dùng này <i>suy giảm</i> theo thời gian — tạo ra hiệu ứng nâng ưu tiên theo một cách khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Solaris giống một cuốn sổ tra cứu: tra bảng là biết ai lên, ai xuống, lượt dài bao nhiêu. FreeBSD giống một máy tính nhẩm: ai dùng CPU nhiều thì điểm ưu tiên tụt, nhưng điểm "dùng nhiều" cũng phai dần theo thời gian nên rồi họ lại được lên. <b>Nhớ nhé: bảng hay công thức đều là cách thực hiện cùng một ý MLFQ.</b></p>
+      <p class="en-only" lang="en">Solaris's MLFQ — the Time-Sharing (TS) scheduling class — is particularly easy to configure: it provides a set of tables determining exactly how priority changes, how long each slice is, and how often to boost; defaults are 60 queues, slice lengths rising slowly from 20 ms (highest priority) to a few hundred ms (lowest), and a boost around every 1 second. Other MLFQs use formulas instead of tables: the FreeBSD scheduler (version 4.3) computes a job's priority level from how much CPU it has used, and that usage <i>decays</i> over time — providing the priority boost in a different manner.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Theo sách, nhiều hệ — các nhánh BSD UNIX, Solaris, Windows NT và các Windows sau đó — dùng một dạng MLFQ làm bộ lập lịch nền.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nhiều hệ điều hành lớn từng dùng MLFQ làm bộ chia lượt chính.</span>
+        <span class="en-only" lang="en">Per the book, many systems — BSD UNIX derivatives, Solaris, and Windows NT and later Windows — use a form of MLFQ as their base scheduler.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Suy giảm thay cho nâng cưỡng bức</span><span class="en-only" lang="en">Decay in place of a forced boost</span></h4>
+          <p><span class="vi-only">Trong cách tiếp cận <span lang="en">decay-usage</span>, không có "khoảnh khắc S" nào đưa mọi việc lên đỉnh; thay vào đó, lượng CPU đã dùng được giảm dần đều đặn, nên ưu tiên của một việc tự hồi phục khi nó thôi ngốn CPU. Đó là cùng mục tiêu với luật 5 nhưng liên tục thay vì rời rạc. Tác giả gợi ý bài của Epema cho tổng quan về các thuật toán này.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the decay-usage approach there is no "moment S" that moves everyone to the top; instead, accumulated CPU usage is steadily reduced, so a job's priority recovers on its own once it stops hogging the CPU. Same goal as Rule 5, but continuous rather than discrete. The authors point to Epema's paper for an overview of such algorithms.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Các phát biểu khác của MLFQ</span><span class="en-only" lang="en">Other formulations of MLFQ</span></h4>
+          <p><span class="vi-only">Các tài liệu khác không phải lúc nào cũng phát biểu MLFQ giống hệt OSTEP. Chẳng hạn mục từ Wikipedia (dựa trên giáo trình của Silberschatz) mô tả việc tiến trình nặng I/O hoặc tương tác được <i>chuyển lên</i> hàng cao hơn, và tiến trình chờ lâu được "lão hoá" (<span lang="en">aging</span>) lên dần; còn sách này giữ nguyên mức cho việc nhả CPU sớm (luật 4b, rồi luật 4 tính theo tổng) và dùng một lần nâng toàn cục định kỳ (luật 5). Trang này theo đúng năm luật của sách; khác biệt nằm ở cách hiện thực, cùng một tinh thần "phản hồi".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">Other sources do not always state MLFQ exactly as OSTEP does. The Wikipedia entry (drawing on Silberschatz's textbook), for example, describes I/O-bound or interactive processes being <i>moved up</i> to a higher queue, and long-waiting processes being "aged" upward; this book instead keeps early-yielding jobs at their level (Rule 4b, then the cumulative Rule 4) and uses one periodic global boost (Rule 5). This page follows the book's five rules; the difference lies in implementation, within the same "feedback" spirit.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">reserved levels · nice</span>
+      <h3>
+        <span class="standard-copy">Mức dành riêng cho hệ điều hành và lời khuyên qua <code>nice</code></span>
+        <span class="easy-only">Hàng VIP cho hệ điều hành, và cách bạn "nhắn nhủ" máy</span>
+        <span class="en-only" lang="en">Levels reserved for the OS, and advice via <code>nice</code></span>
+      </h3>
+      <p class="standard-copy">Một số bộ lập lịch dành các mức ưu tiên cao nhất cho công việc của chính hệ điều hành, nên việc của người dùng thông thường không bao giờ chạm tới đỉnh. Một số hệ còn cho phép người dùng góp lời khuyên: với tiện ích dòng lệnh <code>nice</code>, bạn có thể tăng hoặc giảm (phần nào) độ ưu tiên của một việc, qua đó tăng hay giảm cơ hội được chạy.<span class="cite"><a href="#ref-1">1</a></span> Trên Linux, trang man của <code>nice</code> ghi rằng giá trị <span lang="en">niceness</span> chạy từ −20 (có lợi nhất cho tiến trình) tới 19 (kém lợi nhất).<span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only">Hệ điều hành giữ cho mình vài "hàng VIP" để việc quan trọng của nó luôn chạy được. Còn bạn có thể dùng lệnh <code>nice</code> để nói "việc này không gấp, cứ nhường người khác" — số càng lớn thì càng "nhường nhịn". <b>Nhớ nhé: <code>nice</code> là cách lịch sự để nhắn máy về độ gấp của một việc.</b></p>
+      <p class="en-only" lang="en">Some schedulers reserve the highest priority levels for operating-system work, so typical user jobs can never reach the top. Some systems also accept user advice: with the command-line utility <code>nice</code>, you can increase or decrease a job's priority (somewhat) and thus its chances of running.<span class="cite"><a href="#ref-1">1</a></span> On Linux, the <code>nice</code> man page states that niceness values range from −20 (most favourable to the process) to 19 (least favourable).<span class="cite"><a href="#ref-4">4</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chạy một tác vụ nền nặng bằng <code>nice</code> để nó nhường CPU cho các việc khác — đúng như hộp "Tip: Use Advice Where Possible" của sách gợi ý.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Khi chạy một việc nặng ở chế độ nền, thêm <code>nice</code> phía trước để máy vẫn mượt cho các việc khác.</span>
+        <span class="en-only" lang="en">Running a heavy background task under <code>nice</code> so it yields CPU to other work — just as the book's "Tip: Use Advice Where Possible" suggests.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Điều làm MLFQ hấp dẫn, theo tổng kết của tác giả: thay vì đòi hiểu biết trước về bản chất công việc, nó quan sát việc thực thi và ưu tiên tương ứng — nhờ đó đạt "tốt nhất của cả hai thế giới": hiệu năng tổng thể xuất sắc (giống SJF/STCF) cho việc ngắn tương tác, và công bằng, có tiến triển cho việc dài nặng CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">MLFQ không cần ai khai trước "tôi cần bao lâu" — nó tự quan sát. Nhờ vậy việc nhanh được phục vụ nhanh, việc dài vẫn không bị bỏ rơi. <b>Nhớ nhé: quan sát thay cho khai báo.</b></p>
+    <p class="en-only" lang="en">What makes MLFQ compelling, in the authors' summary: instead of demanding a priori knowledge of a job's nature, it observes execution and prioritises accordingly — achieving "the best of both worlds": excellent overall performance (similar to SJF/STCF) for short interactive jobs, and fairness and progress for long CPU-intensive workloads.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“MLFQ cần biết trước độ dài công việc”</span>
+          <span class="en-only" lang="en">“MLFQ needs to know job lengths in advance”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> giống SJF, MLFQ phải được cho biết việc nào ngắn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> MLFQ được thiết kế chính vì <i>không</i> có hiểu biết đó; nó giả định mọi việc có thể ngắn, rồi để hành vi quan sát được quyết định. Nó chỉ <i>xấp xỉ</i> SJF.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> like SJF, MLFQ must be told which jobs are short.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> MLFQ exists precisely because that knowledge is <i>absent</i>; it assumes every job might be short and lets observed behaviour decide. It only <i>approximates</i> SJF.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Nhả CPU sớm là cách giữ ưu tiên cao”</span>
+          <span class="en-only" lang="en">“Yielding early keeps your priority high”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> chỉ cần không bao giờ dùng hết lát, một việc sẽ ở đỉnh mãi.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> điều đó chỉ đúng với luật 4a/4b cũ — chính là lỗ hổng gian lận. Luật 4 mới tính <i>tổng</i> CPU đã dùng ở mỗi mức, nên chia nhỏ cũng vẫn bị hạ.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> as long as a job never uses a full slice, it stays at the top forever.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> that held only under the old Rules 4a/4b — it was the gaming loophole. The new Rule 4 counts <i>total</i> CPU used at each level, so splitting it up still gets you demoted.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Bị hạ xuống đáy là ở đó mãi”</span>
+          <span class="en-only" lang="en">“Once at the bottom, always at the bottom”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> độ ưu tiên trong MLFQ chỉ đi xuống.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> luật 5 định kỳ đưa mọi việc lên lại đỉnh, vừa chống bỏ đói vừa cho việc đã đổi sang tương tác được đối xử đúng; FreeBSD đạt hiệu ứng tương tự bằng suy giảm lượng dùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> priority in MLFQ only ever goes down.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> Rule 5 periodically moves every job back to the top, preventing starvation and letting jobs that turned interactive be treated properly; FreeBSD achieves a similar effect by decaying usage.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm MLFQ</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped MLFQ</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm bài toán lập lịch không có hiểu biết trước, năm luật của MLFQ và lý do tồn tại của từng luật — nền cho các bộ lập lịch chia phần tỉ lệ ở chương kế tiếp trong sách.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp the problem of scheduling without prior knowledge, MLFQ's five rules, and why each rule exists — groundwork for the proportional-share schedulers in the book's next chapter.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao SJF/STCF và Round Robin đều không đủ, và MLFQ muốn tối ưu đồng thời hai thước đo nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: tại sao "học từ lịch sử" có thể khiến hệ thống tệ hơn cả khi không biết gì?</p>
+      </li>
+      <li>
+        <p>Theo luật 3 và 4a, một việc ngắn mới đến khi đang có việc dài chạy sẽ được xử lý ra sao? Vì sao nói MLFQ "xấp xỉ SJF"?</p>
+        <p class="deep-only">Gợi ý sâu hơn: lần lại Ví dụ 2 của sách — việc B 20 ms đến tại T = 100 — với lát 10 ms ở mỗi mức.</p>
+      </li>
+      <li>
+        <p>Nêu ba lỗ hổng của lần thử #1. Lỗ hổng nào được luật 5 vá, lỗ hổng nào được luật 4 mới vá?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao một chương trình chạy 99% lát rồi phát I/O có thể gần như độc chiếm CPU dưới luật 4a/4b?</p>
+      </li>
+      <li>
+        <p>"Hằng số bùa chú" là gì? Đặt chu kỳ nâng S quá cao hoặc quá thấp thì hỏng ở đâu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: với lượng tử 10 ms ở hàng cao nhất, cần nâng thường xuyên thế nào để một việc dài nhận ít nhất 5% CPU (bài tập 5 của sách)?</p>
+      </li>
+      <li>
+        <p>Vì sao hàng ưu tiên cao thường có lát ngắn còn hàng thấp có lát dài? Solaris TS và FreeBSD 4.3 hiện thực MLFQ khác nhau thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cấu hình tham số thế nào để bộ mô phỏng <code>mlfq.py</code> cư xử giống hệt Round Robin (bài tập 3 của sách)?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao máy tính không thể cứ chạy việc ngắn trước là xong?</p></li>
+      <li><p>Một chương trình mới đến được xếp ở hàng nào, và khi nào nó bị xuống hàng?</p></li>
+      <li><p>Một chương trình "gian" có thể lừa cách xếp hàng đầu tiên như thế nào?</p></li>
+      <li><p>Vì sao thỉnh thoảng phải đưa mọi chương trình lên hàng đầu lại?</p></li>
+      <li><p>Lệnh <code>nice</code> dùng để làm gì?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why are SJF/STCF and Round Robin each insufficient, and which two metrics does MLFQ try to optimise together?</p></li>
+      <li><p>Under Rules 3 and 4a, what happens to a short job that arrives while a long job is running? Why is MLFQ said to "approximate SJF"?</p></li>
+      <li><p>Name the three flaws of Attempt #1. Which does Rule 5 fix, and which does the new Rule 4 fix?</p></li>
+      <li><p>What is a "voo-doo constant"? What goes wrong if the boost period S is set too high or too low?</p></li>
+      <li><p>Why do high-priority queues usually get short slices and low-priority queues long ones? How do Solaris TS and FreeBSD 4.3 implement MLFQ differently?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">MLFQ có tên như vậy vì nó có <span class="closing-accent">nhiều mức hàng đợi</span> và dùng <span class="closing-accent">phản hồi</span> để định độ ưu tiên cho từng việc. Lịch sử là kim chỉ nam: hãy để ý công việc cư xử thế nào theo thời gian và đối xử với chúng tương ứng — giả định mọi việc là ngắn, hạ những việc tiêu hết phần được cấp, và <span class="closing-accent">định kỳ nâng tất cả lên lại</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">MLFQ là <span class="closing-accent">nhiều hàng</span> cộng với <span class="closing-accent">quan sát</span>: ai mới đến thì lên đầu, ai chiếm lâu thì xuống, và thỉnh thoảng <span class="closing-accent">tất cả lên lại</span> cho công bằng. <b>Nhớ nhé: nhìn quá khứ để đoán tương lai — đó là trái tim của MLFQ.</b></p>
+    <p class="en-only" lang="en">MLFQ is so named because it has <span class="closing-accent">multiple levels of queues</span> and uses <span class="closing-accent">feedback</span> to set each job's priority. History is its guide: pay attention to how jobs behave over time and treat them accordingly — assume every job is short, demote those that spend their allotment, and <span class="closing-accent">periodically boost everyone back up</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-7-scheduling-introduction.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 7 · Lập lịch: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 7 · Scheduling: Introduction</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-13-the-abstraction-address-spaces.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 13 · Trừu tượng: Không gian địa chỉ</span>
+    <span class="nav-title en-only" lang="en">Chapter 13 · The Abstraction: Address Spaces</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 8, “Scheduling: The Multi-Level Feedback Queue”; bản PDF từng chương được tác giả phát hành miễn phí.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 8, “Scheduling: The Multi-Level Feedback Queue”; the authors publish each chapter as a free PDF.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này — kể cả việc gom chương thành bốn cụm khái niệm; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own — including the grouping of the chapter into four concept clusters; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters; chapter numbers follow the book.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (2018), ch. 8 “Scheduling: The Multi-Level Feedback Queue” (12 pp.). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">“Fernando J. Corbató”, Wikipedia (CTSS, Multics; 1990 ACM Turing Award). — <a href="https://en.wikipedia.org/wiki/Fernando_J._Corbat%C3%B3" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Fernando_J._Corbató</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Multilevel feedback queue”, Wikipedia (alternative formulation drawing on Silberschatz, <i>Operating System Concepts</i>: I/O-bound processes moved up, aging of starving processes). — <a href="https://en.wikipedia.org/wiki/Multilevel_feedback_queue" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Multilevel_feedback_queue</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“nice(1) — Linux manual page” (run a command with adjusted niceness; values from −20, most favourable, to 19, least favourable). Linux man-pages project. — <a href="https://man7.org/linux/man-pages/man1/nice.1.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man1/nice.1.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“Operating Systems: Three Easy Pieces” — the authors' official book page with free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-7-scheduling-introduction.html">chapter 7</a>
+      <a href="chapter-13-the-abstraction-address-spaces.html">chapter 13</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

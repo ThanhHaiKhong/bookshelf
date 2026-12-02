@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 32 · Các lỗi đồng thời thường gặp — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 32 “Common Concurrency Problems” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): nghiên cứu 105 lỗi đồng thời của Lu và cộng sự, vi phạm tính nguyên tử và vi phạm thứ tự, deadlock và bốn điều kiện của nó, phòng ngừa bằng thứ tự lấy khoá, lấy mọi khoá một lượt, trylock và livelock, cấu trúc không khoá bằng compare-and-swap, tránh bằng lập lịch, phát hiện và phục hồi. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.32";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 32 · Common Concurrency Problems</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 32 · Các lỗi đồng thời thường gặp</span>
+      <span class="en-only" lang="en">Chapter 32 · Common Concurrency Problems</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Lỗi đồng thời có hình dạng: hai mẫu lỗi thường gặp và bốn điều kiện của deadlock</span>
+      <span class="easy-only">Lỗi khi nhiều luồng chạy cùng lúc không ngẫu nhiên như ta tưởng — chúng lặp lại theo vài kiểu</span>
+      <span class="en-only" lang="en">Concurrency bugs have shapes: two common patterns and the four conditions of deadlock</span>
+    </h1>
+
+    <p class="standard-copy">Sau ba chương dựng công cụ — khoá, biến điều kiện, semaphore — Chương 32 quay sang hỏi: khi dùng chúng trong phần mềm thật, người ta <i>sai</i> theo những kiểu nào? Hai tác giả nêu câu hỏi trung tâm: lỗi đồng thời thường rơi vào một số mẫu quen thuộc, và biết phải để ý mẫu nào là bước đầu tiên để viết mã đồng thời đúng và bền hơn.<span class="cite"><a href="#ref-1">1</a></span> Để trả lời bằng dữ liệu thay vì cảm giác, chương dựa vào nghiên cứu của Lu và cộng sự về các lỗi đồng thời đã được tìm ra và sửa trong bốn ứng dụng mã nguồn mở lớn, rồi đi sâu vào bài toán kinh điển nhất: <b>deadlock</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một căn bếp có nhiều đầu bếp cùng nấu. Lỗi xảy ra không phải kiểu gì cũng có: hoặc một người đang làm dở thì người khác chen vào, hoặc ai đó làm trước một việc lẽ ra phải chờ, hoặc hai người cùng giữ một món đồ và chờ món của nhau mãi mãi. Chương này đặt tên cho từng kiểu và chỉ cách phòng. <b>Nhớ nhé: lỗi đồng thời có "hình dạng" — biết hình dạng thì biết cách phòng.</b></p>
+    <p class="en-only" lang="en">After three chapters of building tools — locks, condition variables, semaphores — Chapter 32 asks: when people use them in real software, in what ways do they go <i>wrong</i>? The authors state the crux: concurrency bugs tend to come in a variety of common patterns, and knowing which ones to look out for is the first step to writing more robust, correct concurrent code.<span class="cite"><a href="#ref-1">1</a></span> To answer with data rather than intuition, the chapter leans on the study by Lu et al. of concurrency bugs found and fixed in four large open-source applications, then dives into the most classic problem of all: <b>deadlock</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Về phiên bản: trang này theo bản 1.00 (2018) của sách. Tệp PDF theo chương đang có trên trang chủ của sách (truy cập 2026-12-02) mang dòng đầu trang "Version 1.20" và đã đánh số lại các hình: trong bản 1.00, đồ thị phụ thuộc deadlock là Hình 32.2, còn bản trực tuyến đánh số cả các đoạn mã nên đồ thị ấy thành Hình 32.7. Nội dung lập luận của chương không đổi; chỗ khác đáng kể duy nhất là ví dụ thứ tự khoá trong Linux, được ghi chú ở cụm 03.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">On versions: this page follows the book's version 1.00 (2018). The per-chapter PDF currently on the book's home page (accessed 2026-12-02) carries "Version 1.20" running heads and renumbers the figures: in 1.00 the deadlock dependency graph is Figure 32.2, while the online edition also numbers the code listings, making that graph Figure 32.7. The chapter's argument is unchanged; the only substantive difference is the Linux lock-ordering example, noted in cluster 03.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> phần lớn lỗi đồng thời không phải deadlock, và gần như tất cả chúng chỉ thuộc hai mẫu — <b>vi phạm tính nguyên tử</b> và <b>vi phạm thứ tự</b> — sửa được bằng khoá và biến điều kiện; còn deadlock chỉ xảy ra khi bốn điều kiện cùng đúng, nên cách thực tế nhất là phá một điều kiện từ đầu, nhất là đặt ra một <b>thứ tự lấy khoá</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> đa số lỗi là "chen ngang khi đang làm dở" hoặc "làm sai thứ tự". Còn "kẹt cứng chờ nhau" chỉ xảy ra khi đủ bốn điều kiện — gỡ một điều là hết kẹt, và cách dễ nhất là mọi người luôn lấy đồ theo cùng một thứ tự. <b>Nhớ nhé: hai kiểu lỗi thường gặp, bốn điều kiện kẹt cứng, phá một là đủ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> most concurrency bugs are not deadlocks, and nearly all of them fall into just two patterns — <b>atomicity violations</b> and <b>order violations</b> — which locks and condition variables can fix; deadlock, by contrast, arises only when four conditions all hold, so the most practical remedy is to break one of them up front, above all by imposing a <b>lock acquisition order</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: lỗi đồng thời ở trung tâm, chia thành ba nhánh — vi phạm tính nguyên tử, vi phạm thứ tự (hai loại lỗi không-deadlock) và deadlock với bốn điều kiện. Diagram: concurrency bugs at the centre, branching into atomicity violations, order violations (the two non-deadlock kinds) and deadlock with its four conditions.">
+    <div class="core">
+      <b>concurrency bugs</b>
+      <small class="standard-copy">105 lỗi trong nghiên cứu của Lu: 74 không-deadlock, 31 deadlock</small>
+      <small class="easy-only">Ba kiểu sự cố trong căn bếp nhiều đầu bếp</small>
+      <small class="en-only" lang="en">105 bugs in Lu's study: 74 non-deadlock, 31 deadlock</small>
+    </div>
+
+    <div class="node">
+      <b>atomicity violation · vi phạm nguyên tử</b>
+      <small class="standard-copy">Một vùng mã lẽ ra liền một khối bị luồng khác chen vào giữa → thêm khoá</small>
+      <small class="easy-only">Đang làm dở thì bị chen ngang</small>
+      <small class="en-only" lang="en">A region meant to be atomic gets interleaved → add a lock</small>
+    </div>
+
+    <div class="node">
+      <b>order violation · vi phạm thứ tự</b>
+      <small class="standard-copy">A phải chạy trước B nhưng thứ tự ấy không được ép → biến điều kiện</small>
+      <small class="easy-only">Làm bước sau trước khi bước trước xong</small>
+      <small class="en-only" lang="en">A must precede B, but nothing enforces it → condition variable</small>
+    </div>
+
+    <div class="node">
+      <b>deadlock · khoá chết</b>
+      <small class="standard-copy">Bốn điều kiện cùng đúng → vòng chờ; phá một điều kiện là phòng được</small>
+      <small class="easy-only">Hai người giữ đồ của nhau và chờ nhau mãi</small>
+      <small class="en-only" lang="en">Four conditions hold → a cycle of waiting; break one to prevent it</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#non-deadlock-bugs">
+    <span>01</span>
+    <b class="standard-copy">Lỗi không-deadlock: nguyên tử và thứ tự</b>
+    <b class="easy-only">Chen ngang và làm sai thứ tự</b>
+    <b class="en-only" lang="en">Non-deadlock bugs: atomicity and order</b>
+  </a>
+  <a href="#deadlock-conditions">
+    <span>02</span>
+    <b class="standard-copy">Deadlock: vì sao xảy ra và bốn điều kiện</b>
+    <b class="easy-only">Vì sao hai người lại kẹt cứng chờ nhau</b>
+    <b class="en-only" lang="en">Deadlock: why it happens and its four conditions</b>
+  </a>
+  <a href="#deadlock-strategies">
+    <span>03</span>
+    <b class="standard-copy">Phòng, tránh, hay phát hiện rồi phục hồi</b>
+    <b class="easy-only">Ba cách đối phó với kẹt cứng</b>
+    <b class="en-only" lang="en">Prevent, avoid, or detect and recover</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="non-deadlock-bugs" aria-labelledby="non-deadlock-bugs-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="non-deadlock-bugs-title">
+      <span class="standard-copy">Lỗi không-deadlock: khi tính nguyên tử hoặc thứ tự bị phá</span>
+      <span class="easy-only">Hai kiểu lỗi hay gặp nhất: chen ngang và sai thứ tự</span>
+      <span class="en-only" lang="en">Non-deadlock bugs: when atomicity or order is broken</span>
+    </h2>
+    <p class="standard-copy">Câu hỏi đầu tiên — trong chương trình đồng thời phức tạp, lỗi nào thực sự xuất hiện? — khó trả lời một cách tổng quát, nên sách dựa vào công trình của Lu và cộng sự. Nhóm này xem xét các lỗi đồng thời đã được tìm ra và sửa trong bốn ứng dụng: MySQL, Apache, Mozilla và OpenOffice. Tổng cộng 105 lỗi, trong đó 74 lỗi không phải deadlock và 31 lỗi là deadlock; OpenOffice chỉ có 8 lỗi, còn Mozilla gần 60.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Nói cách khác, deadlock nổi tiếng nhất, nhưng không phải phổ biến nhất.</p>
+    <p class="easy-only">Một nhóm nhà nghiên cứu đã lục lại "sổ sửa lỗi" của bốn phần mềm lớn và đếm được 105 lỗi do nhiều luồng chạy cùng lúc. Chỉ khoảng ba phần mười là kiểu "kẹt cứng"; phần lớn còn lại là kiểu khác. <b>Nhớ nhé: lỗi đồng thời hay gặp nhất không phải deadlock.</b></p>
+    <p class="en-only" lang="en">The first question — which bugs actually show up in complex concurrent programs? — is hard to answer in general, so the book relies on the work of Lu et al. They examined concurrency bugs found and fixed in four applications: MySQL, Apache, Mozilla and OpenOffice. In total there were 105 bugs, 74 of them non-deadlock and 31 deadlock; OpenOffice had only 8, Mozilla nearly 60.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> In other words, deadlock is the most famous concurrency bug, but not the most common.</p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Bảng của sách (Hình 32.1) chia theo ứng dụng: MySQL 14 không-deadlock / 9 deadlock, Apache 13 / 4, Mozilla 41 / 16, OpenOffice 6 / 2.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc nhấn mạnh thêm rằng các lỗi được <i>chọn ngẫu nhiên</i> từ cơ sở dữ liệu lỗi của các dự án, và tự nêu giới hạn: bốn ứng dụng đều viết bằng C/C++, nên kết quả cần đọc trong khuôn khổ ứng dụng và phương pháp ấy.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book's table (Figure 32.1) breaks this down per application: MySQL 14 non-deadlock / 9 deadlock, Apache 13 / 4, Mozilla 41 / 16, OpenOffice 6 / 2.<span class="cite"><a href="#ref-1">1</a></span> The original paper adds that the bugs were <i>randomly selected</i> from the projects' bug databases, and states its own limits: all four applications are written in C/C++, so the results should be read with those applications and that methodology in mind.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Theo Lu và cộng sự, <b>vi phạm tính nguyên tử</b> là khi "tính tuần tự hoá mong muốn giữa nhiều truy cập bộ nhớ bị phá" — một vùng mã được định là nguyên tử nhưng tính nguyên tử ấy không được ép khi chạy; <b>vi phạm thứ tự</b> là khi "thứ tự mong muốn giữa hai (nhóm) truy cập bộ nhớ bị đảo" — A lẽ ra luôn chạy trước B nhưng thứ tự ấy không được ép.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vi phạm nguyên tử: bạn đang rót nước thì ai đó giật mất cái cốc. Vi phạm thứ tự: ai đó rót nước khi bạn còn chưa đặt cốc xuống. <b>Nhớ nhé: một là bị chen giữa chừng, hai là làm sai trước sau.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Per Lu et al., an <b>atomicity violation</b> is when "the desired serializability among multiple memory accesses is violated" — a code region is intended to be atomic, but the atomicity is not enforced during execution; an <b>order violation</b> is when "the desired order between two (groups of) memory accesses is flipped" — A should always run before B, but the order is not enforced.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">nguyên tử bị phá: <code>kiểm tra → [chen ngang] → dùng</code><br>&nbsp;&nbsp;⇒ bọc cả hai bằng <b>một khoá</b><br><br>thứ tự bị phá: <code>B chạy trước A</code><br>&nbsp;&nbsp;⇒ <b>biến điều kiện</b> (hoặc semaphore) + biến trạng thái<br><br>74 lỗi không-deadlock → 97% thuộc hai mẫu này</p>
+      <p class="easy-only">bị chen giữa chừng → khoá cửa lại khi đang làm<br>sai trước sau → đợi tín hiệu "xong rồi" mới làm</p>
+      <p class="en-only" lang="en">atomicity broken: <code>check → [interleave] → use</code><br>&nbsp;&nbsp;⇒ wrap both in <b>one lock</b><br><br>order broken: <code>B runs before A</code><br>&nbsp;&nbsp;⇒ <b>condition variable</b> (or semaphore) + state variable<br><br>74 non-deadlock bugs → 97% fall into these two patterns</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">atomicity violation</span>
+      <h3>
+        <span class="standard-copy">Vi phạm tính nguyên tử — ví dụ MySQL: kiểm tra rồi mới dùng</span>
+        <span class="easy-only">Nhìn thấy cốc rồi, quay lại thì cốc đã bị lấy</span>
+        <span class="en-only" lang="en">Atomicity violation — the MySQL example: check, then use</span>
+      </h3>
+      <p class="standard-copy">Ví dụ sách lấy từ MySQL: luồng 1 kiểm tra trường <code>thd-&gt;proc_info</code> khác <code>NULL</code> rồi gọi <code>fputs()</code> để in nó; luồng 2 gán trường ấy bằng <code>NULL</code>. Nếu luồng 1 kiểm tra xong rồi bị ngắt <i>trước</i> khi gọi <code>fputs()</code>, luồng 2 có thể chạy chen vào và đặt con trỏ về <code>NULL</code>; khi luồng 1 chạy tiếp, <code>fputs()</code> giải tham chiếu con trỏ rỗng và chương trình sập. Mã có một <i>giả định nguyên tử</i> (chữ của Lu) giữa phép kiểm tra và phép dùng; giả định sai thì mã hỏng. Cách sửa: thêm một khoá <code>proc_info_lock</code> quanh mọi chỗ tham chiếu biến chung, và mọi đoạn mã khác chạm vào cấu trúc ấy cũng phải lấy khoá này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhìn thấy cái cốc trên bàn, quay sang lấy bình nước, quay lại rót thì cốc đã bị người khác cầm đi — nước đổ ra bàn. Cách chữa: trong lúc "nhìn cốc rồi rót", bạn giữ chặt cốc, không ai được chạm. <b>Nhớ nhé: "kiểm tra rồi dùng" phải nằm trọn trong cùng một khoá.</b></p>
+      <p class="en-only" lang="en">The book's example comes from MySQL: thread 1 checks that the field <code>thd-&gt;proc_info</code> is non-<code>NULL</code> and then calls <code>fputs()</code> to print it; thread 2 sets that field to <code>NULL</code>. If thread 1 performs the check and is interrupted <i>before</i> calling <code>fputs()</code>, thread 2 can run in between and set the pointer to <code>NULL</code>; when thread 1 resumes, <code>fputs()</code> dereferences a null pointer and the program crashes. The code carries an <i>atomicity assumption</i> (Lu's words) between the check and the use; when the assumption is wrong, the code breaks. The fix: add a lock, <code>proc_info_lock</code>, around every shared-variable reference, and any other code touching the structure must acquire it too.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bất cứ đâu có mẫu "<code>if (p) dùng(p)</code>" trên một biến mà luồng khác có thể sửa — kiểm tra một cache, một con trỏ cấu hình, một cờ trạng thái — là ứng viên cho đúng lỗi MySQL này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi thấy "nếu còn thì dùng" trên một thứ người khác cũng sửa được — hãy nghĩ ngay tới cái cốc bị giật.</span>
+        <span class="en-only" lang="en">Anywhere you see the pattern "<code>if (p) use(p)</code>" on a variable another thread may modify — checking a cache, a config pointer, a status flag — is a candidate for exactly this MySQL bug.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khoá phải bao trọn, và bao ở mọi nơi</span><span class="en-only" lang="en">The lock must cover everything, everywhere</span></h4>
+          <p><span class="vi-only">Bản sửa của sách có hai ý dễ bị bỏ sót. Thứ nhất, khoá bọc <i>cả</i> phép kiểm tra lẫn lời gọi <code>fputs()</code>, không chỉ một trong hai. Thứ hai, luồng 2 — chỉ có một lệnh gán — cũng phải lấy cùng khoá ấy; khoá chỉ có nghĩa khi mọi bên truy cập đều tuân thủ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's fix has two easily missed points. First, the lock wraps <i>both</i> the check and the <code>fputs()</code> call, not just one of them. Second, thread 2 — a single assignment — must take the same lock too; a lock means something only when every party that accesses the data honours it.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Thường" dễ sửa — không phải "luôn"</span><span class="en-only" lang="en">"Often" easy to fix — not "always"</span></h4>
+          <p><span class="vi-only">Sách nói việc sửa loại lỗi này "thường (nhưng không phải luôn luôn)" đơn giản.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc cho một sắc thái đáng chú ý: khoảng ba phần tư (73%) lỗi không-deadlock họ khảo sát được sửa bằng kỹ thuật <i>khác</i> với thêm hay đổi khoá, và họ kết luận không có "viên đạn bạc" nào.<span class="cite"><a href="#ref-3">3</a></span> Đây là khung nhìn của bài báo, không mâu thuẫn với sách — sách dùng khoá như cách sửa minh hoạ cho ví dụ cụ thể của mình.</span><span class="en-only" lang="en">The book says fixing this kind of bug is "often (but not always)" straightforward.<span class="cite"><a href="#ref-1">1</a></span> The original paper adds a notable nuance: about three quarters (73%) of the non-deadlock bugs it examined were fixed by techniques <i>other</i> than adding or changing locks, and it concludes there is no silver bullet.<span class="cite"><a href="#ref-3">3</a></span> That is the paper's framing and does not contradict the book, which uses a lock as the illustrative fix for its specific example.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">order violation</span>
+      <h3>
+        <span class="standard-copy">Vi phạm thứ tự — ví dụ Mozilla: dùng trước khi được khởi tạo</span>
+        <span class="easy-only">Rót nước khi cốc còn chưa được đặt lên bàn</span>
+        <span class="en-only" lang="en">Order violation — the Mozilla example: used before initialised</span>
+      </h3>
+      <p class="standard-copy">Ví dụ thứ hai: luồng 1, trong <code>init()</code>, tạo một luồng mới và gán kết quả cho <code>mThread</code>; luồng mới chạy <code>mMain()</code> và đọc <code>mThread-&gt;State</code>. Mã của luồng 2 ngầm giả định <code>mThread</code> đã được gán. Nhưng nếu luồng 2 chạy ngay khi vừa được tạo, <code>mThread</code> chưa có giá trị, và nhiều khả năng chương trình sập vì giải tham chiếu con trỏ rỗng — còn nếu giá trị ban đầu không phải <code>NULL</code>, những chuyện "kỳ quặc hơn" có thể xảy ra vì một vùng nhớ tuỳ ý bị đọc. Cách sửa là <i>ép thứ tự</i>: thêm khoá <code>mtLock</code>, biến điều kiện <code>mtCond</code> và biến trạng thái <code>mtInit</code>; luồng 1 đặt <code>mtInit = 1</code> rồi báo hiệu, luồng 2 chờ trong vòng <code>while (mtInit == 0)</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn bảo em mình "rót nước vào cốc nhé" rồi mới đi lấy cốc. Nếu em nhanh tay, em rót thẳng xuống bàn. Cách chữa: em phải đợi bạn nói "cốc đây rồi" mới được rót. <b>Nhớ nhé: khi bước B cần bước A xong trước, hãy bắt B chờ một tín hiệu từ A.</b></p>
+      <p class="en-only" lang="en">The second example: thread 1, in <code>init()</code>, creates a new thread and stores the result in <code>mThread</code>; the new thread runs <code>mMain()</code> and reads <code>mThread-&gt;State</code>. Thread 2's code silently assumes <code>mThread</code> has already been set. But if thread 2 runs immediately once created, <code>mThread</code> is not yet set, and the program will likely crash with a null-pointer dereference — and if the initial value is not <code>NULL</code>, "even stranger things" can happen as arbitrary memory is read. The fix is to <i>enforce ordering</i>: add a lock <code>mtLock</code>, a condition variable <code>mtCond</code> and a state variable <code>mtInit</code>; thread 1 sets <code>mtInit = 1</code> and signals, thread 2 waits in a <code>while (mtInit == 0)</code> loop.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mọi chỗ một luồng con dùng dữ liệu mà luồng cha "sắp" gán xong — handle của chính luồng con, một đối tượng được khởi tạo sau lời gọi tạo luồng. Sách kết luận: khi thứ tự giữa các luồng quan trọng, biến điều kiện (hoặc semaphore) là cứu cánh.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi một luồng mới cần thứ mà luồng tạo ra nó "sắp" làm xong — đó là chỗ phải chờ tín hiệu.</span>
+        <span class="en-only" lang="en">Anywhere a child thread uses data its parent is "about to" finish setting — the child's own handle, an object initialised after the thread-creation call. The book's conclusion: when ordering matters between threads, condition variables (or semaphores) come to the rescue.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao cần biến trạng thái riêng</span><span class="en-only" lang="en">Why a separate state variable</span></h4>
+          <p><span class="vi-only">Biến <code>mtInit</code> làm bản sửa đúng bất kể ai chạy trước: nếu luồng 2 chạy trước, nó thấy <code>mtInit == 0</code> và chờ; nếu chạy sau, nó thấy khởi tạo đã xong và đi tiếp. Sách ghi chú có lẽ có thể dùng chính <code>mThread</code> làm biến trạng thái, nhưng tách riêng cho đơn giản.<span class="cite"><a href="#ref-1">1</a></span> Đây đúng là bài học của Chương 30: tín hiệu không có "trí nhớ", trạng thái mới có.</span><span class="en-only" lang="en">The <code>mtInit</code> variable makes the fix correct no matter who runs first: if thread 2 runs first, it sees <code>mtInit == 0</code> and waits; if it runs later, it sees initialisation is done and proceeds. The book notes that <code>mThread</code> itself could likely serve as the state variable, but keeps them separate for simplicity.<span class="cite"><a href="#ref-1">1</a></span> This is exactly Chapter 30's lesson: a signal has no memory; state does.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lỗi thứ tự chiếm bao nhiêu</span><span class="en-only" lang="en">How common are order bugs</span></h4>
+          <p><span class="vi-only">Sách không tách riêng tỉ lệ này. Bài báo gốc cho biết khoảng một phần ba (24 trên 74, tức 32%) lỗi không-deadlock là lỗi thứ tự — loại mà theo họ các công trình trước đó chưa giải quyết tốt.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book does not break this share out. The original paper reports that about one third (24 of 74, i.e. 32%) of the non-deadlock bugs are order violations — a kind it says earlier work did not address well.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">non-deadlock bugs: summary</span>
+      <h3>
+        <span class="standard-copy">97% — hai mẫu lỗi đủ để biết phải nhìn vào đâu</span>
+        <span class="easy-only">Gần như mọi lỗi "không kẹt cứng" chỉ thuộc hai kiểu</span>
+        <span class="en-only" lang="en">97% — two patterns are enough to know where to look</span>
+      </h3>
+      <p class="standard-copy">Tổng kết phần lỗi không-deadlock, sách nêu một con số: 97% số lỗi không-deadlock trong nghiên cứu của Lu là vi phạm nguyên tử hoặc vi phạm thứ tự.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Hệ quả kép: lập trình viên nghĩ kỹ về hai mẫu này sẽ tránh được nhiều lỗi hơn, và các công cụ kiểm tra mã tự động nên tập trung vào chúng. Nhưng sách cũng nhắc: không phải lỗi nào cũng dễ sửa như hai ví dụ trên; có lỗi đòi hỏi hiểu sâu chương trình hoặc tổ chức lại nhiều mã và cấu trúc dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Gần như mọi lỗi "không kẹt cứng" chỉ là một trong hai kiểu: bị chen ngang, hoặc làm sai trước sau. Biết vậy rồi, khi soát mã bạn chỉ cần hỏi hai câu. <b>Nhớ nhé: soát mã đồng thời — hỏi "có bị chen ngang không?" và "có sai thứ tự không?".</b></p>
+      <p class="en-only" lang="en">Summing up non-deadlock bugs, the book gives a figure: 97% of the non-deadlock bugs in Lu's study are either atomicity or order violations.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> The consequence is twofold: programmers who think carefully about these two patterns will avoid more bugs, and automated code-checking tools should focus on them. But the book also cautions that not every bug is as easily fixed as the two examples; some require a deeper understanding of the program, or a larger reorganisation of code and data structures.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi review một thay đổi có nhiều luồng: đánh dấu mọi cặp "đọc–rồi–dùng" trên dữ liệu chung (nguyên tử) và mọi giả định "cái này chắc đã được khởi tạo" (thứ tự). Đó chính là hai câu hỏi sách gợi ý cả người lẫn công cụ nên hỏi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Đọc mã của bạn bè: tìm chỗ "xem rồi làm" và chỗ "chắc là đã có rồi".</span>
+        <span class="en-only" lang="en">When reviewing a multi-threaded change: mark every "read-then-use" pair on shared data (atomicity) and every "this has surely been initialised" assumption (order). Those are the two questions the book suggests both people and tools should ask.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">97% của cái gì</span><span class="en-only" lang="en">97% of what</span></h4>
+          <p><span class="vi-only">Con số 97% chỉ áp cho 74 lỗi <i>không-deadlock</i> — trong bài báo là 72 trên 74 lỗi. Bài báo cũng có một con số 97% khác, cho deadlock: gần như mọi deadlock họ khảo sát chỉ gồm hai luồng chờ vòng nhau trên tối đa hai tài nguyên. Đừng nhầm hai con số này.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The 97% applies only to the 74 <i>non-deadlock</i> bugs — 72 of 74 in the paper. The paper has a different 97% for deadlock: almost all deadlocks it examined involve just two threads circularly waiting on at most two resources. Do not conflate the two figures.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Hệ quả cho việc kiểm thử</span><span class="en-only" lang="en">What it means for testing</span></h4>
+          <p><span class="vi-only">Bài báo ghi nhận phần lớn (101 trên 105) lỗi được khảo sát chỉ cần không quá hai luồng để lộ ra, và gợi ý kiểm thử theo từng cặp luồng. Đây là phát hiện của bài báo, sách không nêu; nhưng nó khớp với cả hai ví dụ của chương, vốn chỉ cần đúng hai luồng.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The paper finds that most (101 of 105) examined bugs need no more than two threads to manifest, and suggests pairwise testing of threads. This is the paper's finding, not stated in the book; but it fits both of the chapter's examples, each of which needs exactly two threads.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Hai mẫu lỗi đầu đều là <i>thiếu</i> đồng bộ: thiếu khoá, thiếu tín hiệu. Lối thoát hiển nhiên là thêm đồng bộ. Nhưng chính việc thêm khoá — nhất là nhiều khoá — lại mở cửa cho loại lỗi thứ ba, kinh điển hơn cả: deadlock.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thiếu khoá thì bị chen ngang. Nhưng có nhiều khoá quá, người ta lại có thể giữ khoá của nhau và chờ nhau mãi. <b>Nhớ nhé: thêm khoá chữa được lỗi này nhưng có thể sinh lỗi kia.</b></p>
+    <p class="en-only" lang="en">The first two patterns are both cases of <i>missing</i> synchronisation: a missing lock, a missing signal. The obvious way out is to add synchronisation. But adding locks — especially several of them — opens the door to a third, more classic kind of bug: deadlock.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="deadlock-conditions" aria-labelledby="deadlock-conditions-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="deadlock-conditions-title">
+      <span class="standard-copy">Deadlock: một vòng chờ, và bốn điều kiện để nó khép lại</span>
+      <span class="easy-only">Kẹt cứng: hai người giữ đồ của nhau và chờ nhau mãi</span>
+      <span class="en-only" lang="en">Deadlock: a cycle of waiting, and the four conditions that close it</span>
+    </h2>
+    <p class="standard-copy">Deadlock xảy ra, chẳng hạn, khi luồng 1 giữ khoá <code>L1</code> và chờ khoá <code>L2</code>, trong khi luồng 2 — đang giữ <code>L2</code> — lại chờ <code>L1</code> được nhả ra. Với đoạn mã luồng 1 lấy <code>L1</code> rồi <code>L2</code>, luồng 2 lấy <code>L2</code> rồi <code>L1</code>, deadlock <i>không nhất thiết</i> xảy ra mỗi lần chạy; nó chỉ xảy ra nếu, ví dụ, luồng 1 vừa lấy <code>L1</code> thì bị chuyển ngữ cảnh sang luồng 2 lấy <code>L2</code>. Khi đó mỗi luồng chờ luồng kia và không luồng nào chạy được. Sách vẽ điều này thành đồ thị phụ thuộc: sự hiện diện của một <b>chu trình</b> trong đồ thị là dấu hiệu của deadlock.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai bạn cùng cần cả kéo lẫn băng dính. Bạn A cầm kéo, chờ băng dính. Bạn B cầm băng dính, chờ kéo. Không ai chịu buông, nên cả hai đứng im mãi. Điều kỳ lạ: chuyện này không phải lần nào cũng xảy ra — chỉ khi hai bạn cùng chộp đúng lúc. <b>Nhớ nhé: deadlock là một vòng tròn chờ nhau, và nó chỉ xuất hiện "thỉnh thoảng".</b></p>
+    <p class="en-only" lang="en">Deadlock occurs, for example, when thread 1 holds lock <code>L1</code> and waits for <code>L2</code>, while thread 2 — holding <code>L2</code> — waits for <code>L1</code> to be released. With code where thread 1 takes <code>L1</code> then <code>L2</code> and thread 2 takes <code>L2</code> then <code>L1</code>, deadlock does <i>not necessarily</i> occur on every run; it occurs only if, say, thread 1 grabs <code>L1</code> and a context switch lets thread 2 grab <code>L2</code>. Then each thread waits for the other and neither can run. The book draws this as a dependency graph: the presence of a <b>cycle</b> in the graph indicates deadlock.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Chú thích lịch sử trong phần tham khảo của sách: Dijkstra không chỉ đưa ra nhiều lời giải cho deadlock mà còn là người đầu tiên ghi nhận sự tồn tại của nó, ít nhất là trên giấy — nhưng ông gọi nó là "cái ôm chết người" (<span lang="en">deadly embrace</span>), cái tên mà theo hai tác giả "may thay" đã không phổ biến. Bài viết tiếng Hà Lan của ông mang tựa "Een algorithme ter voorkoming van de dodelijke omarming".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">A historical note from the book's references: Dijkstra not only came up with a number of solutions to deadlock but was the first to note its existence, at least in written form — though he called it the "deadly embrace", a name that, the authors say, thankfully did not catch on. His Dutch note is titled "Een algorithme ter voorkoming van de dodelijke omarming".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Deadlock cần <b>bốn điều kiện cùng đúng</b>: <b>loại trừ tương hỗ</b> (luồng giành quyền độc chiếm tài nguyên, ví dụ lấy khoá); <b>giữ-và-chờ</b> (luồng giữ tài nguyên đã có trong khi chờ thêm); <b>không tước đoạt</b> (không thể cưỡng chế lấy khoá khỏi luồng đang giữ); <b>chờ vòng</b> (có một chuỗi vòng các luồng, mỗi luồng giữ tài nguyên mà luồng kế tiếp đang xin). Thiếu bất kỳ điều kiện nào, deadlock không thể xảy ra.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Muốn kẹt cứng cần đủ bốn thứ: đồ chỉ một người dùng được; ai đã cầm thì giữ trong lúc chờ món khác; không ai được giật đồ của người khác; và mọi người chờ nhau thành một vòng tròn. <b>Nhớ nhé: thiếu một trong bốn là không kẹt.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Deadlock requires <b>four conditions to hold together</b>: <b>mutual exclusion</b> (threads claim exclusive control of resources, e.g. grabbing a lock); <b>hold-and-wait</b> (threads hold resources already allocated while waiting for more); <b>no preemption</b> (locks cannot be forcibly removed from threads holding them); <b>circular wait</b> (a circular chain of threads exists in which each holds resources requested by the next). If any one is not met, deadlock cannot occur.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">T1: lock(L1); lock(L2);<br>T2: lock(L2); lock(L1);<br><br>T1 ─giữ→ L1 ─được muốn bởi→ T2<br>T2 ─giữ→ L2 ─được muốn bởi→ T1<br>⇒ chu trình ⇒ deadlock<br><br>deadlock ⇔ loại trừ ∧ giữ-và-chờ ∧ không tước ∧ chờ vòng</p>
+      <p class="easy-only">A cầm kéo, chờ băng dính<br>B cầm băng dính, chờ kéo<br>⇒ vòng tròn ⇒ đứng im mãi</p>
+      <p class="en-only" lang="en">T1: lock(L1); lock(L2);<br>T2: lock(L2); lock(L1);<br><br>T1 ─holds→ L1 ─wanted by→ T2<br>T2 ─holds→ L2 ─wanted by→ T1<br>⇒ cycle ⇒ deadlock<br><br>deadlock ⇔ mutual exclusion ∧ hold-and-wait ∧ no preemption ∧ circular wait</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">circular dependencies</span>
+      <h3>
+        <span class="standard-copy">Phụ thuộc vòng giữa các thành phần — vì sao deadlock "dễ tránh" vẫn xảy ra</span>
+        <span class="easy-only">Trong hệ thống lớn, các bộ phận nhờ nhau thành vòng</span>
+        <span class="en-only" lang="en">Circular dependencies between components — why "easily avoidable" deadlock still happens</span>
+      </h3>
+      <p class="standard-copy">Deadlock đơn giản như trên có vẻ dễ tránh: nếu hai luồng cùng lấy khoá theo một thứ tự, nó không bao giờ xảy ra. Vậy sao deadlock vẫn có? Lý do thứ nhất của sách: trong mã nguồn lớn, giữa các thành phần nảy sinh phụ thuộc phức tạp. Lấy chính hệ điều hành: hệ thống bộ nhớ ảo có thể cần truy cập hệ thống tệp để nạp một khối từ đĩa; hệ thống tệp lại có thể cần một trang bộ nhớ để đọc khối ấy vào, nên phải liên hệ hệ thống bộ nhớ ảo. Phụ thuộc vòng như vậy mọc lên tự nhiên trong mã, nên chiến lược khoá ở hệ thống lớn phải được thiết kế rất cẩn thận.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Phòng kế toán cần phòng kho xác nhận hàng; phòng kho lại cần phòng kế toán duyệt chi mới xuất hàng. Mỗi phòng làm đúng việc của mình, nhưng ghép lại thành một vòng chờ nhau. <b>Nhớ nhé: trong hệ thống lớn, vòng chờ không do ai cố ý — nó tự mọc ra từ việc các bộ phận nhờ nhau.</b></p>
+      <p class="en-only" lang="en">A simple deadlock like the one above seems readily avoidable: if both threads grab locks in the same order, it never arises. So why do deadlocks happen? The book's first reason: in large code bases, complex dependencies arise between components. Take the OS itself: the virtual memory system might need to access the file system to page in a block from disk; the file system might then need a page of memory to read the block into, and so contacts the virtual memory system. Such circular dependencies occur naturally in the code, so locking strategies in large systems must be designed with great care.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hai mô-đun gọi lẫn nhau, mỗi bên giữ khoá của mình khi gọi sang bên kia — đúng hình dạng VM ↔ hệ thống tệp mà sách mô tả, chỉ ở quy mô ứng dụng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hai phần của chương trình gọi qua gọi lại nhau trong khi vẫn đang giữ khoá — coi chừng vòng chờ.</span>
+        <span class="en-only" lang="en">Two modules calling into each other, each holding its own lock while it calls across — the same VM ↔ file-system shape the book describes, at application scale.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">encapsulation vs. locking</span>
+      <h3>
+        <span class="standard-copy">Đóng gói đối đầu với khoá — ví dụ <code>Vector.AddAll()</code> của Java</span>
+        <span class="easy-only">Giao diện gọn gàng có thể giấu một cái bẫy kẹt cứng</span>
+        <span class="en-only" lang="en">Encapsulation versus locking — the Java <code>Vector.AddAll()</code> example</span>
+      </h3>
+      <p class="standard-copy">Lý do thứ hai là bản chất của <b>đóng gói</b>: ta được dạy giấu chi tiết hiện thực để phần mềm dễ xây theo mô-đun, nhưng tính mô-đun ấy không hợp với khoá. Như Jula và cộng sự chỉ ra, có những giao diện trông vô hại mà gần như "mời" bạn vào deadlock. Ví dụ sách dùng: <code>v1.AddAll(v2)</code> trên lớp <code>Vector</code> của Java. Để an toàn đa luồng, phương thức phải lấy khoá của cả <code>v1</code> lẫn <code>v2</code>, theo một thứ tự tuỳ ý (giả sử <code>v1</code> rồi <code>v2</code>). Nếu một luồng khác gần như cùng lúc gọi <code>v2.AddAll(v1)</code>, có nguy cơ deadlock — mà ứng dụng gọi hoàn toàn không nhìn thấy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhờ thủ thư "chuyển hết sách từ tủ B sang tủ A". Thủ thư khoá tủ A rồi khoá tủ B. Cùng lúc, có người nhờ "chuyển từ A sang B" — thủ thư thứ hai khoá B rồi chờ A. Hai thủ thư kẹt, còn hai người nhờ thì chẳng biết gì. <b>Nhớ nhé: một hàm "gọn gàng" có thể đang lấy nhiều khoá sau lưng bạn.</b></p>
+      <p class="en-only" lang="en">The second reason is the nature of <b>encapsulation</b>: we are taught to hide implementation details so software is easier to build modularly, but such modularity does not mesh well with locking. As Jula et al. point out, some seemingly innocuous interfaces almost invite you to deadlock. The book's example: <code>v1.AddAll(v2)</code> on Java's <code>Vector</code> class. To be multi-thread safe, the method must acquire locks on both <code>v1</code> and <code>v2</code>, in some arbitrary order (say <code>v1</code> then <code>v2</code>). If another thread calls <code>v2.AddAll(v1)</code> at nearly the same time, deadlock becomes possible — in a way quite hidden from the calling application.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mọi API nhận <i>hai</i> đối tượng cùng có khoá — chuyển tiền giữa hai tài khoản, gộp hai danh sách, so sánh hai cấu trúc — đều có cùng hình dạng với <code>AddAll()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hàm nào nhận hai thứ cùng cần khoá (như chuyển tiền giữa hai tài khoản) — hãy hỏi: nếu ai đó gọi ngược lại thì sao?</span>
+        <span class="en-only" lang="en">Any API that takes <i>two</i> lock-protected objects — transferring money between two accounts, merging two lists, comparing two structures — has the same shape as <code>AddAll()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">the four conditions</span>
+      <h3>
+        <span class="standard-copy">Bốn điều kiện — bản đồ cho mọi chiến lược phòng ngừa</span>
+        <span class="easy-only">Bốn "nguyên liệu" của kẹt cứng</span>
+        <span class="en-only" lang="en">The four conditions — a map for every prevention strategy</span>
+      </h3>
+      <p class="standard-copy">Sách dẫn bốn điều kiện từ bài báo kinh điển của Coffman, Elphick và Shoshani (1971), mà sách mô tả là bài vạch ra các điều kiện của deadlock và cách đối phó.<span class="cite"><a href="#ref-1">1</a></span> Sức mạnh của danh sách này nằm ở câu cuối: nếu bất kỳ điều kiện nào không thoả, deadlock không thể xảy ra. Vì thế mỗi kỹ thuật <i>phòng ngừa</i> (<span lang="en">prevention</span>) trong phần sau chỉ đơn giản là nhắm vào một điều kiện và ngăn nó xuất hiện.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Món "kẹt cứng" cần đủ bốn nguyên liệu. Bỏ một nguyên liệu là món không nấu được. Nên thay vì đoán mò, ta chỉ cần chọn nguyên liệu nào dễ bỏ nhất. <b>Nhớ nhé: phòng deadlock = chọn một trong bốn điều kiện để phá.</b></p>
+      <p class="en-only" lang="en">The book takes the four conditions from the classic 1971 paper by Coffman, Elphick and Shoshani, which it describes as the paper outlining the conditions for deadlock and how to deal with it.<span class="cite"><a href="#ref-1">1</a></span> The list's power lies in its last line: if any condition is not met, deadlock cannot occur. So each <i>prevention</i> technique in the next part simply targets one condition and stops it from arising.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong tài liệu phổ thông, bốn điều kiện này thường được gọi là "điều kiện Coffman", theo tên tác giả đầu của bài báo 1971.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Nếu đọc thêm ở nơi khác, bạn sẽ gặp tên "điều kiện Coffman" — chính là bốn điều kiện này.</span>
+        <span class="en-only" lang="en">In general references these four are often called the "Coffman conditions", after the 1971 paper's first author.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Điều kiện cần, không phải đủ</span><span class="en-only" lang="en">Necessary, not sufficient</span></h4>
+          <p><span class="vi-only">Đọc kỹ lời sách: bốn điều kiện cần "giữ" để deadlock xảy ra, và thiếu một thì không thể có deadlock. Điều đó không có nghĩa có đủ bốn thì chắc chắn deadlock — ví dụ <code>L1</code>/<code>L2</code> cho thấy cùng một đoạn mã có lúc chạy trơn, có lúc kẹt, tuỳ lịch chuyển ngữ cảnh.<span class="cite"><a href="#ref-1">1</a></span> Vì thế deadlock khó tái hiện khi kiểm thử, và phòng từ thiết kế quý hơn bắt lỗi khi chạy.</span><span class="en-only" lang="en">Read the book closely: the four conditions must "hold" for deadlock to occur, and without any one, deadlock cannot occur. That does not mean all four guarantee deadlock — the <code>L1</code>/<code>L2</code> example shows the same code sometimes runs smoothly and sometimes hangs, depending on the context-switch schedule.<span class="cite"><a href="#ref-1">1</a></span> This is why deadlock is hard to reproduce in testing, and why prevention by design is worth more than catching it at runtime.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Deadlock trong nghiên cứu của Lu</span><span class="en-only" lang="en">Deadlock in Lu's study</span></h4>
+          <p><span class="vi-only">Bài báo gốc ghi nhận 97% (30 trên 31) deadlock được khảo sát chỉ gồm hai luồng chờ vòng trên tối đa hai tài nguyên, và 22% do một luồng tự xin tài nguyên mà chính nó đang giữ — tức ví dụ <code>L1</code>/<code>L2</code> của sách đại diện khá sát cho phần lớn deadlock thực tế mà nhóm ấy gặp.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The original paper reports that 97% (30 of 31) of the examined deadlocks involve just two threads circularly waiting on at most two resources, and 22% are caused by a thread acquiring a resource it already holds — so the book's <code>L1</code>/<code>L2</code> example is quite representative of most real deadlocks that group found.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Có bốn điều kiện thì có bốn chỗ để phá. Câu hỏi thực tế là: phá chỗ nào rẻ nhất, an toàn nhất? Và nếu không phá được, liệu có thể <i>lên lịch</i> để tránh, hoặc đơn giản là chấp nhận deadlock thỉnh thoảng xảy ra rồi phục hồi?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bốn nguyên liệu, bốn cách phá. Phần tiếp xem cách nào dễ nhất — và cả cách "cứ để kẹt rồi gỡ". <b>Nhớ nhé: phòng, tránh, hoặc gỡ — ba lối đi.</b></p>
+    <p class="en-only" lang="en">Four conditions mean four places to break the chain. The practical question is: which is cheapest and safest to break? And if none can be broken, can we <i>schedule</i> around deadlock, or simply accept that it occasionally happens and recover?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="deadlock-strategies" aria-labelledby="deadlock-strategies-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="deadlock-strategies-title">
+      <span class="standard-copy">Phòng ngừa, tránh bằng lập lịch, hay phát hiện rồi phục hồi</span>
+      <span class="easy-only">Ba cách đối phó: chặn từ đầu, sắp xếp khéo, hoặc kẹt thì gỡ</span>
+      <span class="en-only" lang="en">Prevention, avoidance via scheduling, or detect and recover</span>
+    </h2>
+    <p class="standard-copy">Câu hỏi trung tâm thứ hai của chương: nên xây hệ thống thế nào để phòng, tránh, hoặc ít nhất phát hiện và phục hồi khỏi deadlock?<span class="cite"><a href="#ref-1">1</a></span> Sách đi qua ba họ chiến lược. <b>Phòng ngừa</b> nhắm vào từng điều kiện trong bốn điều kiện. <b>Tránh</b> dùng hiểu biết toàn cục về các khoá mà luồng sẽ lấy để lên lịch sao cho không bao giờ kẹt. <b>Phát hiện và phục hồi</b> chấp nhận deadlock thỉnh thoảng xảy ra rồi xử lý.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có ba kiểu người đối phó với kẹt xe: người xây đường một chiều để không bao giờ kẹt (phòng), người điều phối giờ xuất phát để các xe không gặp nhau (tránh), và người cứ để xe chạy, kẹt thì gọi cẩu (phát hiện rồi gỡ). <b>Nhớ nhé: phòng — tránh — gỡ, mỗi cách một cái giá.</b></p>
+    <p class="en-only" lang="en">The chapter's second crux: how should we build systems to prevent, avoid, or at least detect and recover from deadlock?<span class="cite"><a href="#ref-1">1</a></span> The book walks through three families of strategy. <b>Prevention</b> targets each of the four conditions. <b>Avoidance</b> uses global knowledge of which locks threads will grab to schedule them so deadlock can never occur. <b>Detect and recover</b> accepts that deadlock occasionally happens and then deals with it.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Thứ tự lấy khoá</b> là quy ước mọi luồng phải lấy các khoá theo cùng một trật tự: <b>thứ tự toàn phần</b> khi mọi cặp khoá đều có thứ tự (ví dụ luôn <code>L1</code> trước <code>L2</code>), <b>thứ tự bộ phận</b> khi chỉ các nhóm khoá liên quan mới được quy định. Trật tự nghiêm ngặt như vậy bảo đảm không thể hình thành chờ vòng — và do đó không deadlock. Sách gọi đây có lẽ là kỹ thuật phòng ngừa thực tế nhất và chắc chắn là được dùng thường xuyên.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Cả lớp thống nhất: ai cần cả kéo lẫn băng dính thì luôn lấy kéo trước. Như vậy không ai có thể cầm băng dính rồi chờ kéo — vòng tròn không bao giờ khép. <b>Nhớ nhé: cùng một thứ tự lấy khoá là hết chờ vòng.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>lock acquisition order</b> is a convention that every thread acquires locks in the same sequence: a <b>total ordering</b> when every pair of locks is ordered (e.g. always <code>L1</code> before <code>L2</code>), a <b>partial ordering</b> when only related groups of locks are specified. Such strict ordering ensures no circular wait can form — hence no deadlock. The book calls this probably the most practical prevention technique, and certainly one that is frequently employed.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">phòng ngừa — phá một điều kiện:<br>&nbsp;&nbsp;chờ vòng → thứ tự lấy khoá<br>&nbsp;&nbsp;giữ-và-chờ → lấy mọi khoá một lượt<br>&nbsp;&nbsp;không tước → <code>trylock</code> + lùi lại<br>&nbsp;&nbsp;loại trừ → lock-free (CAS)<br>tránh → lập lịch theo nhu cầu khoá<br>phát hiện → tìm chu trình, khởi động lại</p>
+      <p class="easy-only">luôn lấy kéo trước<br>lấy hết đồ một lượt<br>không lấy được thì trả lại, thử lại<br>dùng đồ không cần giành<br>xếp giờ để không gặp nhau<br>kẹt thì gỡ</p>
+      <p class="en-only" lang="en">prevention — break one condition:<br>&nbsp;&nbsp;circular wait → lock ordering<br>&nbsp;&nbsp;hold-and-wait → grab all locks at once<br>&nbsp;&nbsp;no preemption → <code>trylock</code> + back off<br>&nbsp;&nbsp;mutual exclusion → lock-free (CAS)<br>avoidance → schedule by lock demands<br>detection → find cycles, restart</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">circular wait · lock ordering</span>
+      <h3>
+        <span class="standard-copy">Phá chờ vòng — thứ tự lấy khoá, kể cả theo địa chỉ khoá</span>
+        <span class="easy-only">Luôn lấy đồ theo cùng một thứ tự</span>
+        <span class="en-only" lang="en">Breaking circular wait — lock ordering, even by lock address</span>
+      </h3>
+      <p class="standard-copy">Với chỉ hai khoá, luôn lấy <code>L1</code> trước <code>L2</code> là đủ. Hệ thống phức tạp có nhiều khoá hơn, thứ tự toàn phần khó đạt (và có khi không cần), nên <b>thứ tự bộ phận</b> là cách tổ chức hữu ích. Ví dụ thật mà sách nêu: chú thích ở đầu mã ánh xạ bộ nhớ của Linux liệt kê mười nhóm thứ tự lấy khoá, từ đơn giản như "<code>i_mutex</code> trước <code>i_mmap_mutex</code>" đến phức tạp như "<code>i_mmap_mutex</code> trước <code>private_lock</code> trước <code>swap_lock</code> trước <code>mapping-&gt;tree_lock</code>".<span class="cite"><a href="#ref-1">1</a></span> Mẹo kèm theo: khi một hàm <code>do_something(m1, m2)</code> phải lấy hai khoá do người gọi truyền vào, hãy lấy theo <b>địa chỉ khoá</b> (cao trước thấp, hoặc ngược lại) — như vậy thứ tự luôn cố định, bất kể người gọi truyền theo thứ tự nào (mã giả định <code>m1 != m2</code>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu cả lớp đều lấy kéo trước băng dính, không ai kẹt. Khi đồ không có tên dễ nhớ, hãy xếp theo số tủ: ai cũng lấy tủ số nhỏ trước. <b>Nhớ nhé: không đặt được tên thứ tự thì dùng địa chỉ làm thứ tự.</b></p>
+      <p class="en-only" lang="en">With only two locks, always taking <code>L1</code> before <code>L2</code> suffices. Complex systems have more locks, total ordering is hard to achieve (and perhaps unnecessary), so a <b>partial ordering</b> is a useful structure. The real example the book gives: the comment at the top of Linux's memory-mapping code lists ten groups of lock acquisition orders, from simple ones like "<code>i_mutex</code> before <code>i_mmap_mutex</code>" to complex ones like "<code>i_mmap_mutex</code> before <code>private_lock</code> before <code>swap_lock</code> before <code>mapping-&gt;tree_lock</code>".<span class="cite"><a href="#ref-1">1</a></span> The accompanying tip: when a function <code>do_something(m1, m2)</code> must take two locks passed in by the caller, acquire them by <b>lock address</b> (high-to-low or low-to-high) — the order is then fixed no matter how the caller passes them (the code assumes <code>m1 != m2</code>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tệp <code>mm/filemap.c</code> của Linux vẫn mở đầu bằng một chú thích "Lock ordering" liệt kê các chuỗi khoá theo dạng thụt lề (tại thời điểm viết trang này, truy cập 2026-12-02).<span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Mở mã nguồn Linux, bạn sẽ thấy cả một danh sách "khoá nào lấy trước khoá nào" viết ngay ở đầu tệp.</span>
+        <span class="en-only" lang="en">Linux's <code>mm/filemap.c</code> still opens with a "Lock ordering" comment listing lock chains as an indented hierarchy (at the time of writing, accessed 2026-12-02).<span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa bản 1.00 và bản trực tuyến</span><span class="en-only" lang="en">Difference between 1.00 and the online edition</span></h4>
+          <p><span class="vi-only">Thân bài giữ tên khoá của bản 1.00. Bản PDF trực tuyến hiện tại của chương (dòng đầu trang ghi "Version 1.20") đã cập nhật ví dụ theo mã Linux mới hơn, ghi "(v5.2)": "<code>i_mutex</code> trước <code>i_mmap_rwsem</code>" và "<code>i_mmap_rwsem</code> trước <code>private_lock</code> trước <code>swap_lock</code> trước <code>i_pages lock</code>", đồng thời đổi đường dẫn tham khảo sang kho mã Linux trên GitHub.<span class="cite"><a href="#ref-1">1</a></span> Tệp hiện hành cũng dùng các tên mới ấy.<span class="cite"><a href="#ref-7">7</a></span> Ý của sách — một thứ tự bộ phận thật, nhiều tầng — không đổi; chỉ tên khoá theo kịp nhân Linux.</span><span class="en-only" lang="en">The main text keeps version 1.00's lock names. The current online PDF of the chapter (running heads read "Version 1.20") updates the example to newer Linux code, marked "(v5.2)": "<code>i_mutex</code> before <code>i_mmap_rwsem</code>" and "<code>i_mmap_rwsem</code> before <code>private_lock</code> before <code>swap_lock</code> before <code>i_pages lock</code>", and points its reference at the Linux repository on GitHub.<span class="cite"><a href="#ref-1">1</a></span> The current file uses those newer names too.<span class="cite"><a href="#ref-7">7</a></span> The book's point — a real, multi-level partial order — is unchanged; only the lock names have kept pace with the kernel.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Thứ tự chỉ là quy ước</span><span class="en-only" lang="en">Ordering is only a convention</span></h4>
+          <p><span class="vi-only">Sách cảnh báo ba điều: thứ tự toàn phần hay bộ phận đều đòi thiết kế rất cẩn thận; thứ tự chỉ là <i>quy ước</i>, một lập trình viên cẩu thả có thể phớt lờ và gây deadlock; và đặt thứ tự đòi hiểu sâu mã nguồn cùng cách các hàm gọi nhau — chỉ một sai sót là dẫn tới "chữ D".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book warns of three things: total or partial ordering both require very careful design; ordering is just a <i>convention</i>, which a sloppy programmer can ignore and cause deadlock; and ordering demands a deep understanding of the code base and how routines are called — just one mistake leads to the "D" word.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">hold-and-wait · no preemption</span>
+      <h3>
+        <span class="standard-copy">Phá giữ-và-chờ và không-tước-đoạt — khoá "phòng ngừa" và <code>trylock</code></span>
+        <span class="easy-only">Lấy hết một lượt, hoặc không lấy đủ thì trả lại</span>
+        <span class="en-only" lang="en">Breaking hold-and-wait and no-preemption — the "prevention" lock and <code>trylock</code></span>
+      </h3>
+      <p class="standard-copy">Để phá <b>giữ-và-chờ</b>, có thể lấy mọi khoá một lượt, nguyên tử: trước hết lấy một khoá toàn cục <code>prevention</code>, rồi lấy <code>L1</code>, <code>L2</code>…, rồi nhả <code>prevention</code>. Cái giá: đóng gói lại cản đường, vì khi gọi một hàm ta phải biết trước chính xác những khoá cần giữ; và tính đồng thời giảm vì mọi khoá bị lấy sớm thay vì đúng lúc cần. Để phá <b>không-tước-đoạt</b>, dùng <code>pthread_mutex_trylock()</code> — hoặc lấy được khoá, hoặc trả về mã lỗi báo khoá đang bị giữ: lấy <code>L1</code>, thử <code>L2</code>; thất bại thì nhả <code>L1</code> và quay lại từ đầu. Giao thức này không deadlock kể cả khi luồng khác lấy theo thứ tự ngược lại.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only">Cách 1: trước khi lấy đồ, giành "chìa khoá kho" — ai cầm chìa mới được lấy, và lấy hết một lần. Cách 2: cầm kéo rồi thử lấy băng dính; không có thì đặt kéo xuống, đi một vòng rồi thử lại. <b>Nhớ nhé: không giữ đồ trong lúc chờ — hoặc lấy đủ một lượt, hoặc trả lại rồi thử lại.</b></p>
+      <p class="en-only" lang="en">To break <b>hold-and-wait</b>, acquire all locks at once, atomically: first grab a global <code>prevention</code> lock, then <code>L1</code>, <code>L2</code>…, then release <code>prevention</code>. The cost: encapsulation works against us again, since calling a routine requires knowing exactly which locks must be held in advance; and concurrency drops because all locks are acquired early rather than when truly needed. To break <b>no preemption</b>, use <code>pthread_mutex_trylock()</code> — it either grabs the lock or returns an error code saying the lock is held: take <code>L1</code>, try <code>L2</code>; on failure, release <code>L1</code> and start over. The protocol is deadlock-free even if another thread takes the locks in the opposite order.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Theo POSIX, <code>pthread_mutex_trylock()</code> trả về ngay với lỗi <code>EBUSY</code> nếu mutex đang bị giữ, thay vì chặn.<span class="cite"><a href="#ref-6">6</a></span> Phần bài tập của chương có hẳn một phiên bản <code>vector-try-wait.c</code> và <code>vector-avoid-hold-and-wait.c</code> để đo hai cách này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong C có sẵn hàm "thử khoá" — không được thì báo ngay "đang bận" chứ không đứng chờ.</span>
+        <span class="en-only" lang="en">Per POSIX, <code>pthread_mutex_trylock()</code> returns immediately with <code>EBUSY</code> if the mutex is held, instead of blocking.<span class="cite"><a href="#ref-6">6</a></span> The chapter's homework includes <code>vector-try-wait.c</code> and <code>vector-avoid-hold-and-wait.c</code> versions to measure these two approaches.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Livelock: không kẹt, nhưng cũng không tiến</span><span class="en-only" lang="en">Livelock: not stuck, but not moving either</span></h4>
+          <p><span class="vi-only">Cách <code>trylock</code> sinh ra một vấn đề mới: <b>livelock</b>. Có thể (dù có lẽ hiếm) hai luồng cùng lặp lại chuỗi này và cùng thất bại liên tục — cả hai vẫn chạy, nên không phải deadlock, nhưng không ai tiến được. Một lời giải: thêm một khoảng trễ ngẫu nhiên trước khi quay lại thử, giảm khả năng hai bên cứ va nhau mãi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The <code>trylock</code> approach creates a new problem: <b>livelock</b>. It is possible (though perhaps unlikely) that two threads repeatedly run this sequence and repeatedly fail — both keep running, so it is not deadlock, but neither makes progress. One remedy: add a random delay before looping back, lowering the odds of repeated interference.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phần khó bị né đi</span><span class="en-only" lang="en">The hard part it skirts</span></h4>
+          <p><span class="vi-only">Sách thừa nhận lời giải này "né" phần khó: nếu một khoá bị chôn trong hàm được gọi, nhảy về đầu trở nên phức tạp; nếu đã cấp phát tài nguyên khác (ví dụ bộ nhớ) sau khi lấy <code>L1</code>, phải giải phóng chúng trước khi thử lại. Và nói chặt chẽ, nó không thật sự thêm "tước đoạt" — chỉ cho lập trình viên tự rút khỏi quyền sở hữu khoá một cách êm thấm. Sách vẫn đưa vào vì nó thực dụng, và trong hoàn cảnh hẹp như phương thức <code>Vector</code> của Java, nó có thể chạy tốt.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book admits this solution skirts the hard parts: if a lock is buried in a called routine, jumping back to the top gets complicated; if other resources (say, memory) were acquired after <code>L1</code>, they must be released before retrying. And strictly, it does not really add preemption — it lets a developer back out of lock ownership gracefully. The book includes it because it is practical, and in limited cases such as the Java <code>Vector</code> method it can work well.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">mutual exclusion · lock-free</span>
+      <h3>
+        <span class="standard-copy">Phá loại trừ tương hỗ — cấu trúc dữ liệu không khoá bằng compare-and-swap</span>
+        <span class="easy-only">Làm sao để khỏi phải giành đồ ngay từ đầu</span>
+        <span class="en-only" lang="en">Breaking mutual exclusion — lock-free data structures with compare-and-swap</span>
+      </h3>
+      <p class="standard-copy">Kỹ thuật phòng ngừa cuối cùng là tránh hẳn nhu cầu loại trừ tương hỗ — khó, vì mã ta muốn chạy thật sự có vùng găng. Herlihy đưa ra ý tưởng thiết kế cấu trúc dữ liệu hoàn toàn không dùng khoá: các cách <b>lock-free</b> (và họ hàng <b>wait-free</b>) dùng lệnh phần cứng mạnh như <b>compare-and-swap</b> (CAS) để cập nhật mà không cần khoá tường minh. Ví dụ tăng nguyên tử: đọc giá trị cũ, rồi lặp CAS cho tới khi đổi được từ giá trị cũ sang <code>cũ + amount</code>. Ví dụ chèn vào đầu danh sách: gán <code>n-&gt;next = head</code>, rồi CAS <code>head</code> từ <code>n-&gt;next</code> sang <code>n</code>; nếu luồng khác đã chen một đầu mới vào, CAS thất bại và luồng này thử lại với đầu mới. Không lấy khoá nào, nên không thể deadlock — dù livelock vẫn có thể.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thay vì khoá bảng điểm lại rồi sửa, bạn làm thế này: nhìn số đang ghi, tính số mới, rồi nói "nếu bảng vẫn ghi đúng số tôi vừa nhìn thì thay bằng số mới". Nếu ai đó đã sửa trước, bạn nhìn lại và thử lần nữa. <b>Nhớ nhé: không có khoá thì không có kẹt khoá — nhưng có thể phải thử đi thử lại.</b></p>
+      <p class="en-only" lang="en">The final prevention technique is to avoid the need for mutual exclusion altogether — hard, because the code we want to run really does have critical sections. Herlihy had the idea of designing data structures without locks at all: <b>lock-free</b> (and related <b>wait-free</b>) approaches use powerful hardware instructions such as <b>compare-and-swap</b> (CAS) to update without explicit locking. Atomic increment: read the old value, then loop on CAS until it changes old to <code>old + amount</code>. Insert at a list's head: set <code>n-&gt;next = head</code>, then CAS <code>head</code> from <code>n-&gt;next</code> to <code>n</code>; if another thread has swapped in a new head meanwhile, the CAS fails and this thread retries with the new head. No lock is acquired, so no deadlock can arise — though livelock is still possible.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phần tổng kết của sách ghi nhận một số cấu trúc dữ liệu wait-free đã đi vào các thư viện phổ biến và hệ thống then chốt, kể cả Linux.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu phổ thông phân biệt: lock-free bảo đảm cả hệ thống tiến triển, wait-free bảo đảm thêm từng luồng tiến triển.<span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Một số thư viện và cả nhân Linux đã dùng những cấu trúc "không khoá" kiểu này.</span>
+        <span class="en-only" lang="en">The book's summary notes that some wait-free data structures are finding their way into commonly used libraries and critical systems, including Linux.<span class="cite"><a href="#ref-1">1</a></span> General references distinguish them: lock-free guarantees system-wide progress, wait-free additionally guarantees per-thread progress.<span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Chèn được, nhưng xoá và tra cứu thì khó</span><span class="en-only" lang="en">Insert is easy; delete and lookup are not</span></h4>
+          <p><span class="vi-only">Sách nhấn mạnh: một danh sách hữu dụng cần nhiều hơn phép chèn, và xây một danh sách vừa chèn, vừa xoá, vừa tra cứu theo kiểu lock-free là "không tầm thường". Trong phần tham khảo, hai tác giả nhận xét các cách wait-free có xu hướng phức tạp, thường khó hơn cả việc dùng khoá cho đúng — điều có lẽ hạn chế thành công của chúng ngoài thực tế.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book stresses that a useful list needs more than insert, and building one you can insert into, delete from and look up in a lock-free way is "non-trivial". In the references the authors remark that wait-free approaches tend to be complex and hard, often more difficult than using locks correctly — probably limiting their real-world success.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao khoá được lấy muộn</span><span class="en-only" lang="en">Why the lock is taken late</span></h4>
+          <p><span class="vi-only">Trong bản chèn có khoá, sách cố ý lấy khoá <i>sau</i> <code>malloc()</code> và gán <code>n-&gt;value</code>, ngay trước hai dòng chạm vào <code>head</code>, và để lại cho "người đọc tinh ý" câu hỏi vì sao điều đó có lẽ đúng, cùng giả định nào được đặt lên <code>malloc()</code>.<span class="cite"><a href="#ref-1">1</a></span> Gợi ý đọc: chỉ <code>head</code> là dữ liệu chung; nút mới còn riêng của luồng cho tới khi được nối vào — miễn là bản thân <code>malloc()</code> an toàn đa luồng.</span><span class="en-only" lang="en">In the locked insert, the book deliberately takes the lock <i>after</i> <code>malloc()</code> and setting <code>n-&gt;value</code>, just before the two lines touching <code>head</code>, and leaves the "astute reader" to ask why that is likely correct and what it assumes about <code>malloc()</code>.<span class="cite"><a href="#ref-1">1</a></span> A reading hint: only <code>head</code> is shared; the new node is private to the thread until it is linked in — provided <code>malloc()</code> itself is thread-safe.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">avoidance via scheduling</span>
+      <h3>
+        <span class="standard-copy">Tránh bằng lập lịch — biết trước ai cần khoá nào</span>
+        <span class="easy-only">Xếp lịch để hai người cần cùng đồ không bao giờ làm cùng lúc</span>
+        <span class="en-only" lang="en">Avoidance via scheduling — knowing in advance who needs which lock</span>
+      </h3>
+      <p class="standard-copy">Tránh deadlock đòi hiểu biết toàn cục về khoá mà các luồng có thể lấy, rồi lên lịch sao cho không thể kẹt. Ví dụ của sách: hai CPU, bốn luồng; T1 và T2 lấy cả <code>L1</code> và <code>L2</code>, T3 chỉ lấy <code>L2</code>, T4 không lấy khoá nào. Một bộ lập lịch thông minh tính ra rằng chỉ cần T1 và T2 không chạy cùng lúc là không bao giờ có deadlock; T3 chạy chồng với T1 hoặc T2 vẫn ổn vì nó chỉ lấy một khoá. Ở ví dụ thứ hai, T1, T2, T3 đều cần cả hai khoá, nên lịch an toàn dồn cả ba lên cùng một CPU — tổng thời gian kéo dài đáng kể: nỗi sợ deadlock ngăn ta chạy đồng thời, và cái giá là hiệu năng. Ví dụ nổi tiếng của cách này là <b>thuật toán Banker</b> của Dijkstra.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only">Nếu biết trước bạn An và bạn Bình đều cần cả kéo lẫn băng dính, cô giáo chỉ cần xếp hai bạn làm ở hai giờ khác nhau. Nhưng nếu cả ba bạn đều cần đủ hai thứ, cả ba phải làm lần lượt — an toàn nhưng chậm. <b>Nhớ nhé: tránh deadlock bằng lịch thì cần biết trước mọi thứ, và thường phải trả giá bằng tốc độ.</b></p>
+      <p class="en-only" lang="en">Avoidance requires global knowledge of which locks threads might grab, then schedules them so deadlock cannot occur. The book's example: two CPUs, four threads; T1 and T2 grab both <code>L1</code> and <code>L2</code>, T3 grabs only <code>L2</code>, T4 grabs none. A smart scheduler can compute that as long as T1 and T2 never run at the same time, deadlock can never arise; T3 may overlap T1 or T2 because it grabs only one lock. In the second example T1, T2 and T3 all need both locks, so the safe schedule runs all three on the same CPU — total time grows considerably: the fear of deadlock prevents concurrency, and the cost is performance. A famous example of this approach is Dijkstra's <b>Banker's Algorithm</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách cho rằng các cách này chỉ hữu dụng trong môi trường rất hẹp — ví dụ hệ nhúng, nơi biết đầy đủ tập tác vụ phải chạy và khoá chúng cần — nên tránh deadlock bằng lập lịch không phải lời giải đa dụng được dùng rộng rãi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Cách này hợp với những máy chạy một bộ việc cố định, như bộ điều khiển trong đồ gia dụng.</span>
+        <span class="en-only" lang="en">The book holds that such approaches are useful only in very limited environments — for example an embedded system with full knowledge of the tasks to run and the locks they need — so deadlock avoidance via scheduling is not a widely used general-purpose solution.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">detect and recover</span>
+      <h3>
+        <span class="standard-copy">Phát hiện và phục hồi — và luật Tom West</span>
+        <span class="easy-only">Cứ để chạy, kẹt thì gỡ</span>
+        <span class="en-only" lang="en">Detect and recover — and Tom West's Law</span>
+      </h3>
+      <p class="standard-copy">Chiến lược chung cuối cùng là cho phép deadlock thỉnh thoảng xảy ra rồi hành động khi phát hiện. Ví dụ của sách: nếu hệ điều hành treo mỗi năm một lần, bạn khởi động lại và (vui vẻ hoặc cáu kỉnh) làm tiếp — nếu deadlock hiếm, "phi lời giải" này rất thực dụng. Nhiều hệ cơ sở dữ liệu dùng phát hiện và phục hồi: một bộ phát hiện chạy định kỳ, dựng đồ thị tài nguyên và tìm chu trình; có chu trình thì hệ thống cần khởi động lại, và nếu phải sửa cấu trúc dữ liệu phức tạp trước đó, có thể cần con người tham gia.<span class="cite"><a href="#ref-1">1</a></span> Hộp mẹo đi kèm nêu "luật Tom West": "không phải việc gì đáng làm cũng đáng làm cho thật tốt" — nếu điều tệ hiếm khi xảy ra và cái giá thấp, đừng tốn nhiều công phòng nó; còn nếu bạn đang chế tạo tàu con thoi, hãy bỏ qua lời khuyên này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Máy tính treo mỗi năm một lần? Bật lại là xong — không đáng bỏ cả tháng để phòng. Nhưng nếu là máy điều khiển tên lửa thì khác hẳn. <b>Nhớ nhé: chọn cách đối phó theo độ hiếm và độ nghiêm trọng của sự cố.</b></p>
+      <p class="en-only" lang="en">The final general strategy is to let deadlocks occasionally occur and act once one is detected. The book's example: if an OS froze once a year, you would just reboot it and get happily (or grumpily) on with your work — if deadlocks are rare, such a non-solution is quite pragmatic. Many database systems use detection and recovery: a detector runs periodically, builds a resource graph and checks it for cycles; on a cycle the system needs to be restarted, and if intricate repair of data structures is needed first, a human may be involved.<span class="cite"><a href="#ref-1">1</a></span> The accompanying tip box states "Tom West's Law": "Not everything worth doing is worth doing well" — if a bad thing happens rarely and its cost is small, do not spend great effort preventing it; if you are building a space shuttle, perhaps ignore this advice.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hệ cơ sở dữ liệu là nơi sách chỉ ra; sách gửi người đọc tới các tài liệu về điều khiển đồng thời trong cơ sở dữ liệu, hoặc tốt hơn, một khoá học cơ sở dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Cơ sở dữ liệu thường tự tìm chỗ kẹt và gỡ — người dùng chỉ thấy một giao dịch bị huỷ và phải làm lại.</span>
+        <span class="en-only" lang="en">Database systems are where the book points; it sends readers to the literature on database concurrency control, or better yet, a databases course.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Luật Tom West không phải lời biện hộ cho làm ẩu</span><span class="en-only" lang="en">Tom West's Law is no excuse for sloppiness</span></h4>
+          <p><span class="vi-only">Sách tự nêu phản bác: có người đọc cho rằng lời khuyên này cổ vũ sự tầm thường. Hai tác giả thừa nhận cần cẩn trọng, nhưng theo kinh nghiệm, kỹ thuật với hạn chót gấp luôn phải chọn phần nào làm tốt, phần nào để sau — và phần khó là biết khi nào làm gì, điều chỉ có được qua kinh nghiệm. Tom West là nhân vật trong cuốn <i>The Soul of a New Machine</i> của Tracy Kidder.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book raises the objection itself: some readers say this advice suggests mediocrity as a solution. The authors grant that care is needed, but in their experience, engineering under pressing deadlines always means choosing what to build well and what to set aside — and the hard part is knowing which to do when, an insight gained only through experience. Tom West is the subject of Tracy Kidder's <i>The Soul of a New Machine</i>.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phát hiện là đi tìm đúng chu trình của Hình 32.2</span><span class="en-only" lang="en">Detection hunts for Figure 32.2's cycle</span></h4>
+          <p><span class="vi-only">Bộ phát hiện của cơ sở dữ liệu làm đúng việc mà đồ thị phụ thuộc ở đầu cụm 02 gợi ý: dựng đồ thị "ai giữ gì, ai muốn gì" và tìm chu trình.<span class="cite"><a href="#ref-1">1</a></span> Nói cách khác, chu trình vừa là định nghĩa trực quan của deadlock vừa là thứ để máy dò tìm.</span><span class="en-only" lang="en">A database detector does exactly what the dependency graph at the start of cluster 02 suggests: build a "who holds what, who wants what" graph and search for a cycle.<span class="cite"><a href="#ref-1">1</a></span> The cycle is both the intuitive definition of deadlock and the thing a machine can search for.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tổng kết của sách rõ ràng: lời giải tốt nhất trong thực tế là cẩn thận, xây dựng một thứ tự lấy khoá, và phòng deadlock ngay từ đầu. Hướng wait-free có triển vọng nhưng thiếu tính tổng quát và khó xây mới. Có lẽ tốt hơn cả là mô hình lập trình mới, như MapReduce của Google, cho phép mô tả một số tính toán song song mà không cần khoá nào. Khoá có vấn đề ngay trong bản chất — có lẽ ta chỉ nên dùng khi thật sự cần.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Lời khuyên cuối: cẩn thận, đặt thứ tự lấy khoá, và nếu có thể thì chọn cách làm không cần khoá. <b>Nhớ nhé: khoá là công cụ cần thiết nhưng đầy rủi ro — dùng ít thôi.</b></p>
+    <p class="en-only" lang="en">The book's summary is clear: the best practical solution is to be careful, develop a lock acquisition order, and prevent deadlock from occurring in the first place. Wait-free approaches hold promise but lack generality and are hard to build anew. Perhaps best of all are new programming models, such as Google's MapReduce, that let certain parallel computations be described without any locks. Locks are problematic by their very nature — perhaps we should use them only when we truly must.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Lỗi đồng thời chủ yếu là deadlock”</span>
+          <span class="en-only" lang="en">“Concurrency bugs are mostly deadlocks”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> deadlock là lỗi đồng thời tiêu biểu, nên tránh được deadlock là gần như an toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trong nghiên cứu sách dựa vào, 74 trên 105 lỗi không phải deadlock; chúng là vi phạm nguyên tử hoặc thứ tự — thường do <i>thiếu</i> đồng bộ chứ không phải thừa.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> deadlock is the typical concurrency bug, so avoiding deadlock makes you nearly safe.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in the study the book relies on, 74 of 105 bugs were not deadlocks; they were atomicity or order violations — usually <i>missing</i> synchronisation, not too much of it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chạy thử nhiều lần không kẹt là không có deadlock”</span>
+          <span class="en-only" lang="en">“If many test runs never hang, there is no deadlock”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mã có thể deadlock thì sẽ deadlock khi chạy thử.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách nhấn mạnh deadlock "không nhất thiết" xảy ra mỗi lần — nó chỉ xảy ra khi chuyển ngữ cảnh rơi đúng giữa hai lần lấy khoá. Phòng bằng thiết kế (thứ tự khoá) đáng tin hơn hy vọng kiểm thử bắt được.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> code that can deadlock will deadlock during testing.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book stresses that deadlock "does not necessarily occur" on each run — only when a context switch lands between the two lock acquisitions. Prevention by design (lock ordering) is more reliable than hoping a test catches it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“<code>trylock</code> và lock-free loại bỏ mọi vấn đề tiến triển”</span>
+          <span class="en-only" lang="en">“<code>trylock</code> and lock-free remove every progress problem”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> đã không có deadlock thì chương trình chắc chắn tiến triển.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> cả <code>trylock</code>-rồi-thử-lại lẫn vòng lặp CAS đều có thể rơi vào livelock: các luồng vẫn chạy nhưng không ai làm xong việc. Sách gợi ý chèn trễ ngẫu nhiên để giảm va chạm lặp lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> no deadlock means the program certainly makes progress.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> both <code>trylock</code>-and-retry and CAS loops can fall into livelock: threads keep running but none finishes. The book suggests a random delay to reduce repeated interference.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn nhận ra được hình dạng của lỗi đồng thời</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you can recognise the shapes of concurrency bugs</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể nhìn một đoạn mã đa luồng và gọi tên kiểu lỗi nó có thể mắc — đúng "bước đầu tiên" mà câu hỏi trung tâm của chương nhắm tới — và sẵn sàng cho phần Persistence, bắt đầu từ chương 36.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can look at a piece of multi-threaded code and name the kind of bug it might have — the very "first step" the chapter's crux aims at — and are ready for the Persistence part, starting with Chapter 36.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vi phạm tính nguyên tử và vi phạm thứ tự khác nhau thế nào? Mỗi loại thường được sửa bằng công cụ nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trong ví dụ Mozilla, vì sao cần biến <code>mtInit</code> chứ không chỉ một lời gọi <code>pthread_cond_signal()</code>?</p>
+      </li>
+      <li>
+        <p>Trong ví dụ <code>L1</code>/<code>L2</code>, vì sao deadlock có thể xảy ra nhưng không xảy ra mỗi lần chạy?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vẽ đồ thị phụ thuộc và chỉ ra chu trình.</p>
+      </li>
+      <li>
+        <p>Kể bốn điều kiện của deadlock, và với mỗi điều kiện, nêu một kỹ thuật phòng ngừa nhắm vào nó.</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao sách nói cách dùng <code>trylock</code> không thật sự "thêm tước đoạt"?</p>
+      </li>
+      <li>
+        <p>Vì sao <code>v1.AddAll(v2)</code> có thể deadlock, và lấy khoá theo địa chỉ giúp gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao đóng gói làm cả hai kỹ thuật "lấy mọi khoá một lượt" và "<code>trylock</code> rồi quay lại" trở nên khó?</p>
+      </li>
+      <li>
+        <p>Khi nào tránh bằng lập lịch, hay phát hiện rồi phục hồi, là lựa chọn hợp lý hơn phòng ngừa?</p>
+        <p class="deep-only">Gợi ý sâu hơn: luật Tom West áp vào đây thế nào, và khi nào nên bỏ qua nó?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>"Bị chen ngang" và "làm sai thứ tự" khác nhau ra sao?</p></li>
+      <li><p>Vì sao hai bạn cầm kéo và băng dính có lúc kẹt, có lúc không?</p></li>
+      <li><p>Bốn "nguyên liệu" của kẹt cứng là gì?</p></li>
+      <li><p>Vì sao "luôn lấy kéo trước" lại giải quyết được chuyện kẹt?</p></li>
+      <li><p>Khi nào thì "kẹt thì bật lại máy" là đủ tốt?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>How do atomicity violations and order violations differ? Which tool usually fixes each?</p></li>
+      <li><p>In the <code>L1</code>/<code>L2</code> example, why can deadlock happen yet not happen on every run?</p></li>
+      <li><p>Name the four conditions for deadlock, and for each give a prevention technique that targets it.</p></li>
+      <li><p>Why can <code>v1.AddAll(v2)</code> deadlock, and how does ordering locks by address help?</p></li>
+      <li><p>When are avoidance via scheduling, or detect-and-recover, more sensible than prevention?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Phần lớn lỗi đồng thời là <span class="closing-accent">thiếu đồng bộ</span> — một vùng mã lẽ ra nguyên tử, một thứ tự lẽ ra được ép. Thêm đồng bộ thì lại có thể sinh <span class="closing-accent">deadlock</span>, nhưng deadlock cần đủ bốn điều kiện, và cách tốt nhất trong thực tế là <span class="closing-accent">đặt thứ tự lấy khoá</span> để vòng chờ không bao giờ khép. Còn hơn thế: khoá có vấn đề ngay trong bản chất — <span class="closing-accent">chỉ dùng khi thật sự cần</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đa số sự cố trong căn bếp là <span class="closing-accent">bị chen ngang</span> hoặc <span class="closing-accent">làm sai thứ tự</span>. Còn kẹt cứng thì cần đủ bốn điều — và chỉ cần mọi người <span class="closing-accent">lấy đồ theo cùng một thứ tự</span> là vòng tròn không bao giờ khép. <b>Nhớ nhé: gọi đúng tên lỗi là đã sửa được một nửa.</b></p>
+    <p class="en-only" lang="en">Most concurrency bugs are <span class="closing-accent">missing synchronisation</span> — a region that should have been atomic, an order that should have been enforced. Adding synchronisation can in turn breed <span class="closing-accent">deadlock</span>, but deadlock needs all four conditions, and the best practical cure is to <span class="closing-accent">impose a lock order</span> so the cycle of waiting never closes. More than that: locks are problematic by their very nature — <span class="closing-accent">use them only when you truly must</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-31-semaphores.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 31 · Semaphore</span>
+    <span class="nav-title en-only" lang="en">Chapter 31 · Semaphores</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-36-io-devices.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 36 · Thiết bị I/O</span>
+    <span class="nav-title en-only" lang="en">Chapter 36 · I/O Devices</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 32, “Common Concurrency Problems”, trang 385–400 (phần II · Concurrency). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; tệp trực tuyến hiện tại là bản mới hơn (dòng đầu trang ghi Version 1.20), các khác biệt được ghi chú ở lớp Đầy đủ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 32, “Common Concurrency Problems”, pp. 385–400 (Part II · Concurrency). The book is free online, one PDF per chapter; the current online file is a newer edition (running heads read Version 1.20), and differences are noted in the deep reading level.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (căn bếp nhiều đầu bếp, cái kéo và cuộn băng dính, thủ thư, kẹt xe) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Các số liệu bổ sung ghi rõ "bài báo gốc" là của Lu và cộng sự, không phải của sách. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the busy kitchen, the scissors and the tape, the librarians, the traffic jam) are added illustrations for newcomers, not the authors' words. Extra figures marked "the original paper" are Lu et al.'s, not the book's. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 32 “Common Concurrency Problems” (per-chapter PDF; the online file's running heads read Version 1.20; includes the chapter's own references to Lu et al., Coffman et al., Dijkstra, Jula et al., Herlihy, Kidder, and the Linux <code>filemap.c</code>). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Shan Lu, Soyeon Park, Eunsoo Seo &amp; Yuanyuan Zhou, “Learning from Mistakes — A Comprehensive Study on Real World Concurrency Bug Characteristics”, ASPLOS ’08 (cited by the book as [L+08]). — <a href="https://people.cs.uchicago.edu/~shanlu/paper/asplos122-lu.pdf" target="_blank" rel="noopener noreferrer">people.cs.uchicago.edu/~shanlu/paper/asplos122-lu.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Deadlock (computer science)”, Wikipedia (the four Coffman conditions; prevention, avoidance, livelock). — <a href="https://en.wikipedia.org/wiki/Deadlock_(computer_science)" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Deadlock_(computer_science)</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Edsger W. Dijkstra, “Een algorithme ter voorkoming van de dodelijke omarming”, EWD108, 1964 (cited by the book as [D64] for the Banker's Algorithm). E. W. Dijkstra Archive, University of Texas at Austin. — <a href="https://www.cs.utexas.edu/users/EWD/ewd01xx/EWD108.PDF" target="_blank" rel="noopener noreferrer">cs.utexas.edu/users/EWD/ewd01xx/EWD108.PDF</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“pthread_mutex_lock(3p) — Linux manual page” (POSIX: <code>pthread_mutex_trylock()</code> returns immediately; fails with <code>EBUSY</code> if the mutex is already locked). — <a href="https://man7.org/linux/man-pages/man3/pthread_mutex_lock.3p.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man3/pthread_mutex_lock.3p.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">Linux kernel source, <code>mm/filemap.c</code> (the “Lock ordering” comment at the top of the file; master branch at the time of access; cited by the book as [T+94]). — <a href="https://raw.githubusercontent.com/torvalds/linux/master/mm/filemap.c" target="_blank" rel="noopener noreferrer">raw.githubusercontent.com/torvalds/linux/master/mm/filemap.c</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“Non-blocking algorithm”, Wikipedia (lock-freedom vs. wait-freedom). — <a href="https://en.wikipedia.org/wiki/Non-blocking_algorithm" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Non-blocking_algorithm</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-31-semaphores.html">chapter 31</a>
+      <a href="chapter-36-io-devices.html">chapter 36</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 5 · Xen giữa: API tiến trình — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 5 “Interlude: Process API” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): fork() nhân bản tiến trình, wait() đồng bộ cha–con, exec() biến tiến trình thành chương trình khác, vì sao tách fork/exec giúp shell làm chuyển hướng I/O và ống, tín hiệu, người dùng và root, các công cụ ps/top/kill. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.05";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 5 · Interlude: Process API</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 5 · Xen giữa — API tiến trình</span>
+      <span class="en-only" lang="en">Chapter 5 · Interlude: Process API</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">fork(), exec(), wait(): vì sao UNIX tách việc tạo tiến trình làm ba</span>
+      <span class="easy-only">Ba lệnh nhỏ để sinh ra, biến hình và chờ một chương trình</span>
+      <span class="en-only" lang="en">fork(), exec(), wait(): why UNIX splits process creation into three</span>
+    </h1>
+
+    <p class="standard-copy">Chương 4 đã dựng khái niệm <b>tiến trình</b>; chương xen giữa này chuyển sang phía thực hành: hệ điều hành nên đưa cho lập trình viên những <i>giao diện</i> nào để tạo và điều khiển tiến trình? Câu trả lời của UNIX, theo hai tác giả, là “một trong những cách lạ lùng nhất”: một cặp lời gọi hệ thống <code>fork()</code> và <code>exec()</code>, cộng thêm <code>wait()</code> để tiến trình cha chờ con.<span class="cite"><a href="#ref-1">1</a></span> Chương đi qua từng lời gọi bằng các chương trình nhỏ <code>p1.c</code>–<code>p4.c</code>, giải thích vì sao thiết kế “kỳ quặc” này lại là nền móng của shell, rồi mở rộng sang tín hiệu, khái niệm người dùng và siêu người dùng, và vài công cụ dòng lệnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một chiếc máy photocopy thần kỳ: bấm một nút, chương trình đang chạy được nhân đôi thành hai bản giống hệt (<code>fork</code>). Bản sao có thể “biến hình” thành một chương trình hoàn toàn khác (<code>exec</code>). Còn bản gốc thì ngồi đợi bản sao làm xong (<code>wait</code>). Chỉ ba động tác ấy, mà mọi cửa sổ dòng lệnh bạn từng gõ đều chạy nhờ chúng. <b>Nhớ nhé: nhân đôi, biến hình, rồi chờ — đó là cách UNIX sinh ra chương trình mới.</b></p>
+    <p class="en-only" lang="en">Chapter 4 built the idea of a <b>process</b>; this interlude turns practical: which <i>interfaces</i> should the OS give programmers for creating and controlling processes? UNIX's answer, the authors say, is "one of the most intriguing ways": a pair of system calls, <code>fork()</code> and <code>exec()</code>, plus <code>wait()</code> so a parent can wait for its child.<span class="cite"><a href="#ref-1">1</a></span> The chapter walks each call through small programs <code>p1.c</code>–<code>p4.c</code>, explains why this "odd" design is the foundation of the shell, then widens to signals, the notions of user and superuser, and a few command-line tools.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Câu hỏi then chốt (<span lang="en">crux</span>) mà sách đặt ra có ba vế: giao diện tạo và điều khiển tiến trình phải vừa <i>mạnh</i>, vừa <i>dễ dùng</i>, vừa <i>hiệu năng cao</i>.<span class="cite"><a href="#ref-1">1</a></span> Đọc cả chương như một lời bào chữa cho thiết kế UNIX trước ba tiêu chí đó — và ở bản trực tuyến mới hơn, chính tác giả thừa nhận lời bào chữa ấy không phải ai cũng đồng tình (xem phần ngộ nhận bên dưới).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span><span class="en-only" lang="en">The book's crux has three parts: an interface for creating and controlling processes should be <i>powerful</i>, <i>easy to use</i>, and <i>high-performance</i>.<span class="cite"><a href="#ref-1">1</a></span> Read the whole chapter as a defence of the UNIX design against those three criteria — and in the newer online edition the authors themselves admit that not everyone shares the defence (see the misconceptions below).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> UNIX tạo tiến trình bằng hai bước tách rời — <code>fork()</code> <i>nhân bản</i> tiến trình đang chạy, <code>exec()</code> <i>biến</i> bản sao thành một chương trình khác — còn <code>wait()</code> cho cha đồng bộ với con; chính <i>khoảng hở</i> giữa <code>fork()</code> và <code>exec()</code> là chỗ shell chen mã vào để chuyển hướng I/O, nối ống và hơn thế, mà không phải sửa chương trình được chạy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> sinh chương trình mới ở UNIX là hai bước: nhân đôi trước, biến hình sau. Giữa hai bước có một khoảnh khắc nhỏ để “sửa soạn” cho bản sao — ví dụ đổi chỗ nó in kết quả ra. <b>Nhớ nhé: khoảng trống giữa nhân đôi và biến hình chính là phép màu của shell.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> UNIX creates processes in two separate steps — <code>fork()</code> <i>clones</i> the running process, <code>exec()</code> <i>transforms</i> the clone into another program — while <code>wait()</code> lets the parent synchronise with the child; the <i>gap</i> between <code>fork()</code> and <code>exec()</code> is exactly where the shell slips in code to redirect I/O, build pipes and more, without changing the program being run.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: API tiến trình của UNIX gồm ba lời gọi — fork() nhân bản tiến trình, exec() biến bản sao thành chương trình khác, wait() cho cha chờ con kết thúc; shell ghép cả ba. Diagram: the UNIX process API has three calls — fork() clones the process, exec() turns the clone into another program, wait() lets the parent wait for the child; the shell combines all three.">
+    <div class="core">
+      <b>process API</b>
+      <small class="standard-copy">Shell = fork() → (sửa soạn) → exec() → wait()</small>
+      <small class="easy-only">Nhân đôi → sửa soạn → biến hình → chờ</small>
+      <small class="en-only" lang="en">Shell = fork() → (set up) → exec() → wait()</small>
+    </div>
+
+    <div class="node">
+      <b>fork() · clone</b>
+      <small class="standard-copy">Tạo con gần như y hệt cha; cha nhận PID của con, con nhận 0</small>
+      <small class="easy-only">Nhân đôi chương trình; mỗi bản biết mình là cha hay con</small>
+      <small class="en-only" lang="en">Creates a near-identical child; parent gets the child's PID, child gets 0</small>
+    </div>
+
+    <div class="node">
+      <b>exec() · transform</b>
+      <small class="standard-copy">Nạp chương trình khác đè lên; thành công thì không bao giờ trả về</small>
+      <small class="easy-only">Bản sao biến hẳn thành chương trình khác</small>
+      <small class="en-only" lang="en">Loads another program over itself; never returns on success</small>
+    </div>
+
+    <div class="node">
+      <b>wait() · synchronise</b>
+      <small class="standard-copy">Cha dừng lại cho tới khi con chạy xong</small>
+      <small class="easy-only">Bản gốc ngồi chờ bản sao làm xong việc</small>
+      <small class="en-only" lang="en">The parent pauses until the child finishes</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#fork-wait">
+    <span>01</span>
+    <b class="standard-copy">fork() nhân bản, wait() đồng bộ</b>
+    <b class="easy-only">Nhân đôi chương trình và chờ bản sao</b>
+    <b class="en-only" lang="en">fork() clones, wait() synchronises</b>
+  </a>
+  <a href="#exec-shell">
+    <span>02</span>
+    <b class="standard-copy">exec() và lý do tách đôi: shell, chuyển hướng, ống</b>
+    <b class="easy-only">Biến hình — và vì sao shell cần hai bước</b>
+    <b class="en-only" lang="en">exec() and why split: the shell, redirection, pipes</b>
+  </a>
+  <a href="#control-users">
+    <span>03</span>
+    <b class="standard-copy">Điều khiển tiến trình: tín hiệu, người dùng, root, công cụ</b>
+    <b class="easy-only">Ai được dừng chương trình nào, và bằng cách gì</b>
+    <b class="en-only" lang="en">Process control: signals, users, root, tools</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="fork-wait" aria-labelledby="fork-wait-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="fork-wait-title">
+      <span class="standard-copy">fork() tạo một bản sao gần như y hệt — wait() buộc thứ tự lên hai bản</span>
+      <span class="easy-only">Nhân đôi chương trình, rồi bảo bản gốc chờ</span>
+      <span class="en-only" lang="en">fork() makes a near-identical copy — wait() imposes order on the two</span>
+    </h2>
+    <p class="standard-copy">Sách mở đầu bằng một lời cảnh báo nửa đùa nửa thật: <code>fork()</code> “chắc chắn là thủ tục lạ lùng nhất” mà bạn từng gọi.<span class="cite"><a href="#ref-1">1</a></span> Lạ vì sau một lần gọi, có <i>hai</i> tiến trình cùng trở về từ cùng một lời gọi đó. Chương trình <code>p1.c</code> in lời chào kèm <span lang="en">PID</span> của mình, gọi <code>fork()</code>, rồi rẽ nhánh theo giá trị trả về; chương trình <code>p2.c</code> thêm <code>wait()</code> vào nhánh của cha.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Gọi <code>fork()</code> một lần, máy trả lời hai lần — một lần cho bản gốc, một lần cho bản sao. Giống như bạn bước qua một cánh cửa và bước ra thành hai người, mỗi người được phát một tấm thẻ khác nhau để biết mình là ai. <b>Nhớ nhé: một lần gọi fork(), hai chương trình cùng chạy tiếp.</b></p>
+    <p class="en-only" lang="en">The book opens with a half-joking warning: <code>fork()</code> is "certainly the strangest routine you will ever call."<span class="cite"><a href="#ref-1">1</a></span> Strange because after one call there are <i>two</i> processes returning from that same call. Program <code>p1.c</code> prints a greeting with its PID, calls <code>fork()</code>, then branches on the return value; program <code>p2.c</code> adds <code>wait()</code> to the parent's branch.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>fork()</code> là lời gọi hệ thống tạo một tiến trình mới — <b>tiến trình con</b> (<span lang="en">child</span>) — là bản sao <i>gần như</i> chính xác của <b>tiến trình cha</b> (<span lang="en">parent</span>): con có không gian địa chỉ riêng, thanh ghi riêng, PC riêng, và bắt đầu sống như thể chính nó vừa gọi <code>fork()</code>. Điểm khác duy nhất nhìn thấy được: cha nhận PID của con, con nhận 0.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> <code>fork()</code> nhân đôi chương trình đang chạy. Bản sao có bộ nhớ riêng, không dùng chung với bản gốc. Cách phân biệt: bản gốc nhận về số hiệu của bản sao, còn bản sao nhận về số 0. <b>Nhớ nhé: nhận 0 là con, nhận số dương là cha.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>fork()</code> is the system call that creates a new process — the <b>child</b> — as an <i>almost</i> exact copy of the <b>parent</b>: the child has its own address space, its own registers, its own PC, and comes to life as if it had called <code>fork()</code> itself. The one visible difference: the parent receives the child's PID, the child receives 0.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">rc = fork();<br>rc &lt; 0&nbsp;&nbsp;→ thất bại, không có con<br>rc == 0 → ta là <b>con</b><br>rc &gt; 0&nbsp;&nbsp;→ ta là <b>cha</b>, rc = PID con<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wait(NULL); /* chờ con */</p>
+      <p class="easy-only">gọi fork()<br>&nbsp;&nbsp;→ nhận 0? ta là bản sao<br>&nbsp;&nbsp;→ nhận số dương? ta là bản gốc<br>&nbsp;&nbsp;→ nhận số âm? nhân đôi hỏng</p>
+      <p class="en-only" lang="en">rc = fork();<br>rc &lt; 0&nbsp;&nbsp;→ failed, no child<br>rc == 0 → we are the <b>child</b><br>rc &gt; 0&nbsp;&nbsp;→ we are the <b>parent</b>, rc = child PID<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wait(NULL); /* wait for child */</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">fork() · return value</span>
+      <h3>
+        <span class="standard-copy">Hai bản, một mã nguồn — giá trị trả về là thứ phân vai</span>
+        <span class="easy-only">Hai bản giống nhau, một tấm thẻ khác nhau</span>
+        <span class="en-only" lang="en">Two copies, one source — the return value assigns the roles</span>
+      </h3>
+      <p class="standard-copy">Trong ví dụ của sách, tiến trình gốc có PID 29146 và tiến trình con có PID 29147; lời chào đầu tiên chỉ được in <i>một lần</i>, chứng tỏ con không bắt đầu lại từ <code>main()</code> mà “ra đời” ngay tại điểm trở về của <code>fork()</code>.<span class="cite"><a href="#ref-1">1</a></span> Vì cha nhận PID con còn con nhận 0, chỉ một câu <code>if</code> là đủ tách hai nhánh việc — sự khác biệt nhỏ ấy, theo sách, chính là thứ khiến việc viết mã cho hai trường hợp trở nên đơn giản.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bản sao không chạy lại từ đầu chương trình; nó tiếp tục ngay chỗ bản gốc đang đứng. Vì vậy dòng chữ in trước <code>fork()</code> chỉ xuất hiện một lần, còn mọi thứ sau <code>fork()</code> thì chạy hai lần — mỗi bản một lần. <b>Nhớ nhé: bản sao sinh ra ở giữa chương trình, không phải ở đầu.</b></p>
+      <p class="en-only" lang="en">In the book's example the original process has PID 29146 and the child has PID 29147; the first greeting is printed only <i>once</i>, showing that the child does not restart at <code>main()</code> but "comes into life" at the return from <code>fork()</code>.<span class="cite"><a href="#ref-1">1</a></span> Because the parent gets the child's PID and the child gets 0, one <code>if</code> splits the two lines of work — that small difference, the book notes, is what makes writing code for both cases simple.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mọi chương trình C trên UNIX tự sinh tiến trình con — mẫu <code>if (rc &lt; 0) … else if (rc == 0) … else …</code> của <code>p1.c</code> là khuôn chuẩn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi một chương trình cần “đẻ” thêm một chương trình phụ để làm việc song song.</span>
+        <span class="en-only" lang="en">In every C program on UNIX that spawns a child — the <code>if (rc &lt; 0) … else if (rc == 0) … else …</code> pattern of <code>p1.c</code> is the standard mould.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">“Bản sao” nghĩa là bộ nhớ riêng</span><span class="en-only" lang="en">"Copy" means separate memory</span></h4>
+          <p><span class="vi-only">Trang hướng dẫn Linux nhấn mạnh: cha và con chạy trong <i>các vùng nhớ tách biệt</i>; ngay sau <code>fork()</code> hai vùng có cùng nội dung, nhưng ghi vào biến ở bên này không ảnh hưởng bên kia. Câu hỏi bài tập 1 của sách — đặt <code>x = 100</code> rồi <code>fork()</code> và cho cả hai bên sửa <code>x</code> — được thiết kế để bạn tự thấy điều đó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The Linux manual page stresses that parent and child run in <i>separate memory spaces</i>; right after <code>fork()</code> both hold the same contents, but a write to a variable on one side does not affect the other. The book's homework question 1 — set <code>x = 100</code>, <code>fork()</code>, and let both sides change <code>x</code> — is designed to make you see this for yourself.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Sao chép mà không tốn kém</span><span class="en-only" lang="en">Copying without the cost</span></h4>
+          <p><span class="vi-only">Chương này không bàn cách hiện thực, nhưng trang <code>fork(2)</code> ghi rằng trên Linux, <code>fork()</code> dùng các trang <span lang="en">copy-on-write</span>: chi phí chủ yếu là sao chép bảng trang của cha và tạo cấu trúc tiến trình mới cho con, chứ không chép toàn bộ bộ nhớ ngay lập tức.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">This chapter does not discuss implementation, but the <code>fork(2)</code> page notes that on Linux <code>fork()</code> uses copy-on-write pages: the main cost is duplicating the parent's page tables and creating a new task structure for the child, not copying all memory up front.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">nondeterminism</span>
+      <h3>
+        <span class="standard-copy">Ai chạy trước? Bộ lập lịch quyết định, không phải bạn</span>
+        <span class="easy-only">Cha hay con nói trước — không ai hứa trước được</span>
+        <span class="en-only" lang="en">Who runs first? The scheduler decides, not you</span>
+      </h3>
+      <p class="standard-copy">Đầu ra của <code>p1.c</code> <b>không tất định</b>: sau <code>fork()</code> có hai tiến trình sẵn sàng chạy, và ngay cả trên máy một CPU, cha hay con đều có thể chạy trước — sách in cả hai thứ tự đầu ra để minh hoạ.<span class="cite"><a href="#ref-1">1</a></span> Thứ quyết định là <b>bộ lập lịch CPU</b>; vì nó phức tạp, ta thường không thể giả định mạnh về lựa chọn của nó. Sách báo trước rằng sự bất tất định này sẽ quay lại dữ dội hơn nhiều trong phần Đồng thời.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Sau khi nhân đôi, hai bản giống như hai bạn cùng giơ tay phát biểu; cô giáo (bộ lập lịch) gọi ai trước thì người đó nói trước, và lần này có thể khác lần sau. <b>Nhớ nhé: đừng bao giờ đoán bản nào chạy trước nếu không tự sắp xếp.</b></p>
+      <p class="en-only" lang="en">The output of <code>p1.c</code> is <b>not deterministic</b>: after <code>fork()</code> two processes are ready, and even on a single-CPU machine either the parent or the child may run first — the book prints both output orders to show it.<span class="cite"><a href="#ref-1">1</a></span> What decides is the <b>CPU scheduler</b>; because it is complex, we usually cannot make strong assumptions about its choice. The book warns that this nondeterminism returns with far more force in the Concurrency part.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một chương trình nhiều tiến trình in log lộn xộn, mỗi lần chạy một thứ tự — đó là bộ lập lịch đang chọn khác nhau, không phải lỗi ngẫu nhiên của máy.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi chạy lại cùng một chương trình mà dòng chữ in ra đổi thứ tự.</span>
+        <span class="en-only" lang="en">When a multi-process program prints jumbled logs in a different order each run — that is the scheduler choosing differently, not a random machine fault.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">wait() / waitpid()</span>
+      <h3>
+        <span class="standard-copy">wait() — cách đơn giản nhất để biến bất tất định thành thứ tự</span>
+        <span class="easy-only">wait() — bản gốc lịch sự đứng chờ</span>
+        <span class="en-only" lang="en">wait() — the simplest way to turn nondeterminism into order</span>
+      </h3>
+      <p class="standard-copy">Trong <code>p2.c</code>, cha gọi <code>wait()</code> (hoặc người anh em đầy đủ hơn là <code>waitpid()</code>) để hoãn mình lại cho tới khi con chạy xong.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> Kết quả: con <i>luôn</i> in trước. Lập luận của sách gọn gàng — nếu con tình cờ chạy trước thì nó in trước; còn nếu cha chạy trước, nó lập tức gọi <code>wait()</code> và lời gọi này không trả về cho tới khi con đã chạy và thoát.<span class="cite"><a href="#ref-1">1</a></span> Giá trị <code>wait()</code> trả về là PID của đứa con vừa kết thúc.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only"><code>wait()</code> là lời dặn: “Bản gốc, cứ ngồi yên cho tới khi bản sao làm xong.” Thế là dù ai được gọi trước, bản sao vẫn luôn nói xong trước rồi bản gốc mới nói. <b>Nhớ nhé: muốn có thứ tự chắc chắn giữa cha và con, hãy để cha wait().</b></p>
+      <p class="en-only" lang="en">In <code>p2.c</code> the parent calls <code>wait()</code> (or its more complete sibling <code>waitpid()</code>) to delay itself until the child finishes.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> Result: the child <i>always</i> prints first. The book's argument is neat — if the child happens to run first, it prints first; if the parent runs first, it immediately calls <code>wait()</code>, which does not return until the child has run and exited.<span class="cite"><a href="#ref-1">1</a></span> The value <code>wait()</code> returns is the PID of the child that just ended.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần shell chờ một lệnh chạy xong rồi mới in lại dấu nhắc — đó là <code>wait()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn gõ một lệnh và dấu nhắc chỉ hiện lại sau khi lệnh đó xong.</span>
+        <span class="en-only" lang="en">Every time the shell waits for a command to finish before printing the prompt again — that is <code>wait()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">“Luôn” — với một chú thích</span><span class="en-only" lang="en">"Always" — with a footnote</span></h4>
+          <p><span class="vi-only">Ngay trong chú thích, tác giả tự rào lại: có vài trường hợp <code>wait()</code> trả về <i>trước</i> khi con thoát, nên hãy đọc trang man; và hãy cảnh giác với mọi khẳng định tuyệt đối trong sách, kể cả câu “con sẽ luôn in trước”.<span class="cite"><a href="#ref-1">1</a></span> Trang <code>wait(2)</code> giải thích vì sao: các lời gọi này chờ một <i>thay đổi trạng thái</i> của con — kết thúc, bị dừng bởi tín hiệu, hay được cho chạy tiếp — chứ không chỉ chờ con chết.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">In a footnote the authors hedge themselves: there are a few cases where <code>wait()</code> returns <i>before</i> the child exits, so read the man page; and beware of any absolute statement in the book, "the child will always print first" included.<span class="cite"><a href="#ref-1">1</a></span> The <code>wait(2)</code> page explains why: these calls wait for a <i>state change</i> in the child — termination, being stopped by a signal, or being resumed — not only for its death.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao phải “thu dọn” con</span><span class="en-only" lang="en">Why the child must be reaped</span></h4>
+          <p><span class="vi-only">Theo <code>wait(2)</code>, nếu cha không chờ một đứa con đã kết thúc, đứa con ấy ở lại dưới dạng <span lang="en">zombie</span>: nhân giữ một ít thông tin (PID, trạng thái kết thúc, mức dùng tài nguyên) để cha còn lấy được về sau. <code>wait()</code> vì thế vừa là công cụ đồng bộ, vừa là cách giải phóng mục tiến trình — nối lại với trạng thái <span lang="en">zombie</span> mà Chương 4 đã nhắc.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">Per <code>wait(2)</code>, if a parent does not wait for a terminated child, the child lingers as a zombie: the kernel keeps a little information (PID, termination status, resource usage) so the parent can fetch it later. <code>wait()</code> is therefore both a synchronisation tool and the way a process entry is released — linking back to the zombie state Chapter 4 mentioned.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây ta chỉ có thể chạy <i>thêm bản sao của cùng một chương trình</i>. Điều thực sự cần — chạy một chương trình <i>khác</i>, như <code>wc</code> hay <code>ls</code> — đòi hỏi mảnh cuối của bộ ba: <code>exec()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nhân đôi thì mới chỉ được thêm một bản giống hệt. Muốn bản sao làm việc khác hẳn, nó phải biết “biến hình”. <b>Nhớ nhé: fork() chỉ nhân đôi — muốn chạy chương trình khác cần exec().</b></p>
+    <p class="en-only" lang="en">So far we can only run <i>more copies of the same program</i>. What we really need — running a <i>different</i> program, such as <code>wc</code> or <code>ls</code> — takes the last piece of the trio: <code>exec()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="exec-shell" aria-labelledby="exec-shell-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="exec-shell-title">
+      <span class="standard-copy">exec() biến hình tiến trình — và khoảng hở trước nó là nơi shell làm phép</span>
+      <span class="easy-only">Biến hình, và chuyện gì xảy ra ngay trước khi biến hình</span>
+      <span class="en-only" lang="en">exec() transforms the process — and the gap before it is where the shell works its magic</span>
+    </h2>
+    <p class="standard-copy">Trong <code>p3.c</code>, tiến trình con gọi <code>execvp()</code> để chạy <code>wc</code> trên chính tệp nguồn <code>p3.c</code>; dòng in sau lời gọi đó không bao giờ xuất hiện.<span class="cite"><a href="#ref-1">1</a></span> Rồi sách đặt câu hỏi lớn của chương: vì sao lại dựng một giao diện kỳ quặc như thế cho việc lẽ ra đơn giản là “tạo tiến trình mới”? Câu trả lời: tách <code>fork()</code> khỏi <code>exec()</code> là <i>cốt yếu</i> để xây shell, vì nó cho shell chạy mã của mình <i>sau</i> <code>fork()</code> nhưng <i>trước</i> <code>exec()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bản sao có thể “biến hình” thành chương trình khác bằng <code>exec()</code>. Nhưng trước khi biến hình, shell có một khoảnh khắc để chỉnh sửa hành trang cho nó — ví dụ: “kết quả của mày đừng in ra màn hình, hãy ghi vào tệp này”. <b>Nhớ nhé: tách làm hai bước là để có chỗ sửa soạn ở giữa.</b></p>
+    <p class="en-only" lang="en">In <code>p3.c</code> the child calls <code>execvp()</code> to run <code>wc</code> on the source file <code>p3.c</code> itself; the print after that call never appears.<span class="cite"><a href="#ref-1">1</a></span> Then the book poses the chapter's big question: why build such an odd interface for what should be the simple act of "creating a new process"? The answer: separating <code>fork()</code> from <code>exec()</code> is <i>essential</i> to building a shell, because it lets the shell run its own code <i>after</i> <code>fork()</code> but <i>before</i> <code>exec()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>exec()</code>, khi được cho tên một tệp thực thi và đối số, <b>nạp mã (và dữ liệu tĩnh)</b> của tệp đó đè lên đoạn mã và dữ liệu tĩnh hiện tại; heap, stack và các phần khác của không gian bộ nhớ được khởi tạo lại; rồi hệ điều hành chạy chương trình mới với các đối số làm <code>argv</code>. Nó <b>không tạo tiến trình mới</b> — nó biến tiến trình đang chạy thành chương trình khác, và lời gọi thành công thì <b>không bao giờ trả về</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> <code>exec()</code> giống như thay hẳn kịch bản cho một diễn viên đang đứng trên sân khấu: vẫn người đó (cùng số hiệu tiến trình), nhưng từ giây phút ấy đóng một vai hoàn toàn mới và không bao giờ quay lại vai cũ. <b>Nhớ nhé: exec() không sinh thêm ai — nó đổi vai cho người đang có.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>exec()</code>, given the name of an executable and arguments, <b>loads the code (and static data)</b> from that file over the current code segment and static data; the heap, stack and other parts of the memory space are re-initialised; then the OS runs the new program, passing the arguments as its <code>argv</code>. It <b>does not create a new process</b> — it transforms the running process into a different program, and a successful call <b>never returns</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">vòng lặp shell:<br>&nbsp;&nbsp;in dấu nhắc; đọc lệnh<br>&nbsp;&nbsp;rc = fork()<br>&nbsp;&nbsp;con: [sửa soạn: đóng/mở fd…]<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;exec(lệnh)&nbsp;&nbsp;/* không trả về */<br>&nbsp;&nbsp;cha: wait() → in lại dấu nhắc</p>
+      <p class="easy-only">shell làm gì khi bạn gõ lệnh:<br>&nbsp;&nbsp;1. nhân đôi<br>&nbsp;&nbsp;2. bản sao sửa soạn<br>&nbsp;&nbsp;3. bản sao biến thành lệnh<br>&nbsp;&nbsp;4. bản gốc chờ, rồi hỏi lệnh mới</p>
+      <p class="en-only" lang="en">shell loop:<br>&nbsp;&nbsp;print prompt; read command<br>&nbsp;&nbsp;rc = fork()<br>&nbsp;&nbsp;child: [set up: close/open fds…]<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;exec(cmd)&nbsp;&nbsp;/* never returns */<br>&nbsp;&nbsp;parent: wait() → print prompt again</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">exec() family</span>
+      <h3>
+        <span class="standard-copy">exec() là cả một họ — và nó thay ruột, không thay vỏ</span>
+        <span class="easy-only">Nhiều kiểu “biến hình”, cùng một ý</span>
+        <span class="en-only" lang="en">exec() is a family — and it replaces the insides, not the shell</span>
+      </h3>
+      <p class="standard-copy">Sách ghi trong chú thích rằng trên Linux có sáu biến thể: <code>execl()</code>, <code>execlp()</code>, <code>execle()</code>, <code>execv()</code>, <code>execvp()</code> và <code>execvpe()</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> Trong ví dụ <code>p3.c</code>, đầu ra của <code>wc</code> là <code>29 107 1030 p3.c</code> — số dòng, từ và byte của tệp — xen giữa lời chào của con và lời của cha; sau <code>exec()</code>, “gần như thể <code>p3.c</code> chưa từng chạy” trong tiến trình con.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có nhiều phiên bản <code>exec</code> chỉ khác nhau ở cách bạn đưa “kịch bản mới” vào: liệt kê từng đối số hay đưa cả mảng, có tự tìm chương trình trong các thư mục quen thuộc hay không. Nhưng việc chúng làm thì như nhau: biến bản sao thành chương trình khác. <b>Nhớ nhé: nhiều tên exec, một phép biến hình.</b></p>
+      <p class="en-only" lang="en">The book notes in a footnote that Linux has six variants: <code>execl()</code>, <code>execlp()</code>, <code>execle()</code>, <code>execv()</code>, <code>execvp()</code> and <code>execvpe()</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> In the <code>p3.c</code> example the output of <code>wc</code> is <code>29 107 1030 p3.c</code> — the file's lines, words and bytes — between the child's greeting and the parent's message; after <code>exec()</code>, it is "almost as if <code>p3.c</code> never ran" in the child.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lệnh bạn gõ vào terminal: shell tìm tệp thực thi trong hệ thống tệp rồi gọi một biến thể của <code>exec()</code> trong tiến trình con.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi bạn gõ <code>ls</code> hay <code>wc</code> và bấm Enter.</span>
+        <span class="en-only" lang="en">Every command you type into a terminal: the shell finds the executable in the file system, then calls some variant of <code>exec()</code> in a child.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc tên biến thể như đọc mã</span><span class="en-only" lang="en">Reading the variant names as code</span></h4>
+          <p><span class="vi-only">Trang <code>exec(3)</code> giải mã các hậu tố: <code>l</code> — đối số liệt kê từng cái; <code>v</code> — đối số là một mảng (như <code>myargs</code> trong <code>p3.c</code>); <code>p</code> — tìm chương trình theo biến <code>PATH</code>; <code>e</code> — truyền kèm môi trường riêng. Vì thế <code>execvp()</code> trong sách nghĩa là “mảng đối số, tự tìm theo <code>PATH</code>”.<span class="cite"><a href="#ref-4">4</a></span> Bài tập 4 của chương hỏi đúng điều này: vì sao lại có nhiều biến thể của cùng một lời gọi?<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The <code>exec(3)</code> page decodes the suffixes: <code>l</code> — arguments listed one by one; <code>v</code> — arguments as an array (like <code>myargs</code> in <code>p3.c</code>); <code>p</code> — search for the program via <code>PATH</code>; <code>e</code> — pass an explicit environment. So the book's <code>execvp()</code> means "argument vector, search <code>PATH</code>."<span class="cite"><a href="#ref-4">4</a></span> The chapter's homework question 4 asks exactly this: why are there so many variants of the same call?<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cái gì sống sót qua exec()</span><span class="en-only" lang="en">What survives exec()</span></h4>
+          <p><span class="vi-only">Mã, dữ liệu tĩnh, heap và stack bị thay; nhưng tiến trình vẫn là tiến trình cũ. Chính vì những bảng mô tả tệp (<span lang="en">file descriptor</span>) đã mở vẫn còn đó sau <code>exec()</code>, việc shell sửa chúng <i>trước</i> <code>exec()</code> mới có tác dụng lên chương trình mới — đó là nền của thẻ kế tiếp.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">Code, static data, heap and stack are replaced; but the process is still the same process. Precisely because already-open file descriptors are still there after <code>exec()</code>, the shell's edits to them <i>before</i> <code>exec()</code> take effect on the new program — the basis of the next card.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">I/O redirection</span>
+      <h3>
+        <span class="standard-copy">Chuyển hướng đầu ra: đóng stdout, mở tệp, rồi mới exec()</span>
+        <span class="easy-only">Đổi chỗ in kết quả mà chương trình không hề biết</span>
+        <span class="en-only" lang="en">Output redirection: close stdout, open a file, then exec()</span>
+      </h3>
+      <p class="standard-copy">Với lệnh <code>wc p3.c &gt; newfile.txt</code>, shell làm việc rất giản dị: khi con được tạo, <i>trước</i> khi gọi <code>exec()</code>, shell đóng đầu ra chuẩn và mở tệp <code>newfile.txt</code>.<span class="cite"><a href="#ref-1">1</a></span> Mẹo này chạy được nhờ một giả định về cách hệ điều hành cấp phát bộ mô tả tệp: UNIX tìm bộ mô tả còn trống bắt đầu từ số 0, nên <code>STDOUT_FILENO</code> vừa đóng chính là cái đầu tiên còn trống và được gán cho tệp khi <code>open()</code> được gọi.<span class="cite"><a href="#ref-1">1</a></span> Chương trình <code>p4.c</code> làm đúng điều đó; khi chạy, màn hình không hiện gì, nhưng <code>cat p4.output</code> cho ra <code>32 109 846 p4.c</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hãy tưởng tượng bạn bịt cái loa của một người rồi đưa họ một cuốn sổ đặt đúng chỗ cái loa. Người đó cứ “nói” như bình thường, nhưng mọi lời đều rơi vào cuốn sổ. Shell làm vậy với chương trình: đóng màn hình, mở tệp vào đúng chỗ đó, rồi mới cho chương trình chạy. <b>Nhớ nhé: chương trình không cần biết gì — shell đã đổi chỗ in giúp nó.</b></p>
+      <p class="en-only" lang="en">For the command <code>wc p3.c &gt; newfile.txt</code>, the shell does something simple: when the child is created, <i>before</i> calling <code>exec()</code>, it closes standard output and opens <code>newfile.txt</code>.<span class="cite"><a href="#ref-1">1</a></span> The trick works because of an assumption about how the OS hands out file descriptors: UNIX looks for free descriptors starting at zero, so the just-closed <code>STDOUT_FILENO</code> is the first available one and gets assigned to the file when <code>open()</code> is called.<span class="cite"><a href="#ref-1">1</a></span> Program <code>p4.c</code> does exactly that; when run, nothing appears on screen, but <code>cat p4.output</code> shows <code>32 109 846 p4.c</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi bạn dùng <code>&gt;</code> để ghi kết quả một lệnh vào tệp — chương trình chạy y nguyên, chỉ có bộ mô tả tệp của nó đã bị shell đổi trước.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn gõ <code>lệnh &gt; tệp.txt</code> để lưu kết quả thay vì xem trên màn hình.</span>
+        <span class="en-only" lang="en">Whenever you use <code>&gt;</code> to save a command's output to a file — the program runs unchanged; only its file descriptor was swapped beforehand by the shell.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">pipes</span>
+      <h3>
+        <span class="standard-copy">Ống nối: đầu ra tiến trình này thành đầu vào tiến trình kia</span>
+        <span class="easy-only">Nối hai chương trình bằng một đường ống</span>
+        <span class="en-only" lang="en">Pipes: one process's output becomes another's input</span>
+      </h3>
+      <p class="standard-copy">Ống (<span lang="en">pipe</span>) của UNIX được hiện thực theo cách tương tự, nhưng với lời gọi <code>pipe()</code>: đầu ra của một tiến trình được nối vào một ống trong nhân (tức một hàng đợi), và đầu vào của tiến trình khác được nối vào chính ống đó — nhờ vậy có thể xâu những chuỗi lệnh dài.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Ví dụ của sách: đếm số lần một từ xuất hiện trong tệp chỉ cần <code>grep -o foo file | wc -l</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ống giống một cái máng trượt nối hai bàn làm việc: người thứ nhất làm xong thả sản phẩm vào máng, người thứ hai nhặt ở đầu kia để làm tiếp. Cả hai không cần quen biết nhau. <b>Nhớ nhé: dấu | nối đầu ra của lệnh trước vào đầu vào của lệnh sau.</b></p>
+      <p class="en-only" lang="en">UNIX pipes are implemented in a similar way, but with the <code>pipe()</code> system call: one process's output is connected to an in-kernel pipe (i.e., a queue), and another process's input is connected to that same pipe — so long chains of commands can be strung together.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> The book's example: counting how often a word occurs in a file takes just <code>grep -o foo file | wc -l</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mọi dòng lệnh có dấu <code>|</code>; bài tập 8 của chương yêu cầu bạn tự dựng điều này: tạo hai con và nối đầu ra của một con vào đầu vào của con kia bằng <code>pipe()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong các lệnh như <code>ls | sort</code>, nơi kết quả chảy từ lệnh này sang lệnh kia.</span>
+        <span class="en-only" lang="en">In every command line with a <code>|</code>; the chapter's homework question 8 asks you to build it yourself: create two children and connect one's output to the other's input with <code>pipe()</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Luật Lampson: “làm cho đúng”</span><span class="en-only" lang="en">Lampson's Law: "get it right"</span></h4>
+          <p><span class="vi-only">Sách đặt cạnh phần này một mẹo thiết kế, dẫn từ “<span lang="en">Hints for Computer Systems Design</span>” của Butler Lampson: “Get it right. Neither abstraction nor simplicity is a substitute for getting it right.” — tức trừu tượng hay đơn giản đều không thay được việc làm cho đúng. Theo hai tác giả, có nhiều cách thiết kế API tạo tiến trình, nhưng cặp <code>fork()</code>/<code>exec()</code> vừa đơn giản vừa vô cùng mạnh: các nhà thiết kế UNIX “đã làm đúng”.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">Alongside this the book places a design tip quoting Butler Lampson's "Hints for Computer Systems Design": "Get it right. Neither abstraction nor simplicity is a substitute for getting it right." In the authors' view there are many ways to design a process-creation API, but the <code>fork()</code>/<code>exec()</code> pair is simple and immensely powerful: the UNIX designers "simply got it right."<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Shell chỉ là một chương trình người dùng</span><span class="en-only" lang="en">The shell is just a user program</span></h4>
+          <p><span class="vi-only">Một điểm dễ bỏ qua: shell không có đặc quyền gì; nó là chương trình người dùng như mọi chương trình khác, và tất cả “phép màu” chuyển hướng hay ống đều dựng từ chính những lời gọi hệ thống công khai mà bạn có thể gọi.<span class="cite"><a href="#ref-1">1</a></span> Tóm tắt của sách nói rõ: tách <code>fork</code> và <code>exec</code> cho phép chuyển hướng I/O, ống và nhiều tính năng khác <i>mà không thay đổi gì</i> ở chương trình được chạy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">An easy point to miss: the shell has no special privilege; it is a user program like any other, and all the "magic" of redirection and pipes is built from the same public system calls you can make.<span class="cite"><a href="#ref-1">1</a></span> The book's summary is explicit: separating <code>fork</code> and <code>exec</code> enables I/O redirection, pipes and other features <i>without changing anything</i> about the programs being run.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tạo được tiến trình rồi, ta còn cần <i>điều khiển</i> chúng khi chúng đang chạy — tạm dừng, cho chạy tiếp, chấm dứt — và phải trả lời câu hỏi khó hơn: <i>ai</i> được phép làm điều đó với tiến trình nào?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Sinh ra chương trình là một chuyện. Bảo nó dừng, chạy tiếp hay tắt hẳn là chuyện khác — và không phải ai cũng được quyền ra lệnh. <b>Nhớ nhé: sinh ra rồi còn phải điều khiển được.</b></p>
+    <p class="en-only" lang="en">Once processes exist, we also need to <i>control</i> them while they run — pause, resume, terminate — and answer a harder question: <i>who</i> is allowed to do that to which process?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="control-users" aria-labelledby="control-users-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="control-users-title">
+      <span class="standard-copy">Điều khiển tiến trình: tín hiệu để ra lệnh, người dùng để giới hạn quyền</span>
+      <span class="easy-only">Ra lệnh cho chương trình — và ai được phép ra lệnh</span>
+      <span class="en-only" lang="en">Process control: signals to command, users to bound who may</span>
+    </h2>
+    <p class="standard-copy">Ngoài bộ ba tạo tiến trình, UNIX còn nhiều giao diện để tương tác với tiến trình. Sách điểm qua ba lớp: <b>tín hiệu</b> — cách gửi sự kiện từ bên ngoài vào tiến trình; <b>người dùng</b> và <b>siêu người dùng</b> — ranh giới quyền điều khiển; và vài <b>công cụ</b> dòng lệnh để quan sát và can thiệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một chương trình đang chạy có thể nhận “lời nhắn” từ bên ngoài: dừng lại, chạy tiếp, hay tắt đi. Nhưng chỉ chủ của nó (hoặc người quản trị) mới được gửi những lời nhắn ấy. <b>Nhớ nhé: tín hiệu là lời nhắn, người dùng là giấy phép gửi lời nhắn.</b></p>
+    <p class="en-only" lang="en">Beyond the creation trio, UNIX has many interfaces for interacting with processes. The book surveys three layers: <b>signals</b> — a way to deliver external events into a process; <b>users</b> and the <b>superuser</b> — the boundary of control rights; and a few command-line <b>tools</b> to observe and intervene.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Lời gọi hệ thống <code>kill()</code> dùng để <b>gửi tín hiệu</b> tới một tiến trình, gồm các chỉ thị như tạm dừng, chết, và những mệnh lệnh hữu ích khác. Một tiến trình dùng <code>signal()</code> để “bắt” tín hiệu: khi tín hiệu tương ứng được phát tới, nó tạm ngưng việc thường lệ và chạy một đoạn mã định sẵn để đáp lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> <code>kill()</code> nghe như “giết” nhưng thật ra là “gửi lời nhắn” — lời nhắn có thể là “dừng”, “tắt” hay việc khác. Chương trình nào muốn tự xử lý một lời nhắn thì đăng ký trước bằng <code>signal()</code>. <b>Nhớ nhé: kill() là gửi tín hiệu, không nhất thiết là giết.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <code>kill()</code> system call <b>sends signals</b> to a process, including directives to pause, die, and other useful imperatives. A process uses <code>signal()</code> to "catch" signals: when that signal is delivered, it suspends its normal execution and runs a particular piece of code in response.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">control-c → SIGINT&nbsp;&nbsp;(ngắt, thường là kết thúc)<br>control-z → SIGTSTP (dừng giữa chừng)<br>fg&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ cho chạy tiếp<br>người dùng → chỉ điều khiển tiến trình của mình<br>root&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ điều khiển mọi tiến trình</p>
+      <p class="easy-only">Ctrl-C → dừng hẳn<br>Ctrl-Z → tạm dừng<br>fg → chạy tiếp<br>bạn → chỉ ra lệnh cho chương trình của bạn<br>root → ra lệnh cho tất cả</p>
+      <p class="en-only" lang="en">control-c → SIGINT&nbsp;&nbsp;(interrupt, usually ends it)<br>control-z → SIGTSTP (stop mid-execution)<br>fg&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ resume<br>user&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ controls only own processes<br>root&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ controls every process</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">signals</span>
+      <h3>
+        <span class="standard-copy">Tín hiệu — hạ tầng đưa sự kiện bên ngoài vào tiến trình</span>
+        <span class="easy-only">Phím tắt là cách gửi tín hiệu nhanh nhất</span>
+        <span class="en-only" lang="en">Signals — the infrastructure for delivering external events to processes</span>
+      </h3>
+      <p class="standard-copy">Cho tiện, hầu hết shell UNIX gán sẵn tổ hợp phím cho một số tín hiệu gửi tới tiến trình đang chạy: control-c gửi <code>SIGINT</code> (ngắt, thường kết thúc tiến trình), control-z gửi <code>SIGTSTP</code> (dừng tiến trình giữa chừng), và bạn có thể cho nó chạy tiếp sau đó bằng lệnh có sẵn như <code>fg</code>.<span class="cite"><a href="#ref-1">1</a></span> Toàn bộ hệ thống tín hiệu, theo sách, là một hạ tầng phong phú: nhận và xử lý tín hiệu bên trong tiến trình, gửi tín hiệu tới từng tiến trình hay cả một nhóm tiến trình. Sách chủ động không đi sâu và chỉ sang Stevens &amp; Rago để tìm hiểu thêm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bấm Ctrl-C là bảo chương trình “thôi, dừng hẳn đi”. Bấm Ctrl-Z là bảo “khoan, tạm nghỉ đã”, rồi gõ <code>fg</code> để gọi nó làm tiếp. Mỗi phím ấy thực chất là một tín hiệu được gửi tới chương trình. <b>Nhớ nhé: Ctrl-C là dừng hẳn, Ctrl-Z là tạm nghỉ.</b></p>
+      <p class="en-only" lang="en">For convenience, most UNIX shells bind keystrokes to certain signals sent to the running process: control-c sends <code>SIGINT</code> (interrupt, normally terminating it), control-z sends <code>SIGTSTP</code> (stop, pausing it mid-execution), and you can resume it later with a built-in like <code>fg</code>.<span class="cite"><a href="#ref-1">1</a></span> The whole signals subsystem, the book says, is a rich infrastructure: receiving and handling signals inside a process, sending them to individual processes or entire process groups. The book deliberately stays shallow and points to Stevens &amp; Rago for more.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi bạn dừng một lệnh chạy quá lâu bằng control-c, hay tạm gác một trình soạn thảo bằng control-z để quay về shell.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một lệnh chạy mãi không xong và bạn bấm Ctrl-C.</span>
+        <span class="en-only" lang="en">Whenever you stop a long-running command with control-c, or park an editor with control-z to get back to the shell.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">user · superuser (root)</span>
+      <h3>
+        <span class="standard-copy">Người dùng giới hạn ai được ra lệnh — root thì không bị giới hạn</span>
+        <span class="easy-only">Mỗi người chỉ điều khiển chương trình của mình</span>
+        <span class="en-only" lang="en">Users bound who may command — root is not bounded</span>
+      </h3>
+      <p class="standard-copy">Tín hiệu đặt ra câu hỏi: ai được gửi tín hiệu cho tiến trình nào? Nếu bất kỳ ai trên một hệ thống nhiều người dùng cũng gửi được <code>SIGINT</code> tới bất kỳ tiến trình nào, cả tính dễ dùng lẫn an ninh đều sụp đổ. Vì thế hệ thống hiện đại có khái niệm <b>người dùng</b> rõ ràng: đăng nhập bằng mật khẩu, khởi chạy và toàn quyền điều khiển các tiến trình <i>của mình</i>; hệ điều hành chia tài nguyên (CPU, bộ nhớ, đĩa) cho từng người dùng để đạt mục tiêu chung.<span class="cite"><a href="#ref-1">1</a></span> Ngoại lệ là <b>siêu người dùng</b> (<span lang="en">root</span>): có thể kết thúc tiến trình bất kỳ và chạy lệnh mạnh như <code>shutdown</code>. Sách ví làm root như làm Người Nhện — quyền năng lớn đi kèm trách nhiệm lớn — và khuyên thường ngày nên là người dùng bình thường.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong một ngôi nhà nhiều người ở chung, mỗi người chỉ được tắt đèn phòng mình. Chỉ người quản lý toà nhà (root) mới có chìa khoá mọi phòng — và vì quyền lớn như vậy, chính người quản lý cũng nên hạn chế dùng chìa khoá vạn năng. <b>Nhớ nhé: thường ngày hãy là người dùng bình thường, chỉ làm root khi thật cần.</b></p>
+      <p class="en-only" lang="en">Signals raise a question: who may send a signal to which process? If anyone on a multi-user system could send <code>SIGINT</code> to any process, both usability and security would be compromised. So modern systems have a strong notion of a <b>user</b>: logging in with a password, launching and fully controlling <i>their own</i> processes; the OS parcels out resources (CPU, memory, disk) to each user to meet overall goals.<span class="cite"><a href="#ref-1">1</a></span> The exception is the <b>superuser</b> (root): able to kill any process and run powerful commands like <code>shutdown</code>. The book likens being root to being Spider-Man — great power, great responsibility — and advises being a regular user most of the time.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi <code>kill</code> một tiến trình của người khác bị từ chối, còn cùng lệnh ấy chạy qua quyền root thì thành công.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi máy báo “không đủ quyền” lúc bạn cố tắt chương trình không phải của mình.</span>
+        <span class="en-only" lang="en">When <code>kill</code> on another user's process is refused, while the same command run as root succeeds.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Câu trích có nguồn gốc bất ngờ</span><span class="en-only" lang="en">A quotation with a surprising origin</span></h4>
+          <p><span class="vi-only">Trong danh mục tham khảo, sách tự truy câu “quyền năng lớn, trách nhiệm lớn” qua Quote Investigator: dấu vết sớm nhất là năm 1793, trong một tập sắc lệnh của Quốc ước Pháp; còn dòng chữ trong truyện Người Nhện chỉ xuất hiện năm 1962.<span class="cite"><a href="#ref-1">1</a></span> Một chi tiết nhỏ, nhưng đúng tinh thần “đừng tin khẳng định tuyệt đối” mà sách lặp lại nhiều lần.</span><span class="en-only" lang="en">In its references the book traces "great power, great responsibility" via the Quote Investigator: the earliest trace is 1793, in a collection of decrees of the French National Convention; the Spider-Man wording appeared only in 1962.<span class="cite"><a href="#ref-1">1</a></span> A small detail, but in the spirit of "beware absolute statements" that the book keeps repeating.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Người dùng như một trừu tượng phân bổ</span><span class="en-only" lang="en">The user as an allocation abstraction</span></h4>
+          <p><span class="vi-only">Đáng để ý là sách không chỉ trình bày người dùng như hàng rào an ninh, mà như một <i>đơn vị phân bổ tài nguyên</i>: hệ điều hành chia CPU, bộ nhớ, đĩa cho mỗi người dùng và tiến trình của họ để đạt mục tiêu toàn hệ thống.<span class="cite"><a href="#ref-1">1</a></span> Ý này sẽ trở lại khi các chương lập lịch bàn chuyện công bằng giữa các bên dùng chung CPU.</span><span class="en-only" lang="en">Notice that the book presents the user not only as a security fence but as a <i>unit of resource allocation</i>: the OS parcels out CPU, memory and disk to each user and their processes to meet system-wide goals.<span class="cite"><a href="#ref-1">1</a></span> The idea returns when the scheduling chapters discuss fairness among parties sharing the CPU.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">ps · top · kill · killall · man</span>
+      <h3>
+        <span class="standard-copy">Công cụ dòng lệnh — và lời khuyên “đọc trang man”</span>
+        <span class="easy-only">Những chiếc kính để nhìn vào các chương trình đang chạy</span>
+        <span class="en-only" lang="en">Command-line tools — and the advice to "read the man pages"</span>
+      </h3>
+      <p class="standard-copy"><code>ps</code> cho xem tiến trình nào đang chạy; <code>top</code> hiển thị tiến trình cùng lượng CPU và tài nguyên chúng tiêu thụ — sách đùa rằng nhiều khi <code>top</code> tự nhận mình là kẻ ngốn tài nguyên nhất; <code>kill</code> và <code>killall</code> gửi tín hiệu tuỳ ý, cần dùng cẩn thận kẻo lỡ tắt trình quản lý cửa sổ.<span class="cite"><a href="#ref-1">1</a></span> Xuyên suốt, hai tác giả khuyên đọc <b>trang hướng dẫn</b> (<span lang="en">man pages</span>) — dạng tài liệu nguyên thuỷ của UNIX, có từ trước khi web tồn tại — nhất là trang của shell bạn dùng và của mọi lời gọi hệ thống trong chương trình, để biết các giá trị trả về và điều kiện lỗi.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><code>ps</code> giống danh sách điểm danh: ai đang có mặt. <code>top</code> giống bảng xếp hạng: ai đang ăn nhiều CPU nhất. <code>kill</code> là cái loa gửi lời nhắn. Còn “man” là cuốn sách hướng dẫn đi kèm mỗi lệnh — đọc nó trước khi hỏi người khác. <b>Nhớ nhé: muốn biết một lệnh làm gì, gõ man tên-lệnh.</b></p>
+      <p class="en-only" lang="en"><code>ps</code> shows which processes are running; <code>top</code> displays processes and how much CPU and other resources they consume — the book jokes that <code>top</code> often claims to be the top resource hog itself; <code>kill</code> and <code>killall</code> send arbitrary signals and should be used carefully lest you kill your window manager.<span class="cite"><a href="#ref-1">1</a></span> Throughout, the authors urge reading the <b>man pages</b> — UNIX's original documentation, predating the web — especially those for your shell and for every system call your program makes, to learn return values and error conditions.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi máy chậm bất thường và bạn mở <code>top</code> để tìm thủ phạm, rồi dùng <code>kill</code> với PID của nó.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi máy chạy ì ạch và bạn muốn biết chương trình nào đang “ăn” máy.</span>
+        <span class="en-only" lang="en">When the machine is oddly slow and you open <code>top</code> to find the culprit, then <code>kill</code> its PID.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Chương này cố ý chỉ lướt bề mặt API; câu hỏi sâu hơn — làm sao hệ điều hành <i>thực sự</i> chạy các tiến trình này trên CPU mà vẫn giữ quyền kiểm soát — là đề tài của chương kế tiếp về thực thi trực tiếp có giới hạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta đã biết cách sinh, biến hình, chờ và ra lệnh cho chương trình. Câu hỏi tiếp theo: bên trong máy, hệ điều hành làm sao để chạy chúng mà không mất quyền điều khiển? <b>Nhớ nhé: chương sau mở nắp máy để xem điều đó.</b></p>
+    <p class="en-only" lang="en">This chapter deliberately skims the API's surface; the deeper question — how the OS <i>actually</i> runs these processes on the CPU while keeping control — is the subject of the next chapter on limited direct execution.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“exec() tạo một tiến trình mới”</span>
+          <span class="en-only" lang="en">“exec() creates a new process”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> gọi <code>exec()</code> là sinh thêm một chương trình chạy song song.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> chỉ <code>fork()</code> tạo tiến trình. <code>exec()</code> biến tiến trình đang chạy thành chương trình khác, và nếu thành công thì không bao giờ trả về — vì thế dòng in sau <code>execvp()</code> trong <code>p3.c</code> không bao giờ xuất hiện.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> calling <code>exec()</code> spawns another program running alongside.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> only <code>fork()</code> creates a process. <code>exec()</code> transforms the running process into another program and, on success, never returns — which is why the print after <code>execvp()</code> in <code>p3.c</code> never appears.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Con bắt đầu lại từ main() và dùng chung bộ nhớ với cha”</span>
+          <span class="en-only" lang="en">“The child restarts at main() and shares memory with the parent”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> sau <code>fork()</code>, con chạy lại từ đầu và hai bên cùng nhìn một biến.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> con bắt đầu ngay tại điểm trở về của <code>fork()</code> (lời chào đầu chỉ in một lần) và có bản sao không gian địa chỉ riêng; sửa biến ở bên này không ảnh hưởng bên kia.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> after <code>fork()</code> the child starts from the top and both sides see the same variable.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the child begins at the return from <code>fork()</code> (the first greeting prints only once) and has its own copy of the address space; changing a variable on one side does not affect the other.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“fork()/exec() là thiết kế hoàn hảo, ai cũng công nhận”</span>
+          <span class="en-only" lang="en">“fork()/exec() is a perfect design everyone agrees on”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> vì sách khen “UNIX đã làm đúng”, đó là đồng thuận của cả ngành.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> bản v1.00 (bản dùng cho trang này) chỉ có lời khen; nhưng bản PDF trực tuyến mới hơn (v1.10) thêm một đoạn ở phần tóm tắt: sự hào hứng ấy “không đồng đều”, và dẫn bài “<span lang="en">A fork() in the road</span>” (HotOS 2019) — bài lập luận <code>fork()</code> là một mẹo khéo của thập niên 1970 nay đã thành gánh nặng, và đề xuất các API tạo tiến trình đơn giản hơn kiểu <code>spawn()</code>. Tác giả nhắc: sách có quan điểm riêng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> because the book says "UNIX got it right", that is the whole field's consensus.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> v1.00 (the edition this page uses) only praises it; but the newer online PDF (v1.10) adds a summary paragraph noting such positivity "is not uniform" and citing "A fork() in the road" (HotOS 2019) — a paper arguing <code>fork()</code> was a clever 1970s hack that has become a liability, and advocating simpler process-creation APIs like <code>spawn()</code>. The authors remind you the book has opinions.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm API tiến trình</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the process API</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm bộ ba <code>fork()</code>/<code>exec()</code>/<code>wait()</code> và lý do chúng tách rời — nền cho các chương về cơ chế và lập lịch. Tốt hơn nữa: làm luôn phần bài tập lập trình cuối chương.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này. <b>Nhớ nhé: tự gõ thử p1.c–p4.c là cách học nhanh nhất.</b></p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp the <code>fork()</code>/<code>exec()</code>/<code>wait()</code> trio and why they are separate — groundwork for the mechanism and scheduling chapters. Better still: do the chapter's coding homework.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Sau <code>fork()</code>, làm sao một đoạn mã biết nó đang chạy trong cha hay trong con? Vì sao lời chào in trước <code>fork()</code> chỉ xuất hiện một lần?</p>
+        <p class="deep-only">Gợi ý sâu hơn: đặt <code>x = 100</code> trước <code>fork()</code>, rồi cả hai bên sửa <code>x</code> — mỗi bên thấy giá trị nào, và vì sao?</p>
+      </li>
+      <li>
+        <p>Vì sao đầu ra của <code>p1.c</code> không tất định, còn của <code>p2.c</code> thì có? Lập luận “con luôn in trước” dựa trên điều gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trong trường hợp nào <code>wait()</code> có thể trả về trước khi con thoát?</p>
+      </li>
+      <li>
+        <p><code>exec()</code> thay thế những gì của tiến trình, và vì sao dòng in ngay sau một <code>execvp()</code> thành công không bao giờ chạy?</p>
+        <p class="deep-only">Gợi ý sâu hơn: các chữ <code>l</code>, <code>v</code>, <code>p</code>, <code>e</code> trong tên các biến thể <code>exec</code> nghĩa là gì?</p>
+      </li>
+      <li>
+        <p>Giải thích từng bước shell thực hiện <code>wc p3.c &gt; newfile.txt</code>. Giả định nào về cấp phát bộ mô tả tệp khiến mẹo này chạy được?</p>
+        <p class="deep-only">Gợi ý sâu hơn: nếu <code>fork()</code> và <code>exec()</code> gộp làm một lời gọi, shell sẽ phải làm chuyển hướng bằng cách nào?</p>
+      </li>
+      <li>
+        <p>Control-c và control-z gửi tín hiệu gì? Vì sao hệ thống cần khái niệm người dùng để giới hạn ai được gửi tín hiệu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: “A fork() in the road” phản bác lời khen “UNIX đã làm đúng” ở những điểm nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Sau khi nhân đôi, bản gốc và bản sao phân biệt nhau bằng cách nào?</p></li>
+      <li><p>Vì sao thêm <code>wait()</code> thì bản sao luôn nói xong trước?</p></li>
+      <li><p><code>exec()</code> có sinh thêm chương trình không, hay làm gì khác?</p></li>
+      <li><p>Shell làm sao để kết quả của một lệnh chảy vào tệp thay vì lên màn hình?</p></li>
+      <li><p>Ctrl-C và Ctrl-Z khác nhau thế nào, và ai được phép tắt chương trình của bạn?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>After <code>fork()</code>, how does code know whether it runs in the parent or the child? Why does the greeting printed before <code>fork()</code> appear only once?</p></li>
+      <li><p>Why is the output of <code>p1.c</code> nondeterministic but that of <code>p2.c</code> deterministic? What does the "child always prints first" argument rest on?</p></li>
+      <li><p>What does <code>exec()</code> replace in a process, and why does a print right after a successful <code>execvp()</code> never run?</p></li>
+      <li><p>Walk through how the shell runs <code>wc p3.c &gt; newfile.txt</code>. Which assumption about file-descriptor allocation makes the trick work?</p></li>
+      <li><p>Which signals do control-c and control-z send? Why does the system need the notion of a user to bound who may send signals?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">UNIX tạo tiến trình bằng <span class="closing-accent">nhân bản rồi biến hình</span>: <code>fork()</code> sinh một bản sao gần như y hệt, <code>exec()</code> thay ruột bản sao bằng chương trình khác, <code>wait()</code> buộc thứ tự lên hai bên. Thứ quý nhất không nằm ở lời gọi nào, mà ở <span class="closing-accent">khoảng hở giữa fork() và exec()</span> — nơi shell, một chương trình người dùng bình thường, dựng nên chuyển hướng và ống mà không chạm vào chương trình được chạy. Còn quyền ra lệnh cho tiến trình thì được <span class="closing-accent">giới hạn theo người dùng</span>, với root là ngoại lệ cần dùng dè dặt.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Sinh chương trình ở UNIX là <span class="closing-accent">nhân đôi rồi biến hình</span>, và bản gốc thì <span class="closing-accent">ngồi chờ</span>. Khoảnh khắc nhỏ trước khi biến hình là lúc shell kịp đổi chỗ in kết quả hay nối các lệnh lại với nhau. <b>Nhớ nhé: nhân đôi, sửa soạn, biến hình, chờ — và mỗi người chỉ ra lệnh cho chương trình của mình.</b></p>
+    <p class="en-only" lang="en">UNIX creates processes by <span class="closing-accent">cloning, then transforming</span>: <code>fork()</code> makes a near-identical copy, <code>exec()</code> replaces the copy's insides with another program, <code>wait()</code> imposes order on the two. The most valuable thing is not any one call but <span class="closing-accent">the gap between fork() and exec()</span> — where the shell, an ordinary user program, builds redirection and pipes without touching the program being run. And the right to command processes is <span class="closing-accent">bounded by user</span>, with root the exception to use sparingly.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-4-the-abstraction-the-process.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 4 · Trừu tượng: Tiến trình</span>
+    <span class="nav-title en-only" lang="en">Chapter 4 · The Abstraction: The Process</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-6-mechanism-limited-direct-execution.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 6 · Cơ chế: Thực thi trực tiếp có giới hạn</span>
+    <span class="nav-title en-only" lang="en">Chapter 6 · Mechanism: Limited Direct Execution</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 5, “Interlude: Process API” (Phần I · Virtualization).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Sách được phát hành miễn phí trực tuyến theo từng chương; bản PDF chương 5 hiện có trên trang của tác giả là Version 1.10, khác v1.00 ở vài chi tiết (đã ghi chú ở phần ngộ nhận).</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 5, “Interlude: Process API” (Part I · Virtualization).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The book is freely available online chapter by chapter; the Chapter 5 PDF currently on the authors' site is Version 1.10, which differs from v1.00 in a few details (noted in the misconceptions).</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. This companion selects 22 core chapters; chapter numbers follow the book. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 5 “Interlude: Process API” (§5.1–5.7, homework; v1.00 text used, v1.10 online PDF compared). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-api.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-api.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — authors' book home page with the per-chapter PDFs. Arpaci-Dusseau Books. <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“fork(2) — Linux manual page” (child is a duplicate in a separate memory space; PID returned in parent, 0 in child; copy-on-write on Linux). Linux man-pages project. <a href="https://man7.org/linux/man-pages/man2/fork.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/fork.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“exec(3) — Linux manual page” (execl, execlp, execle, execv, execvp, execvpe; the l/v/p/e suffixes; exec replaces the current process image). <a href="https://man7.org/linux/man-pages/man3/exec.3.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man3/exec.3.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“wait(2) — Linux manual page” (wait/waitpid wait for child state changes; return the child's PID; zombie processes). <a href="https://man7.org/linux/man-pages/man2/wait.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/wait.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“pipe(2) — Linux manual page” (a unidirectional data channel for interprocess communication). <a href="https://man7.org/linux/man-pages/man2/pipe.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/pipe.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">Butler W. Lampson, “Hints for Computer System Design”, ACM Operating Systems Review, October 1983 (the book's [L83]). Microsoft Research. <a href="https://www.microsoft.com/en-us/research/publication/hints-for-computer-system-design/" target="_blank" rel="noopener noreferrer">microsoft.com/en-us/research — Hints for Computer System Design</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">Andrew Baumann, Jonathan Appavoo, Orran Krieger, Timothy Roscoe, “A fork() in the road”, HotOS ’19, ACM, May 2019 (the online edition's [B+19]). Microsoft Research. <a href="https://www.microsoft.com/en-us/research/publication/a-fork-in-the-road/" target="_blank" rel="noopener noreferrer">microsoft.com/en-us/research — A fork() in the road</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-4-the-abstraction-the-process.html">chapter 4</a>
+      <a href="chapter-6-mechanism-limited-direct-execution.html">chapter 6</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 16 · Phân đoạn — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 16 “Segmentation” trong Operating Systems: Three Easy Pieces (Remzi H. và Andrea C. Arpaci-Dusseau, v1.00, 2018): base/bounds tổng quát cho từng đoạn code/heap/stack, không gian địa chỉ thưa, dịch địa chỉ bằng offset trong đoạn, segmentation fault, cách tường minh và ngầm định để chọn đoạn, stack mọc ngược, bit bảo vệ và chia sẻ mã, phân đoạn thô và mịn, phân mảnh ngoài và gom bộ nhớ. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.16";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 16 · Segmentation</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 16 · Phân đoạn</span>
+      <span class="en-only" lang="en">Chapter 16 · Segmentation</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Phân đoạn: mỗi mảnh của không gian địa chỉ một cặp base/bounds</span>
+      <span class="easy-only">Phân đoạn: cất từng món đồ vào đúng chỗ, bỏ khoảng trống ở nhà</span>
+      <span class="en-only" lang="en">Segmentation: one base/bounds pair for each piece of the address space</span>
+    </h1>
+
+    <p class="standard-copy">Ở chương trước, cả không gian địa chỉ của một tiến trình được dời nguyên khối vào bộ nhớ vật lý bằng một cặp thanh ghi <span lang="en">base</span>/<span lang="en">bounds</span>. Hai tác giả chỉ ra chỗ hở của cách làm ấy: khoảng trống lớn giữa <span lang="en">heap</span> và <span lang="en">stack</span> không được dùng nhưng vẫn chiếm bộ nhớ vật lý, và một không gian địa chỉ không vừa bộ nhớ thì gần như không chạy được.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Câu hỏi then chốt của chương: làm sao hỗ trợ một không gian địa chỉ lớn mà phần lớn là khoảng trống — chẳng hạn một không gian 32-bit (4 GB) trong khi chương trình điển hình chỉ dùng vài megabyte?<span class="cite"><a href="#ref-1">1</a></span> Lời đáp của chương là <b>phân đoạn</b> (<span lang="en">segmentation</span>): thay vì một cặp base/bounds cho cả khối, MMU giữ một cặp cho <i>mỗi đoạn logic</i> — code, heap, stack.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thử tưởng tượng bạn chuyển nhà mà phải thuê nguyên một dãy phòng liền nhau, kể cả mấy phòng giữa bỏ trống — vừa tốn tiền vừa khó tìm chỗ đủ rộng. Phân đoạn là cách khôn hơn: chỉ thuê đúng ba phòng cho ba thứ thật sự dùng (mã chương trình, đống dữ liệu, ngăn xếp), mỗi phòng có thể ở một toà khác nhau, và ghi lại địa chỉ cùng kích thước từng phòng. <b>Nhớ nhé: phân đoạn là chỉ "thuê chỗ" cho những phần thật sự dùng.</b></p>
+    <p class="en-only" lang="en">In the previous chapter, a process's whole address space was relocated into physical memory as one block using a single base/bounds register pair. The authors point out where that leaks: the big gap between heap and stack is unused yet still occupies physical memory, and an address space that does not fit in memory is hard to run at all.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> The chapter's crux: how do we support a large address space that is mostly empty — say a 32-bit (4 GB) space when a typical program uses only megabytes?<span class="cite"><a href="#ref-1">1</a></span> The answer is <b>segmentation</b>: instead of one base/bounds pair for the whole block, the MMU keeps one pair <i>per logical segment</i> — code, heap, stack.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Đây không phải ý tưởng mới: sách ghi rằng phân đoạn có từ ít nhất đầu thập niên 1960 (Holt 1961, Greenfield 1962).<span class="cite"><a href="#ref-1">1</a></span> Cái mới trong cách kể của OSTEP là đặt nó như một bước <i>tổng quát hoá</i> tự nhiên của base/bounds: phần cứng không đổi về bản chất — vẫn là cộng và so sánh — chỉ là có nhiều cặp thanh ghi hơn và một cách chọn cặp nào áp dụng cho địa chỉ nào.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The idea is not new: the book dates segmentation to at least the very early 1960s (Holt 1961, Greenfield 1962).<span class="cite"><a href="#ref-1">1</a></span> What OSTEP's telling adds is to frame it as a natural <i>generalisation</i> of base/bounds: the hardware is the same in kind — still an add and a compare — there are just more register pairs and a rule for choosing which pair applies to which address.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>∴ Luận đề của chương:</b> phân đoạn tổng quát hoá base/bounds thành một cặp cho mỗi đoạn logic, nhờ đó chỉ phần thật sự dùng mới chiếm bộ nhớ vật lý, dịch địa chỉ vẫn nhanh, và mã có thể được chia sẻ; nhưng vì các đoạn có kích thước thay đổi, bộ nhớ trống bị băm thành <b>phân mảnh ngoài</b>, và phân đoạn vẫn chưa đủ linh hoạt cho một không gian địa chỉ thưa thật sự — điều đẩy ta sang giải pháp kế tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>∴ Ý chính:</b> chia chương trình thành vài "phòng" riêng, mỗi phòng có địa chỉ và kích thước, thì đỡ phí chỗ hẳn. Nhưng phòng to nhỏ khác nhau nên lâu dần bộ nhớ lỗ chỗ những khe trống lẻ, khó xếp phòng mới. <b>Nhớ nhé: phân đoạn đỡ phí chỗ, nhưng sinh ra những khe trống lẻ khó dùng.</b></p>
+      <p class="en-only" lang="en"><b>∴ The chapter's thesis:</b> segmentation generalises base/bounds into one pair per logical segment, so only the parts actually in use occupy physical memory, translation stays fast, and code can be shared; but because segments are variable-sized, free memory gets chopped into <b>external fragmentation</b>, and segmentation is still not flexible enough for a truly sparse address space — which pushes us toward the next solution.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: phân đoạn giữ một bộ thanh ghi cho mỗi đoạn — code (base 32K, kích thước 2K, đọc-thực thi), heap (34K, 2K, đọc-ghi), stack (28K, 2K, mọc ngược, đọc-ghi), theo Hình 16.5 của sách. Diagram: segmentation keeps one register set per segment — code (base 32K, size 2K, read-execute), heap (34K, 2K, read-write), stack (28K, 2K, grows negative, read-write), after the book's Figure 16.5.">
+    <div class="core">
+      <b>segmentation</b>
+      <small class="standard-copy">Một cặp base/bounds cho mỗi đoạn logic</small>
+      <small class="easy-only">Mỗi "phòng" một địa chỉ và một kích thước</small>
+      <small class="en-only" lang="en">One base/bounds pair per logical segment</small>
+    </div>
+
+    <div class="node">
+      <b>code · 32K / 2K</b>
+      <small class="standard-copy">Đọc–thực thi; có thể chia sẻ giữa các tiến trình</small>
+      <small class="easy-only">Chỉ đọc và chạy, nhiều người dùng chung được</small>
+      <small class="en-only" lang="en">Read-execute; can be shared across processes</small>
+    </div>
+
+    <div class="node">
+      <b>heap · 34K / 2K</b>
+      <small class="standard-copy">Đọc–ghi; mọc theo chiều dương</small>
+      <small class="easy-only">Đọc và ghi, lớn dần về phía trước</small>
+      <small class="en-only" lang="en">Read-write; grows in the positive direction</small>
+    </div>
+
+    <div class="node">
+      <b>stack · 28K / 2K</b>
+      <small class="standard-copy">Đọc–ghi; mọc ngược — cần thêm bit hướng</small>
+      <small class="easy-only">Đọc và ghi, lớn dần về phía sau</small>
+      <small class="en-only" lang="en">Read-write; grows backwards — needs a direction bit</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#generalized-base-bounds">
+    <span>01</span>
+    <b class="standard-copy">Base/bounds tổng quát: dịch địa chỉ theo từng đoạn</b>
+    <b class="easy-only">Mỗi phòng một địa chỉ riêng</b>
+    <b class="en-only" lang="en">Generalised base/bounds: translating per segment</b>
+  </a>
+  <a href="#which-segment">
+    <span>02</span>
+    <b class="standard-copy">Địa chỉ nào thuộc đoạn nào — và stack mọc ngược</b>
+    <b class="easy-only">Làm sao biết địa chỉ nằm ở phòng nào</b>
+    <b class="en-only" lang="en">Which segment an address is in — and the backward stack</b>
+  </a>
+  <a href="#sharing-fragmentation">
+    <span>03</span>
+    <b class="standard-copy">Chia sẻ, độ mịn và cái giá: phân mảnh ngoài</b>
+    <b class="easy-only">Dùng chung phòng, và chuyện khe trống lẻ</b>
+    <b class="en-only" lang="en">Sharing, granularity, and the price: external fragmentation</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="generalized-base-bounds" aria-labelledby="generalized-base-bounds-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="generalized-base-bounds-title">
+      <span class="standard-copy">Một cặp base/bounds cho mỗi đoạn — chỉ phần đang dùng mới chiếm bộ nhớ</span>
+      <span class="easy-only">Mỗi phòng một địa chỉ — chỉ thuê chỗ cho phần đang dùng</span>
+      <span class="en-only" lang="en">A base/bounds pair per segment — only what is used takes memory</span>
+    </h2>
+    <p class="standard-copy">Một <b>đoạn</b> (<span lang="en">segment</span>) chỉ là một phần liền mạch của không gian địa chỉ, có một độ dài nhất định. Không gian địa chỉ "kinh điển" của sách có ba đoạn khác nhau về mặt logic: code, heap và stack. Phân đoạn cho phép hệ điều hành đặt mỗi đoạn ở một chỗ khác nhau trong bộ nhớ vật lý, nhờ vậy không phải lấp bộ nhớ vật lý bằng phần không gian ảo bỏ trống.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: một bộ nhớ vật lý 64KB, 16KB đầu dành cho hệ điều hành, ba đoạn của tiến trình được đặt rời nhau trong phần còn lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một "đoạn" là một khúc liền nhau trong không gian địa chỉ của chương trình — như một phòng. Chương trình có ba phòng chính: phòng chứa mã lệnh, phòng chứa dữ liệu cấp phát động (heap) và phòng ngăn xếp (stack). Máy được phép đặt ba phòng này ở ba chỗ khác nhau, nên không phải để dành chỗ cho khoảng trống ở giữa. <b>Nhớ nhé: một đoạn là một khúc liền nhau, và mỗi đoạn được đặt riêng.</b></p>
+    <p class="en-only" lang="en">A <b>segment</b> is just a contiguous portion of the address space of a particular length. The book's canonical address space has three logically different segments: code, heap and stack. Segmentation lets the OS place each one in a different part of physical memory, and so avoid filling physical memory with unused virtual address space.<span class="cite"><a href="#ref-1">1</a></span> The book's example: a 64KB physical memory with 16KB reserved for the OS, and the process's three segments placed apart in the rest.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Với phân đoạn, MMU giữ một bộ thanh ghi cho mỗi đoạn: <b>base</b> là địa chỉ vật lý nơi đoạn bắt đầu, <b>bounds</b> (ở đây là kích thước) là độ dài của đoạn. Một không gian địa chỉ có nhiều vùng không dùng tới được sách gọi là <b>không gian địa chỉ thưa</b> (<span lang="en">sparse address space</span>) — và phân đoạn là cách đầu tiên chứa được nó mà không phí bộ nhớ cho phần trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi phòng có hai con số: "phòng bắt đầu ở đâu" (base) và "phòng rộng bao nhiêu" (bounds). Cộng vị trí trong phòng với chỗ bắt đầu là ra địa chỉ thật; vượt quá độ rộng là đi lạc. <b>Nhớ nhé: base cho biết phòng ở đâu, bounds cho biết phòng rộng bao nhiêu.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Under segmentation the MMU keeps one register set per segment: <b>base</b> is the physical address where the segment starts, <b>bounds</b> (here, the size) is the segment's length. An address space with large unused regions is what the book calls a <b>sparse address space</b> — and segmentation is the first way to accommodate one without spending memory on the empty part.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">offset = VA − điểm bắt đầu ảo của đoạn<br>nếu offset ≥ bounds[đoạn]<br>&nbsp;&nbsp;→ bẫy vào HĐH (segmentation fault)<br>ngược lại<br>&nbsp;&nbsp;PA = base[đoạn] + offset</p>
+      <p class="easy-only">vị trí trong phòng<br>&nbsp;&nbsp;→ vượt độ rộng? → lỗi!<br>&nbsp;&nbsp;→ không vượt:<br>địa chỉ thật = chỗ bắt đầu phòng<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ vị trí trong phòng</p>
+      <p class="en-only" lang="en">offset = VA − segment's virtual start<br>if offset ≥ bounds[seg]<br>&nbsp;&nbsp;→ trap to the OS (segmentation fault)<br>else<br>&nbsp;&nbsp;PA = base[seg] + offset</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">sparse address space</span>
+      <h3>
+        <span class="standard-copy">Khoảng trống giữa heap và stack — thứ base/bounds đơn lẻ đành chịu phí</span>
+        <span class="easy-only">Phòng trống ở giữa — thứ cách cũ phải trả tiền thuê</span>
+        <span class="en-only" lang="en">The gap between heap and stack — what a single base/bounds pair must waste</span>
+      </h3>
+      <p class="standard-copy">Trong không gian địa chỉ 16KB mẫu của sách, code nằm ở đầu, heap bắt đầu từ 4KB, stack nằm ở cuối (14KB–16KB), và phần lớn ở giữa là "trống".<span class="cite"><a href="#ref-1">1</a></span> Với một cặp base/bounds duy nhất, toàn bộ khối — kể cả phần trống — phải được dời vào bộ nhớ vật lý. Với phân đoạn, theo bảng thanh ghi của sách, code đặt ở 32KB, heap ở 34KB, stack ở 28KB, mỗi đoạn 2KB: chỉ phần đang dùng mới được cấp chỗ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hãy hình dung một tủ sách 16 ngăn mà bạn chỉ dùng ngăn trên cùng, vài ngăn tiếp theo và ngăn dưới cùng; ở giữa bỏ không. Cách cũ bắt bạn mang cả cái tủ đi; cách mới chỉ mang mấy ngăn có đồ. <b>Nhớ nhé: phân đoạn chỉ cấp chỗ cho những phần đang thật sự dùng.</b></p>
+      <p class="en-only" lang="en">In the book's sample 16KB address space, code sits at the top, the heap starts at 4KB, the stack lives at the end (14KB–16KB), and most of the middle is "free".<span class="cite"><a href="#ref-1">1</a></span> With a single base/bounds pair the whole block — free part included — must be relocated into physical memory. With segmentation, per the book's register table, code goes at 32KB, heap at 34KB and stack at 28KB, each segment 2KB: only what is in use gets allocated.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở chính phép tính trong lời mở chương: không gian địa chỉ 32-bit rộng 4 GB, còn một chương trình điển hình chỉ dùng vài megabyte.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một chương trình nhỏ có "nhà" rất rộng nhưng chỉ ở vài phòng — phần còn lại bỏ trống.</span>
+        <span class="en-only" lang="en">In the chapter's opening arithmetic: a 32-bit address space spans 4 GB, while a typical program uses only megabytes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai vấn đề, không phải một</span><span class="en-only" lang="en">Two problems, not one</span></h4>
+          <p><span class="vi-only">Sách nêu hai khuyết điểm của base/bounds đơn lẻ: nó <i>lãng phí</i> (khoảng trống vẫn chiếm bộ nhớ vật lý), và nó <i>thiếu linh hoạt</i> (khó chạy chương trình khi cả không gian địa chỉ không vừa bộ nhớ). Phân đoạn giải quyết tốt cái thứ nhất; phần tổng kết của chương thừa nhận cái thứ hai chỉ được giải một phần.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book names two faults of a single base/bounds pair: it is <i>wasteful</i> (the gap still occupies physical memory) and <i>inflexible</i> (hard to run a program whose whole address space does not fit). Segmentation handles the first well; the chapter's summary concedes the second is only partly solved.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phần cứng hầu như không đổi</span><span class="en-only" lang="en">Hardware barely changes</span></h4>
+          <p><span class="vi-only">Theo sách, cấu trúc phần cứng cần cho ví dụ này "đúng như bạn đoán": ba cặp thanh ghi base/bounds thay vì một, mỗi thanh ghi bounds giữ kích thước một đoạn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Per the book, the hardware needed for this example is "just what you'd expect": three base/bounds register pairs instead of one, each bounds register holding a segment's size.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">offset into the segment</span>
+      <h3>
+        <span class="standard-copy">Dịch địa chỉ: cộng base với offset <i>trong đoạn</i>, không phải với địa chỉ ảo</span>
+        <span class="easy-only">Tính địa chỉ thật: lấy vị trí bên trong phòng, không phải số nhà</span>
+        <span class="en-only" lang="en">Translation: add the base to the offset <i>within the segment</i>, not to the virtual address</span>
+      </h3>
+      <p class="standard-copy">Sách làm hai phép dịch mẫu. Địa chỉ ảo 100 nằm trong đoạn code, đoạn này bắt đầu từ địa chỉ ảo 0, nên offset là 100; phần cứng cộng base 32KB được 32868, kiểm 100 &lt; 2KB rồi truy cập.<span class="cite"><a href="#ref-1">1</a></span> Địa chỉ ảo 4200 nằm trong heap: nếu cộng thẳng 4200 với base 34KB ta được 39016 — <i>sai</i>. Phải trừ điểm bắt đầu của heap (4KB = 4096) để có offset 104, rồi cộng base: 34920.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Muốn tìm cuốn sách số 104 trong phòng thứ hai, bạn đi tới cửa phòng đó rồi đếm 104 bước — chứ không đếm từ đầu căn nhà. Máy cũng vậy: trước hết tính xem địa chỉ nằm sâu bao nhiêu <i>trong</i> đoạn, rồi mới cộng với chỗ đoạn bắt đầu. <b>Nhớ nhé: luôn tính vị trí bên trong đoạn trước, rồi mới cộng base.</b></p>
+      <p class="en-only" lang="en">The book works two sample translations. Virtual address 100 is in the code segment, which starts at virtual 0, so the offset is 100; the hardware adds the 32KB base to get 32868, checks 100 &lt; 2KB, and issues the access.<span class="cite"><a href="#ref-1">1</a></span> Virtual address 4200 is in the heap: adding 4200 straight to the 34KB base gives 39016 — <i>wrong</i>. You must subtract the heap's start (4KB = 4096) to get offset 104, then add the base: 34920.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài tập mô phỏng đi kèm chương (<code>segmentation.py</code>), nơi người học tự dịch các địa chỉ ngẫu nhiên rồi dùng cờ <code>-c</code> để đối chiếu đáp án.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Trong bài tập mô phỏng của sách: máy cho địa chỉ, bạn tự tính địa chỉ thật rồi so đáp án.</span>
+        <span class="en-only" lang="en">In the chapter's companion simulator (<code>segmentation.py</code>), where learners translate random addresses by hand and use the <code>-c</code> flag to check their answers.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Offset làm luôn việc kiểm biên</span><span class="en-only" lang="en">The offset doubles as the bounds check</span></h4>
+          <p><span class="vi-only">Một khi đã có offset, việc kiểm tra hợp lệ trở thành một phép so sánh: offset có nhỏ hơn bounds của đoạn không. Sách nhấn mạnh rằng offset "làm dễ" luôn việc kiểm biên.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Once you have the offset, validity becomes one comparison: is the offset below the segment's bounds? The book stresses that the offset eases the bounds check too.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Kiểm lại phép tính</span><span class="en-only" lang="en">Checking the arithmetic</span></h4>
+          <p><span class="vi-only">32KB = 32768, cộng 100 được 32868; 34KB = 34816, cộng 104 được 34920 — khớp đúng các con số trong sách.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">32KB = 32768, plus 100 gives 32868; 34KB = 34816, plus 104 gives 34920 — matching the book's figures exactly.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">segmentation fault</span>
+      <h3>
+        <span class="standard-copy">Lỗi phân đoạn — từ một vụ vượt biên đến cái tên mà mọi lập trình viên C đều sợ</span>
+        <span class="easy-only">"Segmentation fault" — khi bạn đi lạc ra ngoài phòng</span>
+        <span class="en-only" lang="en">Segmentation fault — from an out-of-bounds access to the name every C programmer dreads</span>
+      </h3>
+      <p class="standard-copy">Nếu truy cập một địa chỉ bất hợp lệ, ví dụ 7KB — vượt qua cuối heap — phần cứng phát hiện địa chỉ nằm ngoài biên, bẫy vào hệ điều hành, và nhiều khả năng tiến trình vi phạm sẽ bị kết thúc.<span class="cite"><a href="#ref-1">1</a></span> Từ đó mà có cái tên <b><span lang="en">segmentation violation</span></b> hay <b><span lang="en">segmentation fault</span></b>: một truy cập bộ nhớ trái phép trên máy dùng phân đoạn. Sách hóm hỉnh ghi nhận rằng thuật ngữ này vẫn tồn tại cả trên những máy không hề hỗ trợ phân đoạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu chương trình đòi lấy đồ ở chỗ nằm ngoài mọi phòng đã thuê, "bác bảo vệ" (phần cứng) chặn lại và gọi "ban quản lý" (hệ điều hành), thường là chương trình bị mời ra ngoài luôn. Thông báo bạn hay thấy khi đó chính là "segmentation fault". <b>Nhớ nhé: segmentation fault nghĩa là chương trình chạm vào chỗ nó không được phép chạm.</b></p>
+      <p class="en-only" lang="en">If an illegal address is referenced, such as 7KB — beyond the end of the heap — the hardware detects it is out of bounds, traps into the OS, and the offending process is likely terminated.<span class="cite"><a href="#ref-1">1</a></span> Hence the name <b>segmentation violation</b> or <b>segmentation fault</b>: an illegal memory access on a segmented machine. The book wryly notes that the term persists even on machines with no support for segmentation at all.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi một chương trình C sập với dòng "Segmentation fault" — dù máy bạn có lẽ chẳng dùng phân đoạn kiểu này; cái tên là di sản.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi chương trình C của bạn sập và in ra "Segmentation fault".</span>
+        <span class="en-only" lang="en">Whenever a C program dies with "Segmentation fault" — even though your machine probably does not segment memory this way; the name is a legacy.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Các ví dụ trên ngầm giả định phần cứng đã <i>biết</i> một địa chỉ thuộc đoạn nào và đoạn ấy bắt đầu từ đâu trong không gian ảo. Nhưng phần cứng biết bằng cách nào? Và stack — đoạn duy nhất mọc ngược — thì dịch ra sao?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đến đây ta mới giả sử máy đã biết địa chỉ nằm ở phòng nào. Nhưng máy biết bằng cách nào nhỉ? Và phòng stack lại xếp đồ ngược chiều thì sao? <b>Nhớ nhé: câu hỏi kế tiếp là "địa chỉ này thuộc phòng nào?".</b></p>
+    <p class="en-only" lang="en">The examples above quietly assume the hardware already <i>knows</i> which segment an address belongs to and where that segment starts in virtual space. But how does it know? And how is the stack — the one segment that grows backwards — translated?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="which-segment" aria-labelledby="which-segment-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="which-segment-title">
+      <span class="standard-copy">Địa chỉ thuộc đoạn nào — bit cao, cách hình thành địa chỉ, và stack mọc ngược</span>
+      <span class="easy-only">Làm sao máy biết địa chỉ nằm ở phòng nào</span>
+      <span class="en-only" lang="en">Which segment an address is in — top bits, how it was formed, and the backward stack</span>
+    </h2>
+    <p class="standard-copy">Phần cứng dùng các thanh ghi đoạn khi dịch, nên nó phải trả lời được hai câu: địa chỉ này thuộc đoạn nào, và offset trong đoạn là bao nhiêu. Sách trình bày hai cách — <b>tường minh</b> (<span lang="en">explicit</span>) và <b>ngầm định</b> (<span lang="en">implicit</span>) — rồi bổ sung phần cứng cần thêm để xử lý stack.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có hai cách để máy biết địa chỉ thuộc phòng nào: hoặc ghi luôn "số phòng" vào mấy chữ số đầu của địa chỉ, hoặc đoán theo việc đang làm (đang đọc lệnh thì là phòng mã, đang dùng ngăn xếp thì là phòng stack). <b>Nhớ nhé: hoặc ghi số phòng vào địa chỉ, hoặc đoán theo việc đang làm.</b></p>
+    <p class="en-only" lang="en">The hardware uses segment registers during translation, so it must answer two questions: which segment is this address in, and what is the offset within it? The book presents two approaches — <b>explicit</b> and <b>implicit</b> — and then adds the extra hardware needed for the stack.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Trong <b>cách tường minh</b>, vài bit cao nhất của địa chỉ ảo chọn đoạn, các bit còn lại là offset. Với địa chỉ ảo 14 bit và ba đoạn, sách dùng 2 bit cao làm số đoạn và 12 bit thấp làm offset; cách này từng được dùng trong hệ VAX/VMS.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Địa chỉ giống như "phòng 01, ngăn 104": hai chữ số đầu là số phòng, phần sau là vị trí trong phòng. Máy chỉ việc tách hai phần ra. <b>Nhớ nhé: vài bit đầu là số phòng, phần còn lại là vị trí trong phòng.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> In the <b>explicit approach</b>, the top few bits of the virtual address select the segment and the remaining bits are the offset. With a 14-bit virtual address and three segments, the book uses the top 2 bits as the segment number and the low 12 bits as the offset; the technique was used in the VAX/VMS system.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Segment = (VA &amp; SEG_MASK) &gt;&gt; SEG_SHIFT<br>Offset&nbsp;&nbsp;= VA &amp; OFFSET_MASK<br>SEG_MASK = 0x3000 · SEG_SHIFT = 12<br>OFFSET_MASK = 0xFFF<br>4200 = 01 | 0000 0110 1000 → heap, 104</p>
+      <p class="easy-only">địa chỉ = [số phòng | vị trí]<br>4200 → phòng 01 (heap)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;vị trí 104</p>
+      <p class="en-only" lang="en">Segment = (VA &amp; SEG_MASK) &gt;&gt; SEG_SHIFT<br>Offset&nbsp;&nbsp;= VA &amp; OFFSET_MASK<br>SEG_MASK = 0x3000 · SEG_SHIFT = 12<br>OFFSET_MASK = 0xFFF<br>4200 = 01 | 0000 0110 1000 → heap, 104</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">explicit approach</span>
+      <h3>
+        <span class="standard-copy">Cách tường minh — bit cao của địa chỉ chính là số đoạn</span>
+        <span class="easy-only">Ghi số phòng ngay trong địa chỉ</span>
+        <span class="en-only" lang="en">The explicit approach — the address's top bits are the segment number</span>
+      </h3>
+      <p class="standard-copy">Lấy lại địa chỉ heap 4200. Ở dạng nhị phân 14 bit, hai bit cao là <code>01</code> — đoạn heap; 12 bit thấp là <code>0000 0110 1000</code>, tức 0x068, tức 104.<span class="cite"><a href="#ref-1">1</a></span> Phần cứng chỉ cần tách hai bit đầu để chọn thanh ghi, lấy 12 bit sau làm offset, so offset với bounds, rồi cộng base. Sách viết quy trình này thành mã giả với các hằng <code>SEG_MASK</code> = 0x3000, <code>SEG_SHIFT</code> = 12, <code>OFFSET_MASK</code> = 0xFFF; offset vượt bounds thì sinh ngoại lệ bảo vệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Máy đọc địa chỉ 4200 dưới dạng số nhị phân, thấy hai số đầu là "01" — nghĩa là phòng heap — còn phần sau cho ra vị trí 104 trong phòng. Sau đó chỉ việc kiểm "104 có nằm trong phòng không" rồi cộng với chỗ phòng bắt đầu. <b>Nhớ nhé: tách số phòng, tách vị trí, kiểm biên, rồi cộng.</b></p>
+      <p class="en-only" lang="en">Take the heap address 4200 again. In 14-bit binary its top two bits are <code>01</code> — the heap; the low 12 bits are <code>0000 0110 1000</code>, i.e. 0x068, i.e. 104.<span class="cite"><a href="#ref-1">1</a></span> The hardware just splits off the top two bits to pick a register, takes the next 12 as the offset, compares the offset with the bounds, and adds the base. The book writes this as pseudocode with constants <code>SEG_MASK</code> = 0x3000, <code>SEG_SHIFT</code> = 12, <code>OFFSET_MASK</code> = 0xFFF; an offset past the bounds raises a protection fault.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bộ mô phỏng của chương: bit cao nhất của địa chỉ ảo quyết định đoạn 0 hay đoạn 1.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Trong bài tập mô phỏng: chữ số đầu tiên của địa chỉ cho biết phòng nào.</span>
+        <span class="en-only" lang="en">In the chapter's simulator: the top bit of the virtual address decides segment 0 or segment 1.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Một đoạn bỏ phí</span><span class="en-only" lang="en">One segment goes unused</span></h4>
+          <p><span class="vi-only">Hai bit cho bốn giá trị nhưng chỉ có ba đoạn, nên một phần tư không gian địa chỉ bị bỏ không. Sách ghi rằng vì thế một số hệ thống gộp code chung đoạn với heap và chỉ dùng <i>một</i> bit để chọn đoạn (VAX/VMS).<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Two bits give four values but there are only three segments, so a quarter of the address space goes unused. The book notes that some systems therefore put code in the same segment as the heap and use only <i>one</i> bit to select the segment (VAX/VMS).<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Thân chương và bài tập khác nhau — có chủ ý</span><span class="en-only" lang="en">Chapter text and homework differ — by design</span></h4>
+          <p><span class="vi-only">Thân chương dùng 2 bit cho ba đoạn (code, heap, stack); còn bộ mô phỏng <code>segmentation.py</code> đi kèm dùng biến thể 1 bit với chỉ hai đoạn — đoạn 0 chứa code và heap, mọc chiều dương; đoạn 1 là stack, mọc chiều âm.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Trang này theo cách trình bày 2 bit của thân chương; biến thể 1 bit chính là phương án mà sách đã nhắc tới, không phải mâu thuẫn.</span><span class="en-only" lang="en">The chapter text uses 2 bits for three segments (code, heap, stack); the companion simulator <code>segmentation.py</code> uses the 1-bit variant with just two segments — segment 0 holds code and heap and grows positively; segment 1 is the stack and grows negatively.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> This page follows the chapter's 2-bit presentation; the 1-bit variant is exactly the option the book mentions, not a contradiction.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">implicit approach</span>
+      <h3>
+        <span class="standard-copy">Cách ngầm định — suy ra đoạn từ cách địa chỉ được tạo ra</span>
+        <span class="easy-only">Đoán phòng theo việc đang làm</span>
+        <span class="en-only" lang="en">The implicit approach — infer the segment from how the address was formed</span>
+      </h3>
+      <p class="standard-copy">Ở cách ngầm định, phần cứng xác định đoạn bằng cách để ý địa chỉ được sinh ra thế nào: nếu nó đến từ bộ đếm chương trình (tức là một lần nạp lệnh) thì nằm trong đoạn code; nếu dựa trên con trỏ stack hay con trỏ base thì nằm trong đoạn stack; mọi địa chỉ khác thuộc heap.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Không cần ghi số phòng: nếu máy đang đọc lệnh tiếp theo thì chắc chắn là ở phòng mã; nếu đang thao tác với ngăn xếp thì là phòng stack; còn lại là phòng heap. <b>Nhớ nhé: cách ngầm định đoán phòng dựa vào việc đang làm.</b></p>
+      <p class="en-only" lang="en">In the implicit approach, the hardware determines the segment by noticing how the address was formed: if it came from the program counter (an instruction fetch), it is in the code segment; if it is based off the stack or base pointer, it is in the stack segment; any other address is in the heap.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách gợi ý người đọc tò mò xem phần phân đoạn trong tài liệu kiến trúc Intel 64/IA-32 — và cảnh báo nó "sẽ làm bạn nhức đầu một chút".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Ở các bộ xử lý thật, chuyện chọn "phòng" phức tạp hơn nhiều — sách bảo đọc tài liệu Intel về nó là sẽ hơi nhức đầu.</span>
+        <span class="en-only" lang="en">The book points the curious reader to the segmentation material in Intel's 64/IA-32 manuals — and warns it will "hurt your head, at least a little bit".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">grows negative</span>
+      <h3>
+        <span class="standard-copy">Stack mọc ngược — cần thêm một bit hướng và một offset âm</span>
+        <span class="easy-only">Phòng stack xếp đồ từ cuối lên</span>
+        <span class="en-only" lang="en">The backward-growing stack — needs a direction bit and a negative offset</span>
+      </h3>
+      <p class="standard-copy">Stack được đặt ở địa chỉ vật lý 28KB nhưng mọc <i>ngược</i>: trong bộ nhớ vật lý nó đi từ 28KB lùi về 26KB, ứng với địa chỉ ảo 16KB lùi về 14KB. Vì vậy phần cứng cần biết thêm mỗi đoạn mọc theo chiều nào — một bit, bằng 1 khi mọc chiều dương, 0 khi mọc chiều âm.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: địa chỉ ảo 15KB (0x3C00) có hai bit cao <code>11</code> và offset 3KB; lấy 3KB trừ kích thước đoạn tối đa 4KB ra offset âm −1KB, cộng base 28KB được 27KB. Kiểm biên bằng cách xác nhận giá trị tuyệt đối của offset âm nhỏ hơn kích thước đoạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Phòng stack giống chồng đĩa úp ngược từ trần xuống: món mới nằm thấp hơn món cũ. Nên khi tính vị trí, máy phải đếm lùi từ "trần phòng" chứ không đếm tới từ "sàn phòng". Muốn vậy, mỗi phòng phải có thêm một ghi chú nhỏ: "phòng này xếp xuôi hay xếp ngược". <b>Nhớ nhé: stack mọc ngược nên máy cần biết hướng và đếm lùi.</b></p>
+      <p class="en-only" lang="en">The stack is placed at physical 28KB but grows <i>backwards</i>: in physical memory it runs from 28KB back to 26KB, matching virtual addresses 16KB back to 14KB. So the hardware also needs to know which way each segment grows — a bit set to 1 for positive growth, 0 for negative.<span class="cite"><a href="#ref-1">1</a></span> The book's example: virtual address 15KB (0x3C00) has top bits <code>11</code> and an offset of 3KB; subtracting the 4KB maximum segment size gives a negative offset of −1KB, and adding the 28KB base gives 27KB. The bounds check ensures the absolute value of the negative offset is less than the segment's size.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bộ mô phỏng: base của đoạn 1 (stack) chỉ vị trí <i>đáy</i> của đoạn trong bộ nhớ vật lý, và giới hạn cho biết nó mọc theo chiều âm được bao xa.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Trong bài tập mô phỏng: phòng stack được ghi theo "đáy phòng" và độ sâu mọc ngược.</span>
+        <span class="en-only" lang="en">In the simulator: segment 1's (the stack's) base marks where the <i>bottom</i> of the segment sits in physical memory, and the limit says how far it grows in the negative direction.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao trừ 4KB</span><span class="en-only" lang="en">Why subtract 4KB</span></h4>
+          <p><span class="vi-only">Với 12 bit offset, một đoạn tối đa là 2<sup>12</sup> = 4KB. Offset thô 3KB đo từ đầu "ô" 4KB của đoạn stack; trừ 4KB đổi nó thành khoảng cách tính lùi từ base — chính là chỗ stack bắt đầu.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">With a 12-bit offset, a segment is at most 2<sup>12</sup> = 4KB. The raw 3KB offset is measured from the start of the stack's 4KB slot; subtracting 4KB turns it into a distance counted backwards from the base — where the stack begins.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bảng thanh ghi lớn dần</span><span class="en-only" lang="en">The register table grows</span></h4>
+          <p><span class="vi-only">Mỗi tính năng mới thêm một cột vào bảng phần cứng phải theo dõi: base, kích thước, rồi "mọc chiều dương?", rồi (ở phần sau) bit bảo vệ. Sách trình bày ba bảng nối tiếp cho thấy đúng quá trình ấy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Each new feature adds a column to the table the hardware tracks: base, size, then "grows positive?", then (next) protection bits. The book shows three successive tables tracing exactly that growth.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Khi đã có thanh ghi theo từng đoạn, một cơ hội mới mở ra: nếu đánh dấu được một đoạn là chỉ-đọc, nhiều tiến trình có thể dùng chung nó. Nhưng cũng chính các đoạn có kích thước khác nhau ấy đặt ra cho hệ điều hành một bài toán khó về quản lý bộ nhớ trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có "phòng" riêng rồi thì nảy ra ý hay: phòng nào chỉ để đọc thì nhiều người dùng chung được. Nhưng phòng to nhỏ khác nhau cũng gây ra một rắc rối mới. <b>Nhớ nhé: phòng riêng mang lại cả lợi ích lẫn rắc rối.</b></p>
+    <p class="en-only" lang="en">With per-segment registers in place, a new opportunity opens: if a segment can be marked read-only, many processes can share it. But those very variable-sized segments also hand the OS a hard problem in managing free memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="sharing-fragmentation" aria-labelledby="sharing-fragmentation-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="sharing-fragmentation-title">
+      <span class="standard-copy">Chia sẻ, độ mịn — và cái giá phải trả: phân mảnh ngoài</span>
+      <span class="easy-only">Dùng chung phòng, và những khe trống lẻ</span>
+      <span class="en-only" lang="en">Sharing, granularity — and the price paid: external fragmentation</span>
+    </h2>
+    <p class="standard-copy">Phân đoạn đem lại thêm lợi ích (chia sẻ mã nhờ bit bảo vệ) và mở ra nhiều cách dùng (từ vài đoạn thô đến hàng nghìn đoạn mịn). Nhưng nó cũng đặt lên vai hệ điều hành hai việc: lưu và khôi phục các thanh ghi đoạn mỗi lần chuyển ngữ cảnh, và — quan trọng hơn — tìm chỗ trong bộ nhớ vật lý cho những đoạn có kích thước khác nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phòng riêng cho phép dùng chung phòng chỉ-đọc, và cho phép chia nhỏ thành rất nhiều phòng. Nhưng "ban quản lý" (hệ điều hành) cũng vất vả hơn: mỗi lần đổi người thì phải nhớ lại địa chỉ các phòng, và phải tìm chỗ trống cho những phòng to nhỏ khác nhau. <b>Nhớ nhé: thêm lợi ích thì cũng thêm việc cho hệ điều hành.</b></p>
+    <p class="en-only" lang="en">Segmentation brings extra benefits (code sharing via protection bits) and opens up a range of uses (from a few coarse segments to thousands of fine ones). But it also puts two jobs on the OS: saving and restoring the segment registers on every context switch, and — more importantly — finding room in physical memory for segments of differing sizes.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Phân mảnh ngoài</b> (<span lang="en">external fragmentation</span>) là khi bộ nhớ vật lý nhanh chóng đầy những lỗ trống nhỏ, khiến việc cấp phát đoạn mới hay nới đoạn cũ trở nên khó — dù tổng dung lượng trống có thể đủ, nó không nằm liền một khối.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Bãi đỗ xe còn tổng cộng đủ chỗ cho một chiếc xe buýt, nhưng chỗ trống nằm rải rác giữa các xe con — nên xe buýt vẫn không đỗ được. <b>Nhớ nhé: phân mảnh ngoài là đủ chỗ về tổng, nhưng không liền một khối.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>External fragmentation</b> is when physical memory quickly fills with little holes of free space, making it hard to allocate new segments or grow existing ones — the total free space may suffice, but it is not in one contiguous piece.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">trống: 24KB, nhưng chia 3 khúc rời<br>yêu cầu: một đoạn 20KB<br>&nbsp;&nbsp;→ không đáp ứng được<br>gom bộ nhớ (compaction) → được, nhưng đắt<br>free-list thông minh → giảm, không xoá được</p>
+      <p class="easy-only">còn 24 chỗ, nhưng rải 3 nơi<br>cần 20 chỗ liền nhau<br>&nbsp;&nbsp;→ không xếp được!<br>dồn xe lại → được, nhưng mất công</p>
+      <p class="en-only" lang="en">free: 24KB, but in 3 separate chunks<br>request: one 20KB segment<br>&nbsp;&nbsp;→ cannot be satisfied<br>compaction → works, but expensive<br>smart free-list → reduces, never eliminates</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">protection bits</span>
+      <h3>
+        <span class="standard-copy">Bit bảo vệ — đặt đoạn code chỉ-đọc để nhiều tiến trình dùng chung</span>
+        <span class="easy-only">Phòng chỉ-đọc thì ai cũng dùng chung được</span>
+        <span class="en-only" lang="en">Protection bits — mark code read-only so processes can share it</span>
+      </h3>
+      <p class="standard-copy">Để tiết kiệm bộ nhớ, đôi khi nên chia sẻ một số đoạn giữa các không gian địa chỉ — đặc biệt là chia sẻ mã, điều vẫn phổ biến ngày nay. Muốn vậy cần thêm vài <b>bit bảo vệ</b> cho mỗi đoạn: có được đọc, được ghi, hay được thực thi không.<span class="cite"><a href="#ref-1">1</a></span> Trong bảng của sách, đoạn code mang quyền <i>Read-Execute</i>, heap và stack mang <i>Read-Write</i>. Đặt code chỉ-đọc thì cùng một đoạn vật lý có thể được ánh xạ vào nhiều không gian ảo mà không phá vỡ cô lập: mỗi tiến trình vẫn tưởng đang dùng bộ nhớ riêng, ảo giác được giữ nguyên.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một thư viện có cuốn từ điển chỉ để đọc tại chỗ: cả lớp dùng chung một cuốn được, vì không ai viết bậy vào. Đoạn code cũng vậy — đánh dấu "chỉ đọc và chạy", thì nhiều chương trình dùng chung một bản mà vẫn yên tâm không ai sửa được. <b>Nhớ nhé: thứ gì chỉ-đọc thì chia sẻ được an toàn.</b></p>
+      <p class="en-only" lang="en">To save memory, it is sometimes useful to share certain segments between address spaces — code sharing in particular, which is still common today. That takes a few <b>protection bits</b> per segment: may the program read, write, or execute it?<span class="cite"><a href="#ref-1">1</a></span> In the book's table the code segment is <i>Read-Execute</i>, heap and stack are <i>Read-Write</i>. With code set read-only, the same physical segment can be mapped into many virtual address spaces without harming isolation: each process still thinks it has private memory, and the illusion is preserved.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi nhiều tiến trình cùng chạy một chương trình — sách gọi việc chia sẻ mã là một "lợi ích bên lề" của phân đoạn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn mở nhiều cửa sổ của cùng một chương trình, phần mã có thể được dùng chung.</span>
+        <span class="en-only" lang="en">When many processes run the same program — the book calls code sharing a "fringe benefit" of segmentation.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Phần cứng kiểm thêm một bước</span><span class="en-only" lang="en">One more hardware check</span></h4>
+          <p><span class="vi-only">Có bit bảo vệ thì thuật toán dịch phải đổi: ngoài kiểm địa chỉ trong biên, phần cứng còn kiểm loại truy cập có được phép không. Ghi vào đoạn chỉ-đọc hay thực thi từ đoạn không-được-thực-thi đều sinh ngoại lệ, để hệ điều hành xử lý tiến trình vi phạm.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">With protection bits the translation algorithm must change: besides the bounds check, the hardware checks whether the kind of access is permitted. Writing to a read-only segment or executing from a non-executable one raises an exception, letting the OS deal with the offending process.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bí mật của hệ điều hành</span><span class="en-only" lang="en">The OS's secret</span></h4>
+          <p><span class="vi-only">Điểm tinh tế: việc chia sẻ diễn ra "bí mật". Tiến trình không biết, và không cần biết; vì nó không thể sửa đoạn được chia sẻ, nó không thể nhận ra hay làm hại tiến trình khác qua đó.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The subtle point: the sharing happens "secretly". The process does not know and need not know; since it cannot modify the shared segment, it cannot detect or harm other processes through it.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fine- vs coarse-grained</span>
+      <h3>
+        <span class="standard-copy">Thô hay mịn — vài đoạn lớn, hay hàng nghìn đoạn nhỏ</span>
+        <span class="easy-only">Vài phòng lớn hay rất nhiều ngăn nhỏ</span>
+        <span class="en-only" lang="en">Coarse or fine — a few big segments, or thousands of small ones</span>
+      </h3>
+      <p class="standard-copy">Các ví dụ đến giờ chỉ có vài đoạn (code, stack, heap) — sách gọi đó là phân đoạn <b>thô</b> (<span lang="en">coarse-grained</span>). Một số hệ thống đời đầu như Multics cho phép không gian địa chỉ gồm rất nhiều đoạn nhỏ hơn — phân đoạn <b>mịn</b> (<span lang="en">fine-grained</span>).<span class="cite"><a href="#ref-1">1</a></span> Hỗ trợ nhiều đoạn cần một <b>bảng đoạn</b> lưu trong bộ nhớ. Máy Burroughs B5000 hỗ trợ hàng nghìn đoạn và trông chờ trình biên dịch chặt mã và dữ liệu thành các đoạn riêng; suy nghĩ thời đó là đoạn càng mịn, hệ điều hành càng biết rõ đoạn nào đang dùng để tận dụng bộ nhớ chính tốt hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có thể chia nhà thành ba phòng lớn, hoặc chia thành hàng nghìn ngăn kéo nhỏ. Nhiều ngăn kéo thì cần một "sổ ghi chép" riêng để nhớ từng ngăn ở đâu, nhưng bù lại biết rõ ngăn nào đang dùng, ngăn nào bỏ không. <b>Nhớ nhé: đoạn càng nhỏ càng linh hoạt, nhưng cần một bảng để ghi lại.</b></p>
+      <p class="en-only" lang="en">The examples so far have only a few segments (code, stack, heap) — the book calls this <b>coarse-grained</b> segmentation. Some early systems such as Multics allowed address spaces made of many smaller segments — <b>fine-grained</b> segmentation.<span class="cite"><a href="#ref-1">1</a></span> Supporting many segments takes a <b>segment table</b> stored in memory. The Burroughs B5000 supported thousands of segments and expected the compiler to chop code and data into separate segments; the thinking then was that finer segments let the OS learn which ones are in use and so use main memory more effectively.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong lịch sử hệ điều hành: Multics và Burroughs B5000 là những ví dụ sách nêu cho hướng phân đoạn mịn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong những máy tính đời đầu, có máy chia chương trình thành hàng nghìn mảnh nhỏ.</span>
+        <span class="en-only" lang="en">In OS history: Multics and the Burroughs B5000 are the book's examples of the fine-grained direction.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">external fragmentation</span>
+      <h3>
+        <span class="standard-copy">Phân mảnh ngoài — và vì sao không thuật toán nào xoá được nó</span>
+        <span class="easy-only">Khe trống lẻ — dồn lại thì mất công, để vậy thì phí</span>
+        <span class="en-only" lang="en">External fragmentation — and why no algorithm can erase it</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: bộ nhớ còn 24KB trống nhưng nằm ở ba khúc rời nhau, nên một tiến trình cần đoạn 20KB vẫn không được đáp ứng.<span class="cite"><a href="#ref-1">1</a></span> Một lối ra là <b>gom bộ nhớ</b> (<span lang="en">compaction</span>): dừng các tiến trình, chép dữ liệu của chúng về một vùng liền, cập nhật thanh ghi đoạn — nhưng việc chép đoạn tốn nhiều băng thông bộ nhớ và kha khá thời gian CPU. Lối khác đơn giản hơn là dùng thuật toán quản lý danh sách trống (<span lang="en">best-fit</span>, <span lang="en">worst-fit</span>, <span lang="en">first-fit</span>, <span lang="en">buddy</span>…) để giữ những vùng trống lớn; nhưng thuật toán dù khéo đến đâu cũng chỉ <i>giảm</i> được phân mảnh ngoài, không xoá được nó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only">Bãi xe còn chỗ rải rác. Bạn có thể bảo mọi người dồn xe sát lại để tạo một khoảng trống lớn — được việc, nhưng ai cũng phải dừng lại chờ. Hoặc ngay từ đầu xếp xe khéo hơn để ít khe lẻ — đỡ hơn, nhưng vẫn không bao giờ hết khe. <b>Nhớ nhé: dồn bộ nhớ thì tốn kém, xếp khéo thì chỉ giảm chứ không hết.</b></p>
+      <p class="en-only" lang="en">The book's example: 24KB of memory is free but in three non-contiguous chunks, so a process wanting a 20KB segment cannot be satisfied.<span class="cite"><a href="#ref-1">1</a></span> One way out is <b>compaction</b>: stop the processes, copy their data into one contiguous region, update the segment registers — but copying segments is memory-intensive and uses a fair amount of CPU time. A simpler way is a free-list management algorithm (best-fit, worst-fit, first-fit, buddy…) that tries to keep large extents free; yet however smart the algorithm, it only <i>minimises</i> external fragmentation, never removes it.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Không chỉ trong hệ điều hành: cùng bài toán ấy xuất hiện trong thư viện cấp phát bộ nhớ như <code>malloc()</code>/<code>free()</code>, chủ đề của chương liền sau trong sách.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Cả khi chương trình xin và trả bộ nhớ liên tục (malloc/free), những khe trống lẻ cũng xuất hiện.</span>
+        <span class="en-only" lang="en">Not only in the OS: the same problem arises in memory-allocation libraries such as <code>malloc()</code>/<code>free()</code>, the topic of the book's very next chapter.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Có 1000 lời giải thì chẳng có lời giải nào hay"</span><span class="en-only" lang="en">"If 1000 solutions exist, no great one does"</span></h4>
+          <p><span class="vi-only">Sách rút ra một mẹo thiết kế: việc có quá nhiều thuật toán nhằm giảm phân mảnh ngoài cho thấy không có cách "tốt nhất"; ta chấp nhận cái đủ dùng. Lời giải thật sự duy nhất là tránh hẳn bài toán — đừng bao giờ cấp phát bộ nhớ theo khúc có kích thước thay đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book draws a design tip: the sheer number of algorithms for minimising external fragmentation shows there is no "best" way; we settle for something reasonable. The only real solution is to avoid the problem altogether — never allocate memory in variable-sized chunks.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc thêm</span><span class="en-only" lang="en">Further reading</span></h4>
+          <p><span class="vi-only">Sách giới thiệu bài khảo sát của Wilson và cộng sự (1995) như điểm khởi đầu tốt về các bộ cấp phát; bài này tự mô tả là khảo sát gần như toàn bộ tài liệu về bộ cấp phát từ 1961 đến 1995.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book recommends the survey by Wilson et al. (1995) as a good starting point on allocators; the survey describes itself as covering most of the allocator literature from 1961 to 1995.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tổng kết của chương nêu hai giới hạn. Thứ nhất là phân mảnh ngoài vừa thấy. Thứ hai, có lẽ quan trọng hơn: phân đoạn vẫn chưa đủ linh hoạt — một heap lớn nhưng dùng thưa, nếu nằm trọn trong một đoạn, vẫn phải nằm hết trong bộ nhớ mới truy cập được.<span class="cite"><a href="#ref-1">1</a></span> Chương Phân trang mở đầu bằng đúng lựa chọn còn lại: chặt không gian thành các mảnh <i>cố định</i> kích thước.<span class="cite"><a href="#ref-4">4</a></span></p>
+    <p class="easy-only">Phân đoạn còn hai điểm yếu: khe trống lẻ, và một "phòng" lớn mà chỉ dùng lác đác vẫn phải thuê nguyên cả phòng. Cách tiếp theo là chia mọi thứ thành những ô bằng nhau. <b>Nhớ nhé: bước kế tiếp là chia bộ nhớ thành các ô cùng cỡ.</b></p>
+    <p class="en-only" lang="en">The chapter's summary names two limits. The first is the external fragmentation just seen. The second, perhaps more important: segmentation is still not flexible enough — a large but sparsely used heap, if it sits in one segment, must still be entirely in memory to be accessed.<span class="cite"><a href="#ref-1">1</a></span> The Paging chapter opens with exactly the remaining option: chop space into <i>fixed-sized</i> pieces.<span class="cite"><a href="#ref-4">4</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Địa chỉ vật lý = base + địa chỉ ảo”</span>
+          <span class="en-only" lang="en">“Physical address = base + virtual address”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> cứ cộng địa chỉ ảo với base của đoạn là xong.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> phải cộng base với <i>offset trong đoạn</i>. Cộng thẳng 4200 với base heap 34KB cho 39016 — sai; đúng là 34920.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> just add the virtual address to the segment's base.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> add the base to the <i>offset within the segment</i>. Adding 4200 straight to the 34KB heap base gives 39016 — wrong; the right answer is 34920.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Segfault nghĩa là máy tôi dùng phân đoạn”</span>
+          <span class="en-only" lang="en">“A segfault means my machine uses segmentation”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> thấy "Segmentation fault" là biết phần cứng đang phân đoạn bộ nhớ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> tên gọi bắt nguồn từ máy phân đoạn nhưng vẫn được dùng trên cả máy không hỗ trợ phân đoạn; nó chỉ báo một truy cập bộ nhớ trái phép.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> seeing "Segmentation fault" tells you the hardware segments memory.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the name comes from segmented machines but persists even on machines with no segmentation support; it just reports an illegal memory access.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Phân đoạn giải quyết xong không gian địa chỉ thưa”</span>
+          <span class="en-only" lang="en">“Segmentation fully solves sparse address spaces”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> bỏ được khoảng trống giữa heap và stack là hết lãng phí.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> lãng phí chuyển thành phân mảnh ngoài, và một heap dùng thưa trong một đoạn vẫn phải nằm trọn trong bộ nhớ. Sách gọi vấn đề phân mảnh là "căn bản và khó tránh".<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> removing the gap between heap and stack ends the waste.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the waste turns into external fragmentation, and a sparsely used heap in one segment must still be wholly resident. The book calls the fragmentation problem "fundamental and hard to avoid".<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm phân đoạn</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped segmentation</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm cách phân đoạn dịch địa chỉ, cách nó xử lý stack và chia sẻ, và vì sao nó dẫn tới phân trang ở Chương 18.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này. <b>Nhớ nhé: thử tự tính trước khi xem lại bài.</b></p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp how segmentation translates addresses, how it handles the stack and sharing, and why it leads to paging in Chapter 18.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Base/bounds đơn lẻ lãng phí bộ nhớ ở đâu, và phân đoạn sửa điều đó bằng cách nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao vấn đề trở nên nghiêm trọng với không gian địa chỉ 32-bit?</p>
+      </li>
+      <li>
+        <p>Dịch địa chỉ ảo 4200 trong ví dụ của sách. Vì sao cộng thẳng 4200 với base heap lại sai?</p>
+        <p class="deep-only">Gợi ý sâu hơn: viết giá trị <code>SEG_MASK</code>, <code>SEG_SHIFT</code>, <code>OFFSET_MASK</code> cho địa chỉ 14 bit với 2 bit đoạn.</p>
+      </li>
+      <li>
+        <p>So sánh cách tường minh và cách ngầm định để xác định đoạn của một địa chỉ.</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao một số hệ thống chỉ dùng một bit để chọn đoạn?</p>
+      </li>
+      <li>
+        <p>Phần cứng cần thêm gì để dịch địa chỉ trong stack? Hãy dịch địa chỉ ảo 15KB.</p>
+        <p class="deep-only">Gợi ý sâu hơn: kiểm biên cho offset âm được làm thế nào?</p>
+      </li>
+      <li>
+        <p>Phân mảnh ngoài là gì? Vì sao gom bộ nhớ và thuật toán free-list đều không phải lời giải trọn vẹn?</p>
+        <p class="deep-only">Gợi ý sâu hơn: "lời giải thật sự duy nhất" mà sách gợi ý là gì, và nó báo trước chương nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao cách cũ phải "thuê" cả phần trống ở giữa?</p></li>
+      <li><p>Muốn tìm địa chỉ thật, vì sao phải tính vị trí bên trong phòng trước?</p></li>
+      <li><p>Có những cách nào để máy biết một địa chỉ thuộc phòng nào?</p></li>
+      <li><p>Phòng stack khác các phòng khác ở điểm nào?</p></li>
+      <li><p>Vì sao còn đủ chỗ trống về tổng mà vẫn không xếp được một đoạn mới?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Where does a single base/bounds pair waste memory, and how does segmentation fix it?</p></li>
+      <li><p>Translate virtual address 4200 in the book's example. Why is adding 4200 straight to the heap base wrong?</p></li>
+      <li><p>Compare the explicit and implicit approaches to determining an address's segment.</p></li>
+      <li><p>What extra hardware support is needed to translate stack addresses? Translate virtual address 15KB.</p></li>
+      <li><p>What is external fragmentation? Why are neither compaction nor free-list algorithms a complete solution?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Phân đoạn là <span class="closing-accent">base/bounds nhân lên theo từng đoạn logic</span>: chỉ phần đang dùng mới chiếm bộ nhớ, phép dịch vẫn chỉ là một phép cộng và một phép so sánh, và đoạn code chỉ-đọc có thể được chia sẻ. Nhưng vì các đoạn có kích thước thay đổi, bộ nhớ trống vỡ thành <span class="closing-accent">phân mảnh ngoài</span>, và một đoạn dùng thưa vẫn phải nằm trọn trong bộ nhớ. Lời giải thật sự là <span class="closing-accent">thôi cấp phát theo khúc có kích thước thay đổi</span> — và đó là chỗ phân trang bước vào.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+    <p class="easy-only">Phân đoạn là <span class="closing-accent">thuê riêng từng phòng</span> thay vì cả dãy: đỡ phí chỗ, tính địa chỉ nhanh, phòng chỉ-đọc dùng chung được. Nhưng phòng to nhỏ khác nhau nên sinh ra <span class="closing-accent">khe trống lẻ</span>. Cách tiếp theo: <span class="closing-accent">chia mọi thứ thành ô bằng nhau</span>. <b>Nhớ nhé: phân đoạn đỡ phí chỗ, nhưng khe trống lẻ dẫn ta tới phân trang.</b></p>
+    <p class="en-only" lang="en">Segmentation is <span class="closing-accent">base/bounds multiplied per logical segment</span>: only what is used occupies memory, translation is still one add and one compare, and a read-only code segment can be shared. But because segments vary in size, free memory breaks into <span class="closing-accent">external fragmentation</span>, and a sparsely used segment must still be wholly resident. The real fix is to <span class="closing-accent">stop allocating in variable-sized chunks</span> — which is where paging comes in.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-15-mechanism-address-translation.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 15 · Cơ chế: Dịch địa chỉ</span>
+    <span class="nav-title en-only" lang="en">Chapter 15 · Mechanism: Address Translation</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-18-paging-introduction.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 18 · Phân trang: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 18 · Paging: Introduction</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 16, “Segmentation”, trang 155–165 (bản PDF riêng của chương, 11 trang).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 16, “Segmentation”, pp. 155–165 (the chapter's own 11-page PDF).<span class="cite"><a href="#ref-1">1</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters; chapter numbers follow the book.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, v1.00, ch. 16 “Segmentation” (per-chapter PDF; accessed 2026-12-02). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-segmentation.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-segmentation.pdf</a></li>
+      <li id="ref-2">OSTEP homework, <i>vm-segmentation</i> README — the <code>segmentation.py</code> simulator (two segments chosen by the top address bit; segment 1 grows negatively; <code>-c</code> computes answers). GitHub, remzi-arpacidusseau/ostep-homework (accessed 2026-12-02). <a href="https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/vm-segmentation" target="_blank" rel="noopener noreferrer">github.com/remzi-arpacidusseau/ostep-homework/tree/master/vm-segmentation</a></li>
+      <li id="ref-3">Arpaci-Dusseau &amp; Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 17 “Free-Space Management” (external fragmentation in OS and in <code>malloc()</code>/<code>free()</code>; accessed 2026-12-02). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-freespace.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-freespace.pdf</a></li>
+      <li id="ref-4">Arpaci-Dusseau &amp; Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 18 “Paging: Introduction” (opens by contrasting variable-sized pieces with fixed-sized pieces; accessed 2026-12-02). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf</a></li>
+      <li id="ref-5">Paul R. Wilson, Mark S. Johnstone, Michael Neely, David Boles, “Dynamic Storage Allocation: A Survey and Critical Review”, International Workshop on Memory Management, 1995 (cited by the chapter as [W+95]; accessed 2026-12-02). <a href="https://www.cs.northwestern.edu/~pdinda/icsclass/doc/dsa.pdf" target="_blank" rel="noopener noreferrer">cs.northwestern.edu/~pdinda/icsclass/doc/dsa.pdf</a></li>
+      <li id="ref-6">Arpaci-Dusseau &amp; Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 15 “Mechanism: Address Translation” (single base/bounds pair; dynamic relocation; accessed 2026-12-02). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf</a></li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-15-mechanism-address-translation.html">chapter 15</a>
+      <a href="chapter-18-paging-introduction.html">chapter 18</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

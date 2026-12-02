@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 19 · Phân trang: Dịch nhanh hơn (TLB) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 19 “Paging: Faster Translations (TLBs)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): TLB là cache dịch địa chỉ trong MMU, thuật toán trúng/trượt, ví dụ duyệt mảng và tính cục bộ, TLB do phần cứng hay phần mềm quản lý, nội dung một mục TLB, chuyển ngữ cảnh với xoá TLB và ASID, chính sách thay thế LRU và ngẫu nhiên, mục TLB của MIPS R4000, độ phủ TLB và Định luật Culler. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.19";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 19 · Paging: Faster Translations (TLBs)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 19 · Phân trang: Dịch nhanh hơn (TLB)</span>
+      <span class="en-only" lang="en">Chapter 19 · Paging: Faster Translations (TLBs)</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Một bộ đệm nhỏ trên chip khiến phân trang trở nên khả thi</span>
+      <span class="easy-only">Cuốn sổ tay nhỏ giúp máy khỏi phải tra bảng mỗi lần</span>
+      <span class="en-only" lang="en">A small on-chip cache that makes paging practical</span>
+    </h1>
+
+    <p class="standard-copy">Chương trước đã cho thấy cái giá của phân trang: vì bảng trang nằm trong bộ nhớ vật lý, về mặt logic mỗi địa chỉ ảo mà chương trình sinh ra lại cần thêm một lần truy cập bộ nhớ chỉ để tra bản dịch — chậm đến mức không chấp nhận được.<span class="cite"><a href="#ref-1">1</a></span> Lời giải của chương này là phần cứng: <b>bộ đệm dịch địa chỉ</b> <span lang="en">(translation-lookaside buffer, TLB)</span>, một phần của <span lang="en">MMU</span> trên chip, thực chất chỉ là một <i>cache phần cứng chứa các bản dịch ảo→vật lý hay dùng</i>; hai tác giả nói tên đúng hơn của nó lẽ ra là "cache dịch địa chỉ".<span class="cite"><a href="#ref-1">1</a></span> Chương đi qua thuật toán tra TLB, ví dụ duyệt mảng, ai xử lý một lần trượt (<span lang="en">miss</span>), bên trong một mục TLB có gì, vấn đề khi chuyển ngữ cảnh, chính sách thay thế, và một TLB thật của MIPS R4000.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi lần chương trình đọc hay ghi bộ nhớ, máy phải đổi "địa chỉ ảo" sang "địa chỉ thật" bằng cách tra một cuốn bảng to đặt trong bộ nhớ. Tra bảng mỗi lần thì quá chậm. Vì vậy chip có một cuốn sổ tay nhỏ ghi lại những lần đổi gần đây — gọi là TLB. Nếu cần đổi một địa chỉ đã có trong sổ, máy làm ngay, khỏi tra bảng to. <b>Nhớ nhé: TLB là cuốn sổ tay ghi nhớ các bản dịch địa chỉ hay dùng, để máy khỏi phải tra bảng to mỗi lần.</b></p>
+    <p class="en-only" lang="en">The previous chapter exposed paging's cost: because the page table lives in physical memory, every virtual address a program generates logically needs an extra memory access just to fetch its translation — prohibitively slow.<span class="cite"><a href="#ref-1">1</a></span> This chapter's answer is hardware: the <b>translation-lookaside buffer</b> (TLB), part of the chip's MMU, which is simply a <i>hardware cache of popular virtual-to-physical translations</i>; the authors note that a better name would be an address-translation cache.<span class="cite"><a href="#ref-1">1</a></span> The chapter covers the TLB lookup algorithm, an array-walk example, who handles a miss, what a TLB entry holds, the context-switch problem, replacement policy, and a real TLB from the MIPS R4000.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Vì sao gọi là "lookaside buffer"? Theo ghi chú tài liệu tham khảo của chính chương, đó là tên lịch sử cho cache mà nhóm phát triển máy Atlas ở Đại học Manchester dùng; một cache cho bản dịch địa chỉ vì thế thành "translation lookaside buffer" — và bài báo về kiến trúc IBM System/370 (1978) có lẽ là bài đầu tiên dùng thuật ngữ này. Cũng theo ghi chú ấy, John Couleur kể rằng ông nghĩ ra TLB năm 1964 khi làm việc cho GE.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Why "lookaside buffer"? According to the chapter's own reference notes, it was the historical name for a cache used by the developers of the Atlas system at the University of Manchester; a cache of address translations thus became a "translation lookaside buffer" — and the 1978 paper on the IBM System/370 architecture was perhaps the first to use the term. Per the same notes, John Couleur recounts inventing the TLB in 1964 while working for GE.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> phân trang chỉ dùng được trong thực tế nhờ một <i>cache dịch địa chỉ</i> nhỏ và nhanh do phần cứng cung cấp — TLB khai thác tính cục bộ để trong trường hợp thường gặp, chương trình chạy gần như thể bộ nhớ không hề bị ảo hoá; phần còn lại của bài toán là quản lý cache ấy cho đúng: ai nạp nó khi trượt, làm sao giữ nó đúng qua chuyển ngữ cảnh, và thay mục nào khi đầy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> không có cuốn sổ tay TLB thì phân trang chậm tới mức vô dụng. Có nó, phần lớn lần đổi địa chỉ được làm ngay. Việc còn lại là trông nom cuốn sổ: ai ghi thêm khi thiếu, làm gì khi đổi sang chương trình khác, và xoá dòng nào khi hết chỗ. <b>Nhớ nhé: TLB làm phân trang nhanh — miễn là ta trông nom cuốn sổ cho đúng.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> paging is only practical thanks to a small, fast <i>address-translation cache</i> supplied by hardware — the TLB exploits locality so that, in the common case, a program runs almost as if memory were not virtualized at all; the rest of the problem is managing that cache correctly: who fills it on a miss, how to keep it correct across context switches, and which entry to evict when it is full.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: TLB là cache bản dịch nằm trong MMU; trúng thì dịch ngay, trượt thì phải tra bảng trang trong bộ nhớ rồi nạp vào TLB; khi chuyển ngữ cảnh phải xoá TLB hoặc gắn ASID. Diagram: the TLB is a translation cache inside the MMU; a hit translates immediately, a miss walks the page table in memory and fills the TLB; on a context switch the TLB must be flushed or tagged with ASIDs.">
+    <div class="core">
+      <b>TLB</b>
+      <small class="standard-copy">Cache phần cứng chứa các bản dịch VPN → PFN hay dùng, nằm trong MMU</small>
+      <small class="easy-only">Cuốn sổ tay nhỏ ghi các lần đổi địa chỉ gần đây</small>
+      <small class="en-only" lang="en">A hardware cache of popular VPN → PFN translations inside the MMU</small>
+    </div>
+
+    <div class="node">
+      <b>hit · trúng</b>
+      <small class="standard-copy">Lấy PFN từ TLB, ghép offset, truy cập bộ nhớ ngay</small>
+      <small class="easy-only">Có sẵn trong sổ — làm ngay, rất nhanh</small>
+      <small class="en-only" lang="en">Take the PFN from the TLB, append the offset, access memory</small>
+    </div>
+
+    <div class="node">
+      <b>miss · trượt</b>
+      <small class="standard-copy">Tra bảng trang (phần cứng hoặc hệ điều hành), nạp TLB, chạy lại lệnh</small>
+      <small class="easy-only">Không có trong sổ — tra bảng to, ghi vào sổ, làm lại</small>
+      <small class="en-only" lang="en">Walk the page table (hardware or OS), fill the TLB, retry</small>
+    </div>
+
+    <div class="node">
+      <b>context switch · ASID</b>
+      <small class="standard-copy">Xoá sạch TLB, hoặc gắn nhãn ASID để nhiều tiến trình dùng chung</small>
+      <small class="easy-only">Đổi chương trình: xoá sổ, hoặc ghi tên chủ cho từng dòng</small>
+      <small class="en-only" lang="en">Flush the TLB, or tag entries with ASIDs so processes share it</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#tlb-hit-miss">
+    <span>01</span>
+    <b class="standard-copy">Thuật toán TLB, trúng/trượt và tính cục bộ</b>
+    <b class="easy-only">Sổ tay TLB hoạt động ra sao</b>
+    <b class="en-only" lang="en">The TLB algorithm, hits/misses, and locality</b>
+  </a>
+  <a href="#miss-handling">
+    <span>02</span>
+    <b class="standard-copy">Ai xử lý lần trượt, và một mục TLB chứa gì</b>
+    <b class="easy-only">Ai ghi thêm vào sổ khi thiếu</b>
+    <b class="en-only" lang="en">Who handles a miss, and what a TLB entry holds</b>
+  </a>
+  <a href="#tlb-management">
+    <span>03</span>
+    <b class="standard-copy">Chuyển ngữ cảnh, thay thế và một TLB thật (MIPS)</b>
+    <b class="easy-only">Đổi chương trình, hết chỗ, và một cuốn sổ thật</b>
+    <b class="en-only" lang="en">Context switches, replacement, and a real TLB (MIPS)</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="tlb-hit-miss" aria-labelledby="tlb-hit-miss-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="tlb-hit-miss-title">
+      <span class="standard-copy">Tra TLB trước, bảng trang sau — và tính cục bộ quyết định tỷ lệ trúng</span>
+      <span class="easy-only">Xem sổ tay trước, tra bảng to sau</span>
+      <span class="en-only" lang="en">Check the TLB first, the page table second — and locality decides the hit rate</span>
+    </h2>
+    <p class="standard-copy">Với mỗi tham chiếu bộ nhớ ảo, phần cứng trước hết tách số trang ảo (<span lang="en">VPN</span>) khỏi địa chỉ và hỏi TLB xem có bản dịch cho VPN đó không. Nếu có — một lần <b>trúng</b> <span lang="en">(TLB hit)</span> — nó lấy số khung trang vật lý (<span lang="en">PFN</span>), ghép với <span lang="en">offset</span> và truy cập bộ nhớ, miễn là kiểm tra bảo vệ không thất bại. Nếu không — một lần <b>trượt</b> <span lang="en">(TLB miss)</span> — phần cứng phải đọc bảng trang để tìm bản dịch, cập nhật TLB, rồi <i>chạy lại lệnh</i>; lần này bản dịch đã nằm trong TLB.<span class="cite"><a href="#ref-1">1</a></span> Chính lần đọc bảng trang thêm ấy làm lần trượt đắt.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung bạn tra số điện thoại. Trước hết bạn xem trong sổ tay nhỏ bỏ túi. Có thì gọi luôn. Không có thì phải lôi cuốn danh bạ dày ra tra, chép số vào sổ tay, rồi mới gọi. Lần sau gọi lại người đó thì nhanh hẳn. <b>Nhớ nhé: TLB luôn được hỏi trước; chỉ khi trượt mới phải tra bảng trang chậm chạp.</b></p>
+    <p class="en-only" lang="en">On each virtual memory reference, the hardware first extracts the virtual page number (VPN) from the address and asks the TLB whether it holds a translation for that VPN. If so — a <b>TLB hit</b> — it takes the page frame number (PFN), concatenates the offset, and accesses memory, provided the protection checks pass. If not — a <b>TLB miss</b> — the hardware must read the page table to find the translation, update the TLB, and <i>retry the instruction</i>; this time the translation is in the TLB.<span class="cite"><a href="#ref-1">1</a></span> That extra page-table memory reference is what makes a miss costly.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Tỷ lệ trúng TLB</b> <span lang="en">(TLB hit rate)</span> là số lần trúng chia cho tổng số lần truy cập. Như mọi cache, TLB được dựng trên tiền đề rằng trong trường hợp thường gặp, bản dịch có sẵn trong cache; nó dựa vào hai thuộc tính của <i>chương trình</i>: <b>cục bộ không gian</b> (truy cập gần chỗ vừa truy cập) và <b>cục bộ thời gian</b> (sớm truy cập lại thứ vừa dùng).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Tỷ lệ trúng là "trong mười lần tra, bao nhiêu lần sổ tay có sẵn". Sổ tay giỏi nhờ thói quen của chương trình: hay dùng những thứ nằm sát nhau, và hay dùng lại thứ vừa dùng. <b>Nhớ nhé: TLB nhanh là nhờ chương trình có thói quen "gần nhau" và "lặp lại".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>TLB hit rate</b> is the number of hits divided by the total number of accesses. Like all caches, the TLB is built on the premise that, in the common case, translations are found in the cache; it relies on two properties of the <i>program</i>: <b>spatial locality</b> (accessing near what was just accessed) and <b>temporal locality</b> (soon re-accessing what was just used).<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">VPN = (VA &amp; VPN_MASK) &gt;&gt; SHIFT<br>TLB có VPN?<br>&nbsp;&nbsp;có&nbsp;→ PA = (PFN &lt;&lt; SHIFT) | offset<br>&nbsp;&nbsp;không → tra bảng trang (PTBR)<br>&nbsp;&nbsp;&nbsp;&nbsp;→ nạp TLB → chạy lại lệnh<br>tỷ lệ trúng = trúng / tổng truy cập</p>
+      <p class="easy-only">cần đổi địa chỉ<br>&nbsp;&nbsp;→ xem sổ tay<br>&nbsp;&nbsp;→ có: dùng luôn<br>&nbsp;&nbsp;→ không: tra bảng to,<br>&nbsp;&nbsp;&nbsp;&nbsp;chép vào sổ, làm lại</p>
+      <p class="en-only" lang="en">VPN = (VA &amp; VPN_MASK) &gt;&gt; SHIFT<br>TLB holds VPN?<br>&nbsp;&nbsp;yes → PA = (PFN &lt;&lt; SHIFT) | offset<br>&nbsp;&nbsp;no&nbsp;&nbsp;→ walk page table (PTBR)<br>&nbsp;&nbsp;&nbsp;&nbsp;→ fill TLB → retry instruction<br>hit rate = hits / total accesses</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">TLB hit / TLB miss</span>
+      <h3>
+        <span class="standard-copy">Trúng và trượt — cái giá nằm ở lần trượt</span>
+        <span class="easy-only">Có trong sổ và không có trong sổ</span>
+        <span class="en-only" lang="en">Hits and misses — the cost lives in the miss</span>
+      </h3>
+      <p class="standard-copy">TLB nằm sát lõi xử lý và được thiết kế để rất nhanh, nên một lần trúng gần như không thêm chi phí. Khi trượt, cái giá đầy đủ của phân trang hiện ra: phải truy cập bảng trang, tốn thêm một lần tham chiếu bộ nhớ (hoặc hơn, với các bảng trang phức tạp hơn). Truy cập bộ nhớ đắt so với phần lớn lệnh CPU, nên nếu trượt thường xuyên, chương trình chạy chậm thấy rõ — vì thế mục tiêu là tránh trượt càng nhiều càng tốt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Xem sổ tay bỏ túi thì mất một giây. Lôi danh bạ dày ra tra thì mất cả phút. Nếu ngày nào cũng phải lôi danh bạ, bạn sẽ chậm hẳn. <b>Nhớ nhé: trúng thì gần như miễn phí, trượt mới tốn kém — nên cố trượt càng ít càng tốt.</b></p>
+      <p class="en-only" lang="en">The TLB sits near the processing core and is designed to be very fast, so a hit adds little overhead. On a miss the full cost of paging appears: the page table must be accessed, costing an extra memory reference (or more, with more complex page tables). Memory accesses are costly relative to most CPU instructions, so if misses happen often the program runs noticeably more slowly — hence the goal of avoiding misses as much as possible.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phần bài tập của chương đo được, trên một máy cụ thể, khoảng 5 ns mỗi truy cập khi chỉ chạm 8 trang trở xuống, nhảy lên khoảng 20 ns từ 16 trang, và khoảng 70 ns quanh 1024 trang — chênh lệch giữa trúng TLB cấp một và trượt vào cỡ mười bốn lần.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình bỗng chậm hẳn chỉ vì nó nhảy lung tung qua quá nhiều trang bộ nhớ.</span>
+        <span class="en-only" lang="en">The chapter's homework measures, on one particular machine, roughly 5 ns per access when touching 8 or fewer pages, a jump to about 20 ns from 16 pages, and about 70 ns around 1024 pages — a gap of roughly a factor of fourteen between first-level TLB hits and misses.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Chạy lại lệnh, không phải lệnh kế</span><span class="en-only" lang="en">Retry the instruction, not the next one</span></h4>
+          <p><span class="vi-only">Sau khi nạp TLB, phần cứng <i>chạy lại chính lệnh gây trượt</i>; lần này nó trúng. Đây là điểm khác với quay về từ một system call, vốn tiếp tục ở lệnh <i>sau</i> lệnh bẫy — một chi tiết sẽ quan trọng ở cụm 02.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">After filling the TLB, the hardware <i>retries the very instruction that missed</i>; this time it hits. That differs from returning from a system call, which resumes at the instruction <i>after</i> the trap — a detail that matters in cluster 02.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc kết quả đo thế nào</span><span class="en-only" lang="en">How to read the measurement</span></h4>
+          <p><span class="vi-only">Từ các bậc nhảy trong đồ thị, chương suy ra máy đo có TLB hai cấp: cấp một rất nhỏ (khoảng 8–16 mục), cấp hai lớn hơn nhưng chậm hơn (khoảng 512 mục). Phương pháp dựa trên công trình của Saavedra-Barrera: chạm một số nguyên mỗi trang trong vòng lặp và tăng dần số trang cho tới khi chi phí nhảy bậc.<span class="cite"><a href="#ref-1">1</a></span> Đây là số liệu của một máy cụ thể trong sách, không phải hằng số chung.</span><span class="en-only" lang="en">From the steps in the graph, the chapter infers a two-level TLB on the measured machine: a tiny first level (roughly 8–16 entries) and a larger, slower second level (roughly 512 entries). The method follows Saavedra-Barrera: touch one integer per page in a loop and grow the page count until the cost jumps.<span class="cite"><a href="#ref-1">1</a></span> These are one machine's numbers from the book, not universal constants.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">spatial locality</span>
+      <h3>
+        <span class="standard-copy">Ví dụ duyệt mảng — 70% trúng ngay từ lần đầu</span>
+        <span class="easy-only">Mười ô mảng, chỉ ba lần phải tra bảng</span>
+        <span class="en-only" lang="en">The array walk — 70% hits on the very first pass</span>
+      </h3>
+      <p class="standard-copy">Sách dựng một ví dụ tí hon: không gian địa chỉ ảo 8 bit, trang 16 byte (VPN 4 bit, offset 4 bit), và một mảng 10 số nguyên 4 byte bắt đầu ở địa chỉ ảo 100. Mảng trải trên ba trang: <code>a[0]..a[2]</code> ở VPN 06, <code>a[3]..a[6]</code> ở VPN 07, <code>a[7]..a[9]</code> ở VPN 08. Vòng lặp cộng dồn cả mảng cho chuỗi <i>trượt, trúng, trúng, trượt, trúng, trúng, trúng, trượt, trúng, trúng</i> — tỷ lệ trúng 70%, dù đây là lần đầu chương trình chạm vào mảng.<span class="cite"><a href="#ref-1">1</a></span> Lý do là cục bộ không gian: chỉ lần truy cập đầu tiên vào mỗi trang mới trượt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tưởng tượng mười hộp kẹo xếp trên ba kệ. Lần đầu lấy kẹo ở kệ nào, bạn phải hỏi đường tới kệ đó. Nhưng các hộp còn lại cùng kệ thì đã biết đường, lấy luôn. Mười hộp, chỉ hỏi đường ba lần. <b>Nhớ nhé: dữ liệu nằm sát nhau trên cùng trang thì chỉ lần đầu vào trang mới tốn công.</b></p>
+      <p class="en-only" lang="en">The book builds a tiny example: an 8-bit virtual address space with 16-byte pages (4-bit VPN, 4-bit offset), and an array of 10 four-byte integers starting at virtual address 100. The array spans three pages: <code>a[0]..a[2]</code> on VPN 06, <code>a[3]..a[6]</code> on VPN 07, <code>a[7]..a[9]</code> on VPN 08. A loop summing the array produces <i>miss, hit, hit, miss, hit, hit, hit, miss, hit, hit</i> — a 70% hit rate, even though this is the program's first touch of the array.<span class="cite"><a href="#ref-1">1</a></span> The reason is spatial locality: only the first access to each page misses.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi vòng lặp duyệt mảng tuần tự. Với trang cỡ 4KB thường gặp, sách nhận xét các truy cập dày đặc kiểu mảng gần như chỉ trượt một lần mỗi trang; trang lớn gấp đôi trong ví dụ (32 byte) thì còn trượt ít hơn nữa.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi chương trình đi lần lượt qua một danh sách dài từ đầu tới cuối.</span>
+        <span class="en-only" lang="en">Every loop that walks an array sequentially. With typical 4KB pages, the book notes that dense array accesses miss only about once per page; doubling the example's page size (to 32 bytes) would cut misses further.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">temporal locality · caching</span>
+      <h3>
+        <span class="standard-copy">Cục bộ thời gian — và vì sao cache phải nhỏ</span>
+        <span class="easy-only">Dùng lại thì nhanh, nhưng sổ tay không thể to</span>
+        <span class="en-only" lang="en">Temporal locality — and why caches must be small</span>
+      </h3>
+      <p class="standard-copy">Nếu ngay sau vòng lặp chương trình duyệt lại mảng, và TLB đủ lớn để giữ các bản dịch cần thiết, cả mười lần truy cập đều trúng — nhờ cục bộ thời gian.<span class="cite"><a href="#ref-1">1</a></span> Mẹo "dùng cache khi có thể" của chương giải thích cái bẫy tự nhiên: sao không làm cache thật to? Vì các giới hạn vật lý — như tốc độ ánh sáng — khiến cache nhanh thì buộc phải nhỏ; cache lớn theo định nghĩa là chậm, và như thế mất ý nghĩa. Câu hỏi còn lại chỉ là dùng cache nhỏ ấy cho khéo.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đọc lại cuốn truyện vừa đọc hôm qua thì bạn nhớ ngay trang nào ở đâu. Nhưng bạn không thể nhét cả thư viện vào túi áo — túi to thì lục lâu, mất cái lợi của túi. <b>Nhớ nhé: TLB nhanh vì nhỏ; việc của ta là dùng chỗ nhỏ ấy cho khéo.</b></p>
+      <p class="en-only" lang="en">If, right after the loop, the program walks the array again and the TLB is big enough to hold the needed translations, all ten accesses hit — thanks to temporal locality.<span class="cite"><a href="#ref-1">1</a></span> The chapter's "use caching when possible" tip addresses the natural trap: why not just make the cache huge? Because physical limits — such as the speed of light — mean a fast cache must be small; any large cache is by definition slow, which defeats the purpose. What remains is how best to use the small cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong biến đếm vòng lặp và chính các lệnh của vòng lặp — ví dụ mà sách dùng cho cục bộ thời gian; và trong việc duyệt mảng — ví dụ cho cục bộ không gian.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình chạy đi chạy lại cùng một vòng lặp hàng triệu lần.</span>
+        <span class="en-only" lang="en">In loop variables and the loop's own instructions — the book's example of temporal locality; and in streaming through an array — its example of spatial locality.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Cục bộ là thuộc tính của chương trình</span><span class="en-only" lang="en">Locality belongs to the program</span></h4>
+          <p><span class="vi-only">Sách nhấn mạnh cục bộ không phải định luật cứng mà là "quy tắc ngón tay cái": nó phụ thuộc bản chất từng chương trình. TLB chỉ khuếch đại thói quen tốt có sẵn; chương trình truy cập ngẫu nhiên khắp nơi sẽ không được nó cứu.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book stresses that locality is not a hard-and-fast law but a rule of thumb: it depends on each program's nature. The TLB only amplifies good habits already present; a program that accesses memory randomly everywhere will not be rescued by it.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">TLB nhiều cấp ngày nay</span><span class="en-only" lang="en">Multi-level TLBs today</span></h4>
+          <p><span class="vi-only">Kết quả hai bậc trong bài đo của sách khớp với cách mô tả phổ biến: như cache, TLB có thể xếp thành một TLB cấp một nhỏ và một TLB cấp hai lớn hơn, chậm hơn.<span class="cite"><a href="#ref-3">3</a></span> Cỡ cụ thể khác nhau theo từng dòng CPU — tại thời điểm viết trang này, hãy tra tài liệu của chính bộ xử lý thay vì nhớ một con số.</span><span class="en-only" lang="en">The two-step result in the book's measurement matches the common description: like caches, TLBs can be layered into a small first-level TLB and a larger, slower second level.<span class="cite"><a href="#ref-3">3</a></span> Concrete sizes vary by CPU family — at the time of writing, check the processor's own documentation rather than memorising a number.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã thấy TLB nhanh thế nào khi trúng, câu hỏi tiếp theo là chuyện của lần trượt: <i>ai</i> đi tra bảng trang và nạp TLB — phần cứng hay hệ điều hành? Và một mục TLB thực ra chứa những gì?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Giờ ta biết sổ tay giúp nhanh thế nào. Câu hỏi kế: khi sổ không có, ai là người đi tra bảng to rồi ghi vào sổ?</p>
+    <p class="en-only" lang="en">Having seen how fast a TLB is on a hit, the next question concerns the miss: <i>who</i> walks the page table and fills the TLB — the hardware or the operating system? And what does a TLB entry actually contain?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="miss-handling" aria-labelledby="miss-handling-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="miss-handling-title">
+      <span class="standard-copy">Ai xử lý lần trượt: phần cứng tự "đi bộ" bảng trang, hay hệ điều hành bắt bẫy</span>
+      <span class="easy-only">Khi sổ tay thiếu: máy tự tra, hay nhờ hệ điều hành?</span>
+      <span class="en-only" lang="en">Who handles a miss: hardware walks the page table, or the OS takes a trap</span>
+    </h2>
+    <p class="standard-copy">Có hai câu trả lời. Thời các tập lệnh phức tạp (<span lang="en">CISC</span>), phần cứng tự xử lý trọn vẹn lần trượt: nó phải biết chính xác bảng trang nằm đâu (qua thanh ghi cơ sở bảng trang) và định dạng của nó, rồi "đi bộ" qua bảng, nạp TLB và chạy lại lệnh — x86 là ví dụ, với bảng trang hiện hành do thanh ghi <code>CR3</code> trỏ tới.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Các kiến trúc RISC như MIPS R10k hay SPARC v9 thì dùng <b>TLB do phần mềm quản lý</b>: khi trượt, phần cứng chỉ phát một ngoại lệ, nâng lên chế độ nhân và nhảy vào trình xử lý bẫy của hệ điều hành; đoạn mã ấy tra bảng trang, dùng lệnh đặc quyền để cập nhật TLB, rồi quay về.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có hai kiểu nhà. Kiểu thứ nhất: máy tự biết cuốn danh bạ để đâu và tự tra, không cần ai giúp. Kiểu thứ hai: máy chỉ kêu lên "thiếu rồi!", và hệ điều hành chạy tới tra giùm, ghi vào sổ tay, rồi bảo máy làm lại. <b>Nhớ nhé: lần trượt TLB có thể do phần cứng tự xử, hoặc do hệ điều hành xử qua một cái bẫy.</b></p>
+    <p class="en-only" lang="en">There are two answers. In the era of complex instruction sets (CISC), hardware handled the miss entirely: it must know exactly where the page tables live (via a page-table base register) and their format, then "walk" the table, fill the TLB, and retry — x86 is the example, with the current page table pointed to by the <code>CR3</code> register.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> RISC architectures such as the MIPS R10k or SPARC v9 instead use a <b>software-managed TLB</b>: on a miss the hardware simply raises an exception, raises privilege to kernel mode, and jumps to an OS trap handler; that code looks up the page table, uses privileged instructions to update the TLB, and returns.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Một chỗ nguồn diễn đạt khác nhau: sách xếp SPARC v9 vào nhóm TLB do phần mềm quản lý, trong khi mục từ Wikipedia về TLB mô tả rằng SPARC V9 <i>cho phép</i> cả hai kiểu, còn đặc tả UltraSPARC Architecture 2005 mới quy định TLB do phần mềm quản lý; Wikipedia cũng nêu thêm kiểu thứ ba — do firmware quản lý (Alpha với PALcode).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Trang này theo cách xếp của sách trong phần chính; điểm then chốt của sách — sự đánh đổi giữa linh hoạt và phức tạp phần cứng — không đổi.</span><span class="en-only" lang="en">One point where sources phrase things differently: the book places SPARC v9 among software-managed TLBs, whereas the Wikipedia entry on TLBs says SPARC V9 <i>permits</i> either style, with the UltraSPARC Architecture 2005 specifying a software-managed TLB; Wikipedia also names a third style — firmware-managed (Alpha with PALcode).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> This page follows the book's classification in the main text; the book's key point — the trade-off between flexibility and hardware complexity — is unchanged.</span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một <b>mục TLB</b> <span lang="en">(TLB entry)</span> điển hình có dạng <code>VPN | PFN | các bit khác</code>. Cả VPN lẫn PFN đều phải có mặt vì TLB thường là <b>cache liên kết toàn phần</b> <span lang="en">(fully associative)</span>: một bản dịch có thể nằm ở bất kỳ vị trí nào, và phần cứng dò tất cả các mục song song. Một TLB điển hình có thể có 32, 64 hoặc 128 mục.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi dòng trong sổ tay ghi "trang ảo số mấy → khung thật số mấy", cộng vài ô đánh dấu. Dòng nào cũng có thể nằm bất kỳ đâu trong sổ, nên máy liếc cả cuốn cùng lúc để tìm. <b>Nhớ nhé: một dòng TLB = VPN + PFN + vài bit đánh dấu.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A typical <b>TLB entry</b> looks like <code>VPN | PFN | other bits</code>. Both VPN and PFN must be present because the TLB is usually a <b>fully associative</b> cache: a translation can sit in any slot, and the hardware searches all entries in parallel. A typical TLB might have 32, 64, or 128 entries.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">phần cứng quản lý (x86):<br>&nbsp;&nbsp;trượt → phần cứng đi bộ bảng (CR3)<br>&nbsp;&nbsp;→ nạp TLB → chạy lại<br>phần mềm quản lý (MIPS):<br>&nbsp;&nbsp;trượt → RaiseException(TLB_MISS)<br>&nbsp;&nbsp;→ OS tra bảng → lệnh đặc quyền nạp TLB<br>&nbsp;&nbsp;→ return-from-trap → chạy lại</p>
+      <p class="easy-only">sổ tay thiếu<br>&nbsp;&nbsp;→ máy tự tra (kiểu cũ)<br>&nbsp;&nbsp;hoặc<br>&nbsp;&nbsp;→ kêu hệ điều hành tra giùm<br>&nbsp;&nbsp;→ ghi vào sổ → làm lại</p>
+      <p class="en-only" lang="en">hardware-managed (x86):<br>&nbsp;&nbsp;miss → hardware walks table (CR3)<br>&nbsp;&nbsp;→ fill TLB → retry<br>software-managed (MIPS):<br>&nbsp;&nbsp;miss → RaiseException(TLB_MISS)<br>&nbsp;&nbsp;→ OS walks table → privileged fill<br>&nbsp;&nbsp;→ return-from-trap → retry</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">software-managed TLB</span>
+      <h3>
+        <span class="standard-copy">TLB do phần mềm quản lý — đổi lấy sự linh hoạt</span>
+        <span class="easy-only">Để hệ điều hành tự tra — tự do chọn cách ghi bảng</span>
+        <span class="en-only" lang="en">Software-managed TLB — traded for flexibility</span>
+      </h3>
+      <p class="standard-copy">Ưu điểm chính của cách phần mềm quản lý là <b>linh hoạt</b>: hệ điều hành có thể dùng bất kỳ cấu trúc dữ liệu nào cho bảng trang mà không cần đổi phần cứng. Ưu điểm thứ hai là <b>đơn giản</b> cho phần cứng: luồng điều khiển chỉ còn "phát ngoại lệ" thay vì cả đoạn tra bảng, kiểm tra hợp lệ và nạp TLB.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu máy tự tra, cuốn danh bạ phải đúng khuôn mà máy hiểu. Nếu để hệ điều hành tra, nó muốn sắp danh bạ kiểu gì cũng được. Máy thì nhàn hơn: chỉ cần kêu "thiếu!". <b>Nhớ nhé: để phần mềm xử lý trượt thì hệ điều hành được tự do, phần cứng được đơn giản.</b></p>
+      <p class="en-only" lang="en">The primary advantage of the software-managed approach is <b>flexibility</b>: the OS can use any data structure it wants for the page table without changing the hardware. A second advantage is <b>simplicity</b> for the hardware: its control flow shrinks to "raise an exception" instead of the whole lookup, validity check, and TLB fill.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">So hai hình 19.1 và 19.3 của sách: nhánh trượt trong phiên bản phần cứng quản lý dài chín dòng, trong phiên bản hệ điều hành quản lý chỉ còn một dòng <code>RaiseException(TLB_MISS)</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong các chip kiểu MIPS, nơi hệ điều hành tự tay ghi từng dòng vào sổ tay TLB.</span>
+        <span class="en-only" lang="en">Compare the book's Figures 19.1 and 19.3: the miss branch in the hardware-managed version runs nine lines; in the OS-managed version it is the single line <code>RaiseException(TLB_MISS)</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Return-from-trap khác thường</span><span class="en-only" lang="en">An unusual return-from-trap</span></h4>
+          <p><span class="vi-only">Quay về từ system call thì tiếp tục ở lệnh <i>sau</i> lệnh bẫy; quay về từ bẫy trượt TLB thì phải tiếp tục ở <i>chính</i> lệnh gây bẫy để nó chạy lại và lần này trúng. Vì vậy phần cứng phải lưu một giá trị PC khác tuỳ theo nguyên nhân của bẫy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Returning from a system call resumes at the instruction <i>after</i> the trap; returning from a TLB-miss trap must resume at the <i>very</i> instruction that trapped, so it runs again and hits. The hardware must therefore save a different PC depending on what caused the trap.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tránh chuỗi trượt vô hạn</span><span class="en-only" lang="en">Avoiding an infinite chain of misses</span></h4>
+          <p><span class="vi-only">Nếu chính mã xử lý trượt cũng gây trượt TLB, hệ thống có thể rơi vào chuỗi trượt vô tận. Sách nêu hai lời giải: đặt trình xử lý trong bộ nhớ vật lý không qua dịch địa chỉ, hoặc dành sẵn vài mục TLB cố định luôn hợp lệ — các bản dịch "wired" luôn trúng — cho mã của trình xử lý.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">If the miss-handling code itself causes a TLB miss, the system could fall into an endless chain of misses. The book gives two fixes: keep the handler in physical memory that is not subject to translation, or reserve a few permanently valid TLB entries — "wired" translations that always hit — for the handler's code.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">RISC vs. CISC</span>
+      <h3>
+        <span class="standard-copy">Bối cảnh: cuộc chiến RISC và CISC</span>
+        <span class="easy-only">Hai trường phái làm chip</span>
+        <span class="en-only" lang="en">Context: the RISC versus CISC battle</span>
+      </h3>
+      <p class="standard-copy">Một khung bên lề của chương kể về "trận chiến" những năm 1980: CISC chủ trương lệnh mạnh, cấp cao, mã gọn; RISC — do David Patterson (Berkeley) và John Hennessy (Stanford) dẫn đầu — lập luận rằng tập lệnh thực chất là đích của trình biên dịch, nên hãy rút gọn phần cứng cho đơn giản, đồng nhất và nhanh. Theo thời gian, các nhà sản xuất CISC như Intel đưa kỹ thuật RISC vào lõi (dịch lệnh phức tạp thành vi lệnh), và cuộc tranh luận lắng xuống: ngày nay cả hai loại đều có thể chạy nhanh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có hai trường phái làm chip. Một phe thích lệnh "đa năng", mỗi lệnh làm được nhiều việc. Phe kia thích lệnh "tối giản" để chip gọn và nhanh. Về sau hai phe học lẫn nhau, và giờ cả hai đều nhanh. <b>Nhớ nhé: TLB do phần mềm quản lý là đúng tinh thần RISC — bớt việc cho phần cứng.</b></p>
+      <p class="en-only" lang="en">A sidebar in the chapter recounts the 1980s "battle": CISC favoured powerful, high-level instructions and compact code; RISC — spearheaded by David Patterson (Berkeley) and John Hennessy (Stanford) — argued that instruction sets are really compiler targets, so strip the hardware down to be simple, uniform, and fast. Over time CISC makers like Intel folded RISC techniques into their cores (translating complex instructions into micro-instructions), and the debate died down: today both kinds can be made to run fast.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong chính lựa chọn ai xử lý trượt TLB: x86 (CISC) đi bộ bảng trang bằng phần cứng, MIPS (RISC) đẩy việc đó cho hệ điều hành.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn đọc thấy "chip x86" và "chip MIPS/ARM" được đặt cạnh nhau như hai họ khác nhau.</span>
+        <span class="en-only" lang="en">In the very choice of who handles a TLB miss: x86 (CISC) walks the page table in hardware, MIPS (RISC) hands that job to the OS.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">valid bit · protection bits</span>
+      <h3>
+        <span class="standard-copy">Bit hợp lệ của TLB ≠ bit hợp lệ của bảng trang</span>
+        <span class="easy-only">Hai chữ "hợp lệ" mang hai nghĩa khác nhau</span>
+        <span class="en-only" lang="en">The TLB valid bit ≠ the page-table valid bit</span>
+      </h3>
+      <p class="standard-copy">Ngoài VPN và PFN, mục TLB thường có <b>bit hợp lệ</b> và các <b>bit bảo vệ</b> (ví dụ trang mã đọc+thực thi, trang heap đọc+ghi), có thể thêm định danh không gian địa chỉ, bit "bẩn" (<span lang="en">dirty</span>)…<span class="cite"><a href="#ref-1">1</a></span> Sách cảnh báo một nhầm lẫn phổ biến: trong bảng trang, mục <i>không hợp lệ</i> nghĩa là trang chưa được tiến trình cấp phát — truy cập vào thường khiến hệ điều hành giết tiến trình; còn trong TLB, bit hợp lệ chỉ cho biết mục đó <i>có đang chứa một bản dịch</i> hay không. Lúc khởi động, mọi mục TLB thường được đặt không hợp lệ vì chưa có bản dịch nào được cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong danh bạ to, dòng "không hợp lệ" nghĩa là "người này không tồn tại — gọi là bị phạt". Trong sổ tay, dòng "không hợp lệ" chỉ nghĩa là "dòng này đang trống". Cùng một chữ, hai ý khác hẳn. <b>Nhớ nhé: TLB không hợp lệ = ô trống; bảng trang không hợp lệ = trang không được phép dùng.</b></p>
+      <p class="en-only" lang="en">Besides VPN and PFN, a TLB entry commonly has a <b>valid bit</b> and <b>protection bits</b> (e.g. code pages read+execute, heap pages read+write), and possibly an address-space identifier, a dirty bit, and so on.<span class="cite"><a href="#ref-1">1</a></span> The book warns of a common confusion: in a page table, an <i>invalid</i> entry means the page has not been allocated by the process — accessing it usually gets the process killed by the OS; in a TLB, the valid bit merely says whether the entry <i>holds a translation</i> at all. At boot, every TLB entry is typically set invalid because nothing has been cached yet.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi chuyển ngữ cảnh: đặt mọi bit hợp lệ của TLB về 0 là cách đơn giản nhất để tiến trình sắp chạy không vô tình dùng bản dịch của tiến trình trước — chủ đề của cụm 03.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi máy chuyển từ chương trình này sang chương trình khác và cần "xoá trắng" sổ tay.</span>
+        <span class="en-only" lang="en">On a context switch: setting every TLB valid bit to 0 is the simplest way to ensure the about-to-run process does not accidentally use the previous process's translations — the topic of cluster 03.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Bản dịch trong TLB chỉ có nghĩa với tiến trình đang chạy. Vậy khi hệ điều hành chuyển sang tiến trình khác, cùng một VPN có thể trỏ tới hai khung khác nhau — TLB phải phân biệt chúng thế nào? Và khi TLB đầy, mục nào bị loại?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Sổ tay ghi đường đi của một người. Khi đổi sang người khác, đường đi cũ có thể sai bét. Làm sao tránh nhầm? Và khi sổ đầy thì xoá dòng nào?</p>
+    <p class="en-only" lang="en">Translations in the TLB are meaningful only to the running process. So when the OS switches to another process, the same VPN may point to two different frames — how does the TLB tell them apart? And when the TLB is full, which entry goes?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="tlb-management" aria-labelledby="tlb-management-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="tlb-management-title">
+      <span class="standard-copy">Giữ TLB đúng và hiệu quả: chuyển ngữ cảnh, thay thế, và một TLB thật</span>
+      <span class="easy-only">Trông nom sổ tay: đổi chủ, hết chỗ, và một cuốn sổ có thật</span>
+      <span class="en-only" lang="en">Keeping the TLB correct and efficient: context switches, replacement, and a real TLB</span>
+    </h2>
+    <p class="standard-copy">Sách dựng ví dụ: trang ảo thứ 10 của tiến trình P1 ánh xạ tới khung vật lý 100, còn trang ảo thứ 10 của P2 ánh xạ tới khung 170. Nếu cả hai nằm trong TLB, phần cứng không thể biết mục nào thuộc về ai.<span class="cite"><a href="#ref-1">1</a></span> Đây là một <span lang="en">crux</span> mới: khi chuyển ngữ cảnh, phần cứng hay hệ điều hành phải làm gì để tiến trình sắp chạy không dùng nhầm bản dịch cũ? Cùng với đó là câu hỏi muôn thuở của mọi cache — <b>thay thế</b> mục nào khi chèn mục mới.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai người cùng có "nhà số 10" nhưng ở hai con phố khác nhau. Nếu sổ tay chỉ ghi "nhà số 10 → phố X", bạn sẽ đi nhầm khi đổi người. Cần biết dòng nào là của ai. <b>Nhớ nhé: cùng một số trang ảo có thể có nghĩa khác nhau ở hai tiến trình khác nhau.</b></p>
+    <p class="en-only" lang="en">The book's example: virtual page 10 of process P1 maps to physical frame 100, while virtual page 10 of P2 maps to frame 170. If both sit in the TLB, the hardware cannot tell which entry belongs to whom.<span class="cite"><a href="#ref-1">1</a></span> That is a new crux: on a context switch, what must the hardware or OS do so the about-to-run process does not use stale translations? Alongside it sits every cache's perennial question — which entry to <b>replace</b> when inserting a new one.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Định danh không gian địa chỉ</b> <span lang="en">(address space identifier, ASID)</span> là một trường trong mục TLB cho biết bản dịch thuộc tiến trình nào; có thể coi nó như PID nhưng ít bit hơn — ví dụ 8 bit cho ASID so với 32 bit cho PID. Khi chuyển ngữ cảnh, hệ điều hành đặt một thanh ghi đặc quyền bằng ASID của tiến trình hiện hành.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> ASID là "tên chủ" viết cạnh mỗi dòng trong sổ tay. Máy chỉ dùng những dòng mang tên người đang làm việc. <b>Nhớ nhé: ASID cho phép nhiều tiến trình chia nhau một TLB mà không nhầm.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> An <b>address space identifier</b> (ASID) is a field in a TLB entry saying which process the translation belongs to; think of it as a PID with fewer bits — e.g. 8 bits for the ASID versus 32 for a PID. On a context switch the OS sets a privileged register to the current process's ASID.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">VPN&nbsp;PFN&nbsp;valid&nbsp;prot&nbsp;ASID<br>&nbsp;10&nbsp;&nbsp;100&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;rwx&nbsp;&nbsp;&nbsp;1<br>&nbsp;10&nbsp;&nbsp;170&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;rwx&nbsp;&nbsp;&nbsp;2<br>chuyển ngữ cảnh:<br>&nbsp;&nbsp;xoá (valid = 0) — hoặc —<br>&nbsp;&nbsp;đặt thanh ghi ASID hiện hành</p>
+      <p class="easy-only">dòng: nhà 10 → phố 100 · của An<br>dòng: nhà 10 → phố 170 · của Bình<br>đổi người: xoá sổ,<br>hoặc chỉ đọc dòng<br>mang tên người đang làm</p>
+      <p class="en-only" lang="en">VPN&nbsp;PFN&nbsp;valid&nbsp;prot&nbsp;ASID<br>&nbsp;10&nbsp;&nbsp;100&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;rwx&nbsp;&nbsp;&nbsp;1<br>&nbsp;10&nbsp;&nbsp;170&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;rwx&nbsp;&nbsp;&nbsp;2<br>context switch:<br>&nbsp;&nbsp;flush (valid = 0) — or —<br>&nbsp;&nbsp;set the current-ASID register</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">flush vs. ASID</span>
+      <h3>
+        <span class="standard-copy">Xoá TLB mỗi lần chuyển ngữ cảnh — đúng nhưng tốn</span>
+        <span class="easy-only">Xoá trắng sổ tay mỗi lần đổi người</span>
+        <span class="en-only" lang="en">Flushing on every context switch — correct but costly</span>
+      </h3>
+      <p class="standard-copy">Lời giải đơn giản nhất là <b>xoá</b> TLB khi chuyển ngữ cảnh, tức đặt mọi bit hợp lệ về 0: với TLB phần mềm quản lý, dùng một lệnh đặc quyền; với TLB phần cứng quản lý, việc xoá có thể diễn ra khi thanh ghi cơ sở bảng trang được thay đổi. Cách này đúng, nhưng mỗi lần tiến trình chạy lại, nó phải chịu trượt khi chạm vào các trang mã và dữ liệu; chuyển ngữ cảnh càng thường xuyên, chi phí càng cao. ASID tránh được chi phí ấy bằng cách cho các tiến trình cùng chia một TLB.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Mỗi lần đổi người, xoá sạch sổ tay thì chắc chắn không nhầm. Nhưng người mới phải tra lại từ đầu mọi địa chỉ. Ghi tên chủ cạnh mỗi dòng thì khỏi phải xoá. <b>Nhớ nhé: xoá TLB thì an toàn nhưng chậm; ASID giữ được bản dịch qua nhiều lần đổi tiến trình.</b></p>
+      <p class="en-only" lang="en">The simplest solution is to <b>flush</b> the TLB on a context switch, setting all valid bits to 0: on a software-managed TLB via a privileged instruction; on a hardware-managed TLB the flush can happen when the page-table base register changes. It works, but each time a process runs it must take misses as it touches its code and data pages; the more frequent the switches, the higher the cost. ASIDs avoid that cost by letting processes share the TLB.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở các thư viện dùng chung: sách đưa ví dụ P1 ánh xạ khung vật lý 101 vào trang ảo 10, còn P2 ánh xạ cùng khung đó vào trang ảo 50 — hai mục TLB khác VPN, khác ASID, cùng PFN. Dùng chung trang mã như vậy giảm số trang vật lý phải dùng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi nhiều chương trình cùng dùng một thư viện, như cùng mượn một cuốn sách ở thư viện thay vì mỗi người mua một cuốn.</span>
+        <span class="en-only" lang="en">In shared libraries: the book's example has P1 mapping physical frame 101 at virtual page 10 while P2 maps the same frame at virtual page 50 — two TLB entries with different VPNs and ASIDs but the same PFN. Sharing code pages this way reduces the number of physical pages in use.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">ASID trên x86 hiện đại</span><span class="en-only" lang="en">ASIDs on modern x86</span></h4>
+          <p><span class="vi-only">Ý tưởng của sách có đối ứng trên x86: mục từ Wikipedia về TLB mô tả định danh ngữ cảnh tiến trình (<span lang="en">PCID</span>) 12 bit trên Intel 64 kể từ Westmere, cùng các trang "global" không bị xoá khi đổi bảng trang. Đây là chi tiết theo nguồn thứ cấp, tại thời điểm viết trang này (truy cập 2026-12-02), không nằm trong chương.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book's idea has an x86 counterpart: the Wikipedia entry on TLBs describes 12-bit process-context identifiers (PCIDs) on Intel 64 since Westmere, plus "global" pages that survive page-table switches. This is a secondary-source detail, at the time of writing (accessed 2026-12-02), not part of the chapter.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khi hết ASID</span><span class="en-only" lang="en">When ASIDs run out</span></h4>
+          <p><span class="vi-only">ASID 8 bit chỉ phân biệt được 256 không gian địa chỉ. Sách để ngỏ câu hỏi: hệ điều hành nên làm gì khi có hơn 256 tiến trình cùng chạy? Một hướng tự nhiên là tái sử dụng ASID và xoá các mục mang ASID bị thu hồi — nhưng chương không quy định cách làm cụ thể.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">An 8-bit ASID distinguishes only 256 address spaces. The book leaves the question open: what should the OS do with more than 256 processes running? A natural direction is to recycle ASIDs and flush entries carrying a reclaimed one — but the chapter does not prescribe a specific method.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">LRU vs. random</span>
+      <h3>
+        <span class="standard-copy">Chính sách thay thế: LRU "hợp lý" cũng có lúc rất phi lý</span>
+        <span class="easy-only">Sổ đầy thì xoá dòng nào?</span>
+        <span class="en-only" lang="en">Replacement: "reasonable" LRU can behave quite unreasonably</span>
+      </h3>
+      <p class="standard-copy">Khi chèn một mục mới, phải loại một mục cũ; mục tiêu là giảm tỷ lệ trượt. Hai chính sách điển hình: <b>LRU</b> loại mục lâu nhất chưa được dùng, khai thác tính cục bộ; <b>ngẫu nhiên</b> loại một mục bất kỳ, hữu ích nhờ đơn giản và tránh được các trường hợp góc. Ví dụ của sách: một chương trình lặp qua n + 1 trang với TLB cỡ n — LRU trượt ở <i>mọi</i> lần truy cập, còn ngẫu nhiên làm tốt hơn nhiều.<span class="cite"><a href="#ref-1">1</a></span> Sách hẹn sẽ bàn kỹ các chính sách này khi tới chuyện hoán đổi trang ra đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Sổ tay có 4 dòng, nhưng bạn đi vòng quanh 5 nhà. Nếu luôn xoá dòng "lâu nhất chưa dùng", thì đúng nhà sắp tới luôn vừa bị xoá — lần nào cũng phải tra lại! Xoá đại một dòng thì đôi khi lại may hơn. <b>Nhớ nhé: không có chính sách thay thế nào luôn thắng; LRU có thể thua thảm hại khi vòng lặp lớn hơn TLB một chút.</b></p>
+      <p class="en-only" lang="en">Inserting a new entry means evicting an old one; the goal is to minimise the miss rate. Two typical policies: <b>LRU</b> evicts the least-recently-used entry, exploiting locality; <b>random</b> evicts any entry, useful for its simplicity and its ability to avoid corner cases. The book's example: a program looping over n + 1 pages with a TLB of size n — LRU misses on <i>every</i> access, while random does much better.<span class="cite"><a href="#ref-1">1</a></span> The book promises a detailed study of these policies when it reaches swapping pages to disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở lệnh <code>TLBWR</code> của MIPS, lệnh ghi đè một mục TLB <i>ngẫu nhiên</i> — chính sách ngẫu nhiên hiện diện ngay trong tập lệnh.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình bỗng chậm hẳn chỉ vì vòng lặp của nó chạm nhiều trang hơn sổ tay chứa được một chút.</span>
+        <span class="en-only" lang="en">In the MIPS <code>TLBWR</code> instruction, which overwrites a <i>random</i> TLB entry — the random policy built right into the instruction set.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">MIPS R4000 TLB entry</span>
+      <h3>
+        <span class="standard-copy">Một TLB thật: mục TLB của MIPS R4000</span>
+        <span class="easy-only">Nhìn vào một cuốn sổ tay thật</span>
+        <span class="en-only" lang="en">A real TLB: the MIPS R4000 entry</span>
+      </h3>
+      <p class="standard-copy">MIPS R4000 có không gian địa chỉ 32 bit, trang 4KB, lẽ ra cần VPN 20 bit — nhưng mục TLB chỉ có 19 bit VPN, vì địa chỉ người dùng chỉ đến từ một nửa không gian (nửa còn lại dành cho nhân). VPN dịch thành PFN tối đa 24 bit, đủ cho tới 64GB bộ nhớ vật lý. Mục còn có bit <b>global</b> (G) cho trang dùng chung — khi bật thì bỏ qua ASID; <b>ASID</b> 8 bit; 3 bit <b>coherence</b> (C) quy định cách phần cứng cache trang; bit <b>dirty</b>; bit <b>valid</b>; và một trường page mask (không vẽ) hỗ trợ nhiều cỡ trang.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi dòng trong sổ tay thật của chip MIPS có: số trang ảo, số khung thật, một dấu "dùng chung cho mọi người", tên chủ (ASID), dấu "đã bị sửa", và dấu "dòng này có dữ liệu". Thêm vài ô kỹ thuật khác. <b>Nhớ nhé: mục TLB thật cũng chỉ là VPN + PFN + những bit đánh dấu ta đã học, cộng vài chi tiết riêng của chip.</b></p>
+      <p class="en-only" lang="en">The MIPS R4000 has a 32-bit address space with 4KB pages, so one would expect a 20-bit VPN — yet the entry holds only 19 VPN bits, because user addresses come from only half the address space (the rest is reserved for the kernel). The VPN translates to a PFN of up to 24 bits, enough for up to 64GB of physical memory. The entry also has a <b>global</b> bit (G) for globally shared pages — when set, the ASID is ignored; an 8-bit <b>ASID</b>; 3 <b>coherence</b> bits (C) that govern how the hardware caches the page; a <b>dirty</b> bit; a <b>valid</b> bit; and a page-mask field (not shown) supporting multiple page sizes.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">MIPS TLB thường có 32 hoặc 64 mục; thanh ghi <b>wired</b> cho hệ điều hành dành riêng một số khe cho mã và dữ liệu cần ở những lúc nguy hiểm, như trong chính trình xử lý trượt TLB.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi hệ điều hành "giữ chỗ" vài dòng trong sổ tay cho riêng mình, để không bao giờ phải tra trong lúc đang bận cứu hộ.</span>
+        <span class="en-only" lang="en">MIPS TLBs usually have 32 or 64 entries; a <b>wired</b> register lets the OS reserve some slots for code and data needed at critical times, such as inside the TLB miss handler itself.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bốn lệnh quản lý TLB</span><span class="en-only" lang="en">Four TLB-management instructions</span></h4>
+          <p><span class="vi-only">Vì TLB của MIPS do phần mềm quản lý, cần có lệnh để cập nhật nó: <code>TLBP</code> dò xem một bản dịch có trong TLB không; <code>TLBR</code> đọc một mục vào thanh ghi; <code>TLBWI</code> thay một mục cụ thể; <code>TLBWR</code> thay một mục ngẫu nhiên. Các lệnh này bắt buộc phải là đặc quyền — nếu tiến trình người dùng sửa được TLB, nó có thể làm "gần như mọi thứ", kể cả chiếm máy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Because the MIPS TLB is software-managed, there must be instructions to update it: <code>TLBP</code> probes whether a translation is present; <code>TLBR</code> reads an entry into registers; <code>TLBWI</code> replaces a specific entry; <code>TLBWR</code> replaces a random one. These must be privileged — a user process able to modify the TLB could do "just about anything", including taking over the machine.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Định luật Culler: RAM không phải lúc nào cũng là RAM</span><span class="en-only" lang="en">Culler's Law: RAM isn't always RAM</span></h4>
+          <p><span class="vi-only">"Bộ nhớ truy cập ngẫu nhiên" gợi ý mọi chỗ đều nhanh như nhau, nhưng vì TLB, truy cập một trang không được TLB ánh xạ có thể đắt; truy cập ngẫu nhiên vượt quá <b>độ phủ TLB</b> <span lang="en">(TLB coverage)</span> có thể gây phạt hiệu năng nặng. Hai tác giả đặt tên mẹo này theo người thầy David Culler, người luôn chỉ vào TLB như nguồn gốc của nhiều vấn đề hiệu năng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">"Random-access memory" implies every location is equally fast, but because of the TLB, touching a page not currently mapped by it can be costly; random access that exceeds the <b>TLB coverage</b> can cause severe performance penalties. The authors name this tip after their advisor David Culler, who always pointed to the TLB as the source of many performance problems.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">TLB không làm thế giới "màu hồng" cho mọi chương trình: chương trình chạm nhiều trang hơn số TLB chứa được trong một thời gian ngắn sẽ <b>vượt độ phủ TLB</b>. Một lời giải — sách bàn ở chương sau — là hỗ trợ trang lớn hơn, điều mà các hệ quản trị cơ sở dữ liệu với cấu trúc dữ liệu lớn, truy cập ngẫu nhiên hay tận dụng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Sổ tay giúp nhiều, nhưng nếu chương trình chạy loạn qua quá nhiều trang, sổ không đủ chỗ. Một cách chữa là dùng "trang to" để mỗi dòng sổ phủ được nhiều hơn.</p>
+    <p class="en-only" lang="en">TLBs do not make the world rosy for every program: one that touches more pages in a short span than the TLB can hold will <b>exceed the TLB coverage</b>. One remedy — discussed in the next chapter — is support for larger pages, which database management systems with large, randomly accessed data structures often exploit.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“TLB chứa cả bảng trang”</span>
+          <span class="en-only" lang="en">“The TLB holds the whole page table”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> TLB là một bản sao nhanh của toàn bộ bảng trang.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> TLB chỉ là cache nhỏ (cỡ 32–128 mục) chứa các bản dịch <i>hay dùng</i>; bảng trang trong bộ nhớ mới chứa mọi bản dịch. Nó nhanh <i>vì</i> nhỏ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the TLB is a fast copy of the entire page table.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the TLB is a small cache (around 32–128 entries) of <i>popular</i> translations; the in-memory page table holds all of them. It is fast <i>because</i> it is small.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“TLB không hợp lệ = truy cập trái phép”</span>
+          <span class="en-only" lang="en">“An invalid TLB entry = an illegal access”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> bit hợp lệ trong TLB mang nghĩa như trong bảng trang.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> TLB không hợp lệ chỉ là "ô trống, chưa có bản dịch"; bảng trang không hợp lệ mới là "trang chưa cấp phát" và thường khiến tiến trình bị giết.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the TLB valid bit means the same as the page-table valid bit.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> an invalid TLB entry is just "empty, no translation yet"; an invalid page-table entry means "page not allocated" and usually gets the process killed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“LRU luôn là chính sách tốt nhất”</span>
+          <span class="en-only" lang="en">“LRU is always the best policy”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> loại mục lâu nhất chưa dùng luôn thắng thay ngẫu nhiên.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> với vòng lặp qua n + 1 trang trên TLB n mục, LRU trượt ở mọi lần truy cập, còn ngẫu nhiên làm tốt hơn nhiều.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> evicting the least-recently-used entry always beats random.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> looping over n + 1 pages with an n-entry TLB, LRU misses on every access, while random does much better.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm TLB</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped TLBs</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm vì sao TLB làm phân trang khả thi và cách quản lý nó — nền cho chương sau, nơi bảng trang được làm nhỏ lại.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why the TLB makes paging feasible and how it is managed — the groundwork for the next chapter, where page tables are made smaller.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao phân trang "thuần" lại cần thêm một lần truy cập bộ nhớ cho mỗi tham chiếu, và TLB khử chi phí đó thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: sau khi nạp TLB, vì sao phần cứng chạy lại chính lệnh gây trượt thay vì lệnh kế tiếp?</p>
+      </li>
+      <li>
+        <p>Trong ví dụ duyệt mảng 10 phần tử, vì sao tỷ lệ trúng là 70% ngay lần đầu? Trang lớn hơn sẽ làm thay đổi gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: phân biệt cục bộ không gian và cục bộ thời gian bằng chính ví dụ này.</p>
+      </li>
+      <li>
+        <p>So sánh TLB do phần cứng quản lý và TLB do phần mềm quản lý: mỗi bên được gì, mất gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: làm sao tránh chuỗi trượt vô hạn khi chính trình xử lý trượt bị trượt TLB?</p>
+      </li>
+      <li>
+        <p>Vì sao TLB phải được xử lý đặc biệt khi chuyển ngữ cảnh? So sánh xoá TLB với dùng ASID.</p>
+        <p class="deep-only">Gợi ý sâu hơn: hệ điều hành nên làm gì khi có nhiều tiến trình hơn số ASID 8 bit phân biệt được?</p>
+      </li>
+      <li>
+        <p>Khi nào LRU tệ hơn chính sách ngẫu nhiên? "Vượt độ phủ TLB" nghĩa là gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao Định luật Culler nói "RAM không phải lúc nào cũng là RAM"?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Sổ tay TLB giúp máy nhanh hơn bằng cách nào?</p></li>
+      <li><p>Vì sao duyệt một mảng theo thứ tự lại ít phải tra bảng to?</p></li>
+      <li><p>Khi sổ tay thiếu, ai có thể đi tra bảng giùm?</p></li>
+      <li><p>Khi đổi sang chương trình khác, làm sao để sổ tay không chỉ đường sai?</p></li>
+      <li><p>Sổ tay đầy thì nên xoá dòng nào — và vì sao không có câu trả lời luôn đúng?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why does plain paging need an extra memory access per reference, and how does the TLB remove that cost?</p></li>
+      <li><p>In the 10-element array example, why is the hit rate 70% on the first pass? What would a larger page change?</p></li>
+      <li><p>Compare hardware-managed and software-managed TLBs: what does each side gain and lose?</p></li>
+      <li><p>Why must the TLB be handled specially on a context switch? Compare flushing with using ASIDs.</p></li>
+      <li><p>When does LRU do worse than random replacement? What does "exceeding the TLB coverage" mean?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Phân trang trả giá bằng một lần tra bảng cho mỗi tham chiếu; TLB — một <span class="closing-accent">cache dịch địa chỉ nhỏ trên chip</span> — trả lại gần hết cái giá ấy nhờ <span class="closing-accent">tính cục bộ</span>, để trong trường hợp thường gặp chương trình chạy gần như thể bộ nhớ không bị ảo hoá. Phần còn lại là kỷ luật quản lý cache: ai nạp khi trượt, làm sao giữ đúng qua chuyển ngữ cảnh bằng xoá hay <span class="closing-accent">ASID</span>, thay mục nào khi đầy — và nhớ rằng vượt độ phủ TLB thì RAM không còn là RAM.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">TLB là <span class="closing-accent">cuốn sổ tay nhỏ</span> giúp máy khỏi tra bảng to mỗi lần. Nó giỏi nhờ thói quen <span class="closing-accent">"gần nhau, lặp lại"</span> của chương trình. Việc còn lại là trông sổ: ai ghi thêm, đổi người thì làm gì, đầy thì xoá dòng nào. <b>Nhớ nhé: TLB làm phân trang nhanh — miễn là ta trông nom cuốn sổ cho đúng.</b></p>
+    <p class="en-only" lang="en">Paging costs a table lookup per reference; the TLB — a <span class="closing-accent">small on-chip address-translation cache</span> — wins back nearly all of it through <span class="closing-accent">locality</span>, so that in the common case a program runs almost as if memory were not virtualized. The rest is cache-management discipline: who fills it on a miss, how to stay correct across context switches by flushing or with <span class="closing-accent">ASIDs</span>, which entry to evict when full — and remembering that beyond the TLB's coverage, RAM isn't always RAM.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-18-paging-introduction.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 18 · Phân trang: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 18 · Paging: Introduction</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-21-beyond-physical-memory-mechanisms.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 21 · Vượt bộ nhớ vật lý: Cơ chế</span>
+    <span class="nav-title en-only" lang="en">Chapter 21 · Beyond Physical Memory: Mechanisms</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 19, “Paging: Faster Translations (TLBs)”, bản PDF từng chương phát hành miễn phí trên trang của sách.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 19, “Paging: Faster Translations (TLBs)”, freely available as a per-chapter PDF on the book's site.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về hai tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn chương và cách gom ba "cụm khái niệm" trên trang này là của trang, không phải của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the chapter selection and this page's grouping into three "concept clusters" are the page's own, not the authors'.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 19 “Paging: Faster Translations (TLBs)” — per-chapter PDF (TLB algorithm, array example, hardware- vs software-managed misses, ASIDs, replacement, MIPS R4000 entry, Culler's Law, homework measurement). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-tlbs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-tlbs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page, with free per-chapter PDFs (the site lists version 1.10 at the time of writing; this companion follows Version 1.00). <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Translation lookaside buffer” — Wikipedia (hardware-, software- and firmware-managed TLBs; x86 CR3; flushing and address-space tags/PCID on context switch; multilevel TLBs). <a href="https://en.wikipedia.org/wiki/Translation_lookaside_buffer" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Translation_lookaside_buffer</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-18-paging-introduction.html">chapter 18</a>
+      <a href="chapter-21-beyond-physical-memory-mechanisms.html">chapter 21</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

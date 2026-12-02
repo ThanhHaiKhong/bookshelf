@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 15 · Cơ chế: Dịch địa chỉ — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 15 “Mechanism: Address Translation” trong Operating Systems: Three Easy Pieces (Remzi &amp; Andrea Arpaci-Dusseau, v1.00, 2018): dịch địa chỉ bằng phần cứng như LDE áp cho bộ nhớ, base and bounds (dynamic relocation), MMU, dời tĩnh so với dời động, hỗ trợ phần cứng và trách nhiệm của HĐH, phân mảnh trong. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.15";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 15 · Mechanism: Address Translation</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 15 · Cơ chế: Dịch địa chỉ</span>
+      <span class="en-only" lang="en">Chapter 15 · Mechanism: Address Translation</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Dịch địa chỉ: phần cứng lặng lẽ chuyển mọi tham chiếu bộ nhớ tới chỗ thật</span>
+      <span class="easy-only">Chương trình tưởng mình ở địa chỉ 0 — phần cứng âm thầm chỉ đường tới chỗ thật</span>
+      <span class="en-only" lang="en">Address translation: hardware quietly redirects every memory reference to where it really lives</span>
+    </h1>
+
+    <p class="standard-copy">Khi ảo hoá CPU, hai tác giả đã dựng cơ chế <b>thực thi trực tiếp có giới hạn</b> (<span lang="en">limited direct execution</span>, LDE): để chương trình chạy thẳng trên phần cứng, nhưng sắp xếp để hệ điều hành chen vào ở vài thời điểm then chốt như system call hay ngắt timer.<span class="cite"><a href="#ref-1">1</a></span> Chương 15 áp đúng chiến lược ấy cho bộ nhớ, với ba mục tiêu: <i>hiệu quả</i>, <i>kiểm soát</i> và <i>linh hoạt</i>. Kỹ thuật chung là <b>dịch địa chỉ dựa trên phần cứng</b> (<span lang="en">hardware-based address translation</span>): trên mỗi lần truy cập bộ nhớ — lấy lệnh, load hay store — phần cứng đổi <i>địa chỉ ảo</i> mà lệnh đưa ra thành <i>địa chỉ vật lý</i> nơi dữ liệu thực sự nằm. Hiện thực đầu tiên và đơn giản nhất được trình bày là <b>base and bounds</b>, còn gọi là <i>dynamic relocation</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung mỗi chương trình là một vị khách nghĩ rằng mình ở "phòng số 0" của một khách sạn. Thật ra, lễ tân đã xếp khách vào một phòng khác hẳn. Mỗi lần khách gọi "mang đồ tới phòng 5", nhân viên (phần cứng) tự cộng thêm số phòng thật rồi mới đi giao — khách không hề hay biết. Chương này kể cách làm việc "đổi số phòng" ấy nhanh và an toàn. <b>Nhớ nhé: chương trình dùng địa chỉ "tưởng tượng", phần cứng đổi nó sang địa chỉ thật trong mỗi lần truy cập.</b></p>
+    <p class="en-only" lang="en">When virtualizing the CPU, the authors built <b>limited direct execution</b> (LDE): let the program run directly on the hardware, but arrange for the OS to step in at a few key moments such as a system call or a timer interrupt.<span class="cite"><a href="#ref-1">1</a></span> Chapter 15 applies the same strategy to memory, aiming at three goals: <i>efficiency</i>, <i>control</i> and <i>flexibility</i>. The general technique is <b>hardware-based address translation</b>: on every memory access — instruction fetch, load or store — the hardware changes the <i>virtual address</i> issued by the instruction into the <i>physical address</i> where the data actually resides. The first and simplest realization presented is <b>base and bounds</b>, also called <i>dynamic relocation</i>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">"Câu hỏi then chốt" của chương hỏi bốn điều cùng lúc: làm sao ảo hoá bộ nhớ một cách <i>hiệu quả</i>, làm sao cho ứng dụng sự <i>linh hoạt</i> dùng không gian địa chỉ theo ý mình, làm sao <i>kiểm soát</i> để ứng dụng chỉ chạm được vào bộ nhớ của chính nó — và làm tất cả mà vẫn nhanh. Sách nhấn mạnh phần cứng một mình không ảo hoá được bộ nhớ: nó chỉ cung cấp cơ chế cấp thấp; HĐH phải thiết lập phần cứng cho đúng, theo dõi vùng nào trống, vùng nào đang dùng, và can thiệp khi cần.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The chapter's "crux" asks four things at once: how to virtualize memory <i>efficiently</i>, how to give applications the <i>flexibility</i> to use their address spaces as they like, how to keep <i>control</i> so an application touches only its own memory — and how to do all of it fast. The book stresses that hardware alone cannot virtualize memory: it only provides the low-level mechanism; the OS must set the hardware up correctly, track which locations are free and which are in use, and intervene when needed.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> dịch địa chỉ là LDE áp cho bộ nhớ — phần cứng dịch và kiểm <i>từng</i> tham chiếu cho nhanh, còn HĐH chỉ can thiệp ở các mốc then chốt (tạo và kết thúc tiến trình, chuyển ngữ cảnh, ngoại lệ) để giữ quyền kiểm soát; base-and-bounds là phiên bản đầu tiên: rẻ, có bảo vệ và trong suốt với tiến trình, nhưng lãng phí bộ nhớ bên trong khe cấp phát.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> phần cứng lo "đổi số phòng" cho từng lần đi lại, còn HĐH như người quản lý chỉ ra mặt lúc nhận khách, đổi ca, hay khi có khách làm bậy. Cách đầu tiên — base and bounds — vừa nhanh vừa an toàn, nhưng để phí khá nhiều chỗ trống. <b>Nhớ nhé: phần cứng làm việc thường ngày, HĐH chỉ xuất hiện ở những thời điểm quan trọng.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> address translation is LDE applied to memory — hardware translates and checks <i>every</i> reference quickly, while the OS steps in only at key junctures (process creation and termination, context switches, exceptions) to keep control; base-and-bounds is the first version: cheap, protective and transparent to the process, but wasteful of memory inside the allocated slot.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: địa chỉ ảo do tiến trình sinh ra đi qua MMU với thanh ghi base và bounds để thành địa chỉ vật lý; HĐH thiết lập các thanh ghi và xử lý ngoại lệ. Diagram: a virtual address generated by the process passes through the MMU's base and bounds registers to become a physical address; the OS sets the registers and handles exceptions.">
+    <div class="core">
+      <b>address translation</b>
+      <small class="standard-copy">Phần cứng đổi địa chỉ ảo thành địa chỉ vật lý ở mỗi lần truy cập</small>
+      <small class="easy-only">Đổi "số phòng tưởng tượng" thành "số phòng thật"</small>
+      <small class="en-only" lang="en">Hardware turns a virtual address into a physical one on every access</small>
+    </div>
+
+    <div class="node">
+      <b>virtual address · địa chỉ ảo</b>
+      <small class="standard-copy">Tiến trình thấy không gian riêng bắt đầu từ 0</small>
+      <small class="easy-only">Chương trình nghĩ mình ở phòng số 0</small>
+      <small class="en-only" lang="en">The process sees a private space starting at 0</small>
+    </div>
+
+    <div class="node">
+      <b>MMU · base + bounds</b>
+      <small class="standard-copy">Kiểm &lt; bounds, rồi cộng base → địa chỉ vật lý</small>
+      <small class="easy-only">Kiểm "có vượt rào không", rồi cộng số phòng thật</small>
+      <small class="en-only" lang="en">Check &lt; bounds, then add base → physical address</small>
+    </div>
+
+    <div class="node">
+      <b>OS · HĐH</b>
+      <small class="standard-copy">Cấp chỗ, đặt base/bounds khi chuyển ngữ cảnh, xử lý ngoại lệ</small>
+      <small class="easy-only">Xếp phòng, đổi ca, và mời khách làm bậy ra về</small>
+      <small class="en-only" lang="en">Allocates space, sets base/bounds on switches, handles exceptions</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#illusion">
+    <span>01</span>
+    <b class="standard-copy">Ảo ảnh bộ nhớ riêng và một ví dụ nhỏ</b>
+    <b class="easy-only">Vì sao chương trình cần "số phòng tưởng tượng"</b>
+    <b class="en-only" lang="en">The private-memory illusion and a small example</b>
+  </a>
+  <a href="#base-bounds">
+    <span>02</span>
+    <b class="standard-copy">Base and bounds: dời và rào bằng hai thanh ghi</b>
+    <b class="easy-only">Hai con số giúp dời chỗ và dựng rào</b>
+    <b class="en-only" lang="en">Base and bounds: relocate and fence with two registers</b>
+  </a>
+  <a href="#hw-os">
+    <span>03</span>
+    <b class="standard-copy">Phần cứng cung cấp, HĐH điều phối</b>
+    <b class="easy-only">Ai làm việc gì: phần cứng và HĐH</b>
+    <b class="en-only" lang="en">Hardware provides, the OS orchestrates</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="illusion" aria-labelledby="illusion-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="illusion-title">
+      <span class="standard-copy">Dịch địa chỉ tạo ảo ảnh bộ nhớ riêng bằng cách chen vào mọi lần truy cập</span>
+      <span class="easy-only">Mỗi chương trình tưởng có cả bộ nhớ cho riêng mình</span>
+      <span class="en-only" lang="en">Address translation builds the private-memory illusion by interposing on every access</span>
+    </h2>
+    <p class="standard-copy">Mục tiêu của mọi công sức này, theo sách, là một <i>ảo ảnh đẹp</i>: chương trình có bộ nhớ riêng, nơi mã và dữ liệu của nó cư ngụ. Phía sau là một <i>sự thật vật lý xấu xí</i>: nhiều chương trình thực ra đang dùng chung bộ nhớ cùng lúc, khi CPU luân phiên chạy chương trình này rồi chương trình khác.<span class="cite"><a href="#ref-1">1</a></span> Để bắt đầu, chương đặt ba giả định đơn giản đến mức "buồn cười": không gian địa chỉ phải nằm <i>liền mạch</i> trong bộ nhớ vật lý, nó <i>nhỏ hơn</i> bộ nhớ vật lý, và mọi không gian địa chỉ đều <i>cùng kích thước</i> — những giả định sẽ được nới dần ở các chương sau.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Trong máy có rất nhiều chương trình cùng ở chung một bộ nhớ, nhưng chương trình nào cũng được "đánh lừa" rằng mình có một căn nhà riêng bắt đầu từ số 0. Để dễ học, chương này tạm giả sử mọi căn nhà đều nhỏ, bằng nhau và nằm liền một khối. <b>Nhớ nhé: "bộ nhớ riêng" là một ảo ảnh — thật ra mọi người đang ở chung.</b></p>
+    <p class="en-only" lang="en">The goal of all this work, the book says, is a <i>beautiful illusion</i>: the program has its own private memory, where its code and data reside. Behind it lies the <i>ugly physical truth</i>: many programs are actually sharing memory at the same time, as the CPU switches between running one and the next.<span class="cite"><a href="#ref-1">1</a></span> To begin, the chapter makes three "almost laughably" simple assumptions: the address space must be placed <i>contiguously</i> in physical memory, it is <i>smaller</i> than physical memory, and every address space is <i>the same size</i> — assumptions to be relaxed in later chapters.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Dịch địa chỉ</b> (<span lang="en">address translation</span>) là việc phần cứng nhận địa chỉ ảo mà tiến trình <i>tưởng</i> mình đang tham chiếu và biến nó thành địa chỉ vật lý nơi dữ liệu <i>thực sự</i> nằm — làm trên mỗi và mọi tham chiếu bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Dịch địa chỉ là "đổi số phòng": chương trình nói một số, phần cứng đổi ra số thật rồi mới đi lấy đồ. <b>Nhớ nhé: lần nào chạm bộ nhớ cũng có một lần đổi số.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Address translation</b> is the hardware taking the virtual address a process <i>thinks</i> it is referencing and transforming it into the physical address where the data <i>actually</i> resides — done on each and every memory reference.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">lệnh (fetch / load / store)<br>&nbsp;&nbsp;↓ địa chỉ ảo<br>[ phần cứng dịch ]&nbsp;← HĐH thiết lập trước<br>&nbsp;&nbsp;↓ địa chỉ vật lý<br>bộ nhớ thật</p>
+      <p class="easy-only">chương trình: "phòng 5"<br>&nbsp;&nbsp;→ phần cứng đổi số<br>&nbsp;&nbsp;→ phòng thật<br>&nbsp;&nbsp;→ lấy / cất đồ</p>
+      <p class="en-only" lang="en">instruction (fetch / load / store)<br>&nbsp;&nbsp;↓ virtual address<br>[ hardware translates ]&nbsp;← set up by OS<br>&nbsp;&nbsp;↓ physical address<br>real memory</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">interposition</span>
+      <h3>
+        <span class="standard-copy">Chen ngang (interposition) — kỹ thuật nền của dịch địa chỉ</span>
+        <span class="easy-only">Đứng giữa để làm thêm việc mà không ai phải đổi gì</span>
+        <span class="en-only" lang="en">Interposition — the technique underneath translation</span>
+      </h3>
+      <p class="standard-copy">Sách gọi chen ngang là một kỹ thuật chung và mạnh: khi ảo hoá bộ nhớ, phần cứng chen vào <i>mỗi</i> lần truy cập để dịch địa chỉ. Gần như bất kỳ giao diện được định nghĩa rõ nào cũng có thể bị chen vào để thêm chức năng; lợi ích thường gặp là <b>trong suốt</b> — phía khách của giao diện không cần thay đổi gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống một người phiên dịch đứng giữa hai người nói chuyện: hai bên cứ nói như bình thường, người đứng giữa lo phần chuyển đổi. Chương trình cứ dùng địa chỉ như cũ, phần cứng đứng giữa lo việc đổi. <b>Nhớ nhé: đứng giữa đúng chỗ thì thêm được tính năng mà không ai phải sửa mã.</b></p>
+      <p class="en-only" lang="en">The book calls interposition a generic and powerful technique: in virtualizing memory, the hardware interposes on <i>each</i> memory access to translate the address. Almost any well-defined interface can be interposed upon to add functionality; a usual benefit is <b>transparency</b> — the client of the interface need not change at all.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi bạn chạy một chương trình biên dịch sẵn mà không cần biết nó sẽ nằm ở đâu trong RAM — chương trình không đổi, phần cứng lo việc dịch.</span>
+        <span class="easy-only">Khi bạn mở một ứng dụng: nó không cần biết mình nằm ở đâu trong RAM.</span>
+        <span class="en-only" lang="en">Whenever you run a precompiled program without knowing where in RAM it will land — the program is unchanged, the hardware does the translating.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">the running example</span>
+      <h3>
+        <span class="standard-copy">Ví dụ x = x + 3: năm lần chạm bộ nhớ cho một dòng mã</span>
+        <span class="easy-only">Một dòng mã nhỏ mà phải đi lại bộ nhớ nhiều lần</span>
+        <span class="en-only" lang="en">The x = x + 3 example: five memory touches for one line</span>
+      </h3>
+      <p class="standard-copy">Sách lấy một hàm C có <code>x = x + 3</code>, biên dịch thành ba lệnh x86 ở địa chỉ 128, 132 và 135: load giá trị của <code>x</code> vào <code>eax</code>, cộng 3, rồi store trở lại. Trong không gian địa chỉ 16 KB của tiến trình, mã nằm gần đỉnh còn <code>x</code> (giá trị ban đầu 3000) nằm trên stack ở địa chỉ 15 KB.<span class="cite"><a href="#ref-1">1</a></span> Từ góc nhìn tiến trình, chuỗi truy cập là: lấy lệnh ở 128, load từ 15 KB, lấy lệnh ở 132, lấy lệnh ở 135, store vào 15 KB — lệnh cộng thì không chạm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chỉ một phép "cộng thêm 3" thôi mà máy phải: đi lấy lệnh, đi lấy số, đi lấy lệnh tiếp, đi lấy lệnh cuối, rồi đem số cất lại. Mỗi chuyến đi đó đều cần biết "địa chỉ thật ở đâu". <b>Nhớ nhé: cả lấy lệnh lẫn đọc/ghi dữ liệu đều là truy cập bộ nhớ, và đều phải dịch.</b></p>
+      <p class="en-only" lang="en">The book takes a C function containing <code>x = x + 3</code>, compiled into three x86 instructions at addresses 128, 132 and 135: load the value of <code>x</code> into <code>eax</code>, add 3, then store it back. In the process's 16 KB address space, the code sits near the top and <code>x</code> (initial value 3000) lives on the stack at address 15 KB.<span class="cite"><a href="#ref-1">1</a></span> From the process's view, the accesses are: fetch at 128, load from 15 KB, fetch at 132, fetch at 135, store to 15 KB — the add itself touches no memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách gợi ý tự xem mã máy bằng <code>objdump</code> trên Linux hay <code>otool</code> trên Mac.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bạn có thể tự "soi" mã máy của chương trình bằng một công cụ tháo lệnh.</span>
+        <span class="en-only" lang="en">The book suggests inspecting the machine code yourself with <code>objdump</code> on Linux or <code>otool</code> on a Mac.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Câu hỏi thật sự</span><span class="en-only" lang="en">The real question</span></h4>
+          <p><span class="vi-only">Tiến trình tin không gian của nó chạy từ 0 tới 16 KB, nhưng HĐH muốn đặt nó ở chỗ khác trong bộ nhớ vật lý. Vấn đề sách đặt ra: làm sao <i>dời chỗ</i> tiến trình mà nó không hề biết — giữ ảo ảnh "bắt đầu từ 0" trong khi thực tế nằm ở địa chỉ khác?<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The process believes its space runs from 0 to 16 KB, but the OS wants to put it elsewhere in physical memory. The problem the book poses: how to <i>relocate</i> the process transparently — keep the "starts at 0" illusion while it really sits at some other address?<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bức tranh bộ nhớ vật lý</span><span class="en-only" lang="en">The physical picture</span></h4>
+          <p><span class="vi-only">Trong hình minh hoạ của sách, bộ nhớ vật lý 64 KB chia thành bốn khe 16 KB: HĐH dùng khe đầu, tiến trình được dời vào khe bắt đầu ở 32 KB, còn hai khe 16–32 KB và 48–64 KB để trống.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the book's figure, a 64 KB physical memory is split into four 16 KB slots: the OS uses the first, the process is relocated into the slot starting at 32 KB, and the 16–32 KB and 48–64 KB slots are free.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">simplifying assumptions</span>
+      <h3>
+        <span class="standard-copy">Ba giả định đơn giản hoá — và vì sao chúng quan trọng</span>
+        <span class="easy-only">Ba luật "dễ tính" để bắt đầu học</span>
+        <span class="en-only" lang="en">Three simplifying assumptions — and why they matter</span>
+      </h3>
+      <p class="standard-copy">Liền mạch, nhỏ hơn bộ nhớ vật lý, cùng kích thước: ba giả định này khiến HĐH có thể coi bộ nhớ vật lý như một <i>mảng các khe</i> bằng nhau và chỉ cần ghi nhớ khe nào trống, khe nào đang dùng.<span class="cite"><a href="#ref-1">1</a></span> Tác giả nói thẳng rằng chúng không thực tế, và sẽ được nới dần để đi tới một hệ ảo hoá bộ nhớ thực tế.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu mọi căn phòng đều bằng nhau và vừa vặn, việc xếp khách chỉ là "phòng nào còn trống thì cho vào". Đời thật không gọn như vậy, nhưng bắt đầu từ chỗ dễ thì mới thấy rõ ý chính. <b>Nhớ nhé: giả định đơn giản là giàn giáo để học, sẽ được tháo dần.</b></p>
+      <p class="en-only" lang="en">Contiguous, smaller than physical memory, all the same size: these assumptions let the OS treat physical memory as an <i>array of equal slots</i> and merely track which are free and which are in use.<span class="cite"><a href="#ref-1">1</a></span> The authors state plainly that they are unrealistic, and will be relaxed step by step toward a realistic virtualization of memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở các chương kế tiếp của phần Ảo hoá: phân đoạn rồi phân trang lần lượt gỡ từng giả định này.</span>
+        <span class="easy-only">Ở các chương sau, khi những luật "dễ tính" này lần lượt bị bỏ đi.</span>
+        <span class="en-only" lang="en">In the next chapters of the Virtualization piece: segmentation and then paging remove these assumptions one by one.</span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã rõ bài toán — dời một tiến trình 16 KB sang chỗ khác mà nó không hay biết — câu hỏi kế là cơ chế: phần cứng cần thêm gì để làm việc này trên <i>mỗi</i> lần truy cập, mà vẫn nhanh và vẫn rào được tiến trình trong phần của nó?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta đã biết cần "đổi số phòng" cho mọi chuyến đi. Giờ xem phần cứng làm việc đó bằng công cụ gì. <b>Nhớ nhé: bài toán là dời chỗ mà khách không hay biết.</b></p>
+    <p class="en-only" lang="en">With the problem clear — relocate a 16 KB process elsewhere without it noticing — the next question is the mechanism: what must the hardware add to do this on <i>every</i> access, fast, while still fencing the process into its own share?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="base-bounds" aria-labelledby="base-bounds-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="base-bounds-title">
+      <span class="standard-copy">Base and bounds: hai thanh ghi đủ để dời và rào một không gian địa chỉ</span>
+      <span class="easy-only">Hai con số: một để dời chỗ, một để dựng rào</span>
+      <span class="en-only" lang="en">Base and bounds: two registers suffice to relocate and fence an address space</span>
+    </h2>
+    <p class="standard-copy">Sách giới thiệu base and bounds như hình thức đầu tiên của dịch địa chỉ bằng phần cứng, xuất hiện trên những máy chia sẻ thời gian đầu tiên vào cuối thập niên 1950.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Mỗi CPU có hai thanh ghi phần cứng: <b>base</b> và <b>bounds</b> (đôi khi gọi là <span lang="en">limit</span>). Chương trình được viết và biên dịch <i>như thể</i> nó nằm ở địa chỉ 0; khi chương trình bắt đầu chạy, HĐH quyết định đặt nó ở đâu trong bộ nhớ vật lý và nạp địa chỉ đó vào thanh ghi base.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi chương trình được viết như thể nó ở "nhà số 0". Khi cho nó chạy, HĐH ghi lên một tấm bảng: "nhà thật của bạn bắt đầu ở số 32000" (base), và "nhà bạn rộng chừng này thôi" (bounds). Phần cứng nhìn bảng đó trong mọi chuyến đi. <b>Nhớ nhé: base là "cộng thêm bao nhiêu", bounds là "được đi xa tới đâu".</b></p>
+    <p class="en-only" lang="en">The book introduces base and bounds as the first incarnation of hardware-based translation, appearing in the first time-sharing machines of the late 1950s.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Each CPU has two hardware registers: <b>base</b> and <b>bounds</b> (sometimes called <i>limit</i>). The program is written and compiled <i>as if</i> loaded at address 0; when it starts running, the OS decides where in physical memory to put it and loads that address into the base register.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Dynamic relocation</b> (base and bounds): mọi địa chỉ ảo do tiến trình sinh ra được phần cứng kiểm với thanh ghi <i>bounds</i> rồi cộng với thanh ghi <i>base</i> để thành địa chỉ vật lý. Phần bộ xử lý lo việc dịch này thường được gọi là <b>MMU</b> (<span lang="en">memory management unit</span>).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> Gọi là "động" vì việc dời xảy ra lúc chạy, và có thể dời không gian địa chỉ cả sau khi tiến trình đã bắt đầu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi lần chương trình nói một địa chỉ, phần cứng hỏi "có vượt rào không?", rồi "cộng thêm số base". Bộ phận làm việc đó gọi là MMU. <b>Nhớ nhé: kiểm rào trước, cộng base sau.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Dynamic relocation</b> (base and bounds): every virtual address the process generates is checked by hardware against the <i>bounds</i> register and added to the <i>base</i> register to form a physical address. The part of the processor that performs translation is often called the <b>MMU</b> (memory management unit).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> It is "dynamic" because relocation happens at runtime, and an address space can be moved even after the process has started.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">nếu VA &lt; 0 hoặc VA ≥ bounds → ngoại lệ<br>PA = VA + base<br><br>base = 32 KB (32768):<br>&nbsp;&nbsp;fetch 128 → 32896<br>&nbsp;&nbsp;load 15 KB → 47 KB<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">vượt rào? → báo lỗi<br>không vượt → địa chỉ thật<br>&nbsp;&nbsp;= địa chỉ tưởng tượng + base</p>
+      <p class="en-only" lang="en">if VA &lt; 0 or VA ≥ bounds → exception<br>PA = VA + base<br><br>base = 32 KB (32768):<br>&nbsp;&nbsp;fetch 128 → 32896<br>&nbsp;&nbsp;load 15 KB → 47 KB<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">base register</span>
+      <h3>
+        <span class="standard-copy">Thanh ghi base — dời mà không sửa một byte mã nào</span>
+        <span class="easy-only">Base: con số được cộng vào mọi địa chỉ</span>
+        <span class="en-only" lang="en">The base register — relocation without rewriting a byte of code</span>
+      </h3>
+      <p class="standard-copy">Lần theo lệnh đầu tiên của ví dụ: PC bằng 128; để lấy lệnh, phần cứng cộng 128 với base 32 KB (32768) được địa chỉ vật lý 32896 và lấy lệnh ở đó. Khi lệnh load từ địa chỉ ảo 15 KB, bộ xử lý lại cộng base và ra địa chỉ vật lý 47 KB.<span class="cite"><a href="#ref-1">1</a></span> Mã chương trình không hề thay đổi; chỉ giá trị trong thanh ghi quyết định nó "sống" ở đâu.</p>
+      <p class="easy-only">Chương trình nói "lấy lệnh ở 128" — phần cứng cộng thêm 32768 và đi tới 32896. Chương trình nói "lấy số ở 15 KB" — phần cứng đi tới 47 KB. Chương trình không biết gì cả. <b>Nhớ nhé: đổi base là đổi chỗ ở, không cần sửa chương trình.</b></p>
+      <p class="en-only" lang="en">Trace the example's first instruction: the PC is 128; to fetch it, the hardware adds 128 to the base of 32 KB (32768), gets physical address 32896, and fetches from there. When the instruction loads from virtual address 15 KB, the processor again adds the base and arrives at physical 47 KB.<span class="cite"><a href="#ref-1">1</a></span> The program's code never changes; only the register's value decides where it "lives".</p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài tập mô phỏng <code>relocation.py</code> đi kèm chương: nó sinh các địa chỉ ảo để bạn tự dịch rồi kiểm đáp án.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Trong bài tập đi kèm sách: bạn tự cộng base cho từng địa chỉ rồi so đáp án.</span>
+        <span class="en-only" lang="en">In the chapter's companion simulator <code>relocation.py</code>: it generates virtual addresses for you to translate, then checks your answers.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">bounds (limit) register</span>
+      <h3>
+        <span class="standard-copy">Thanh ghi bounds — hàng rào bảo vệ</span>
+        <span class="easy-only">Bounds: hàng rào không cho đi quá</span>
+        <span class="en-only" lang="en">The bounds register — the protective fence</span>
+      </h3>
+      <p class="standard-copy">Bounds tồn tại để <b>bảo vệ</b>: bộ xử lý kiểm trước rằng tham chiếu nằm trong giới hạn. Trong ví dụ, bounds luôn bằng 16 KB. Nếu tiến trình sinh ra địa chỉ ảo lớn hơn bounds, hoặc âm, CPU phát sinh một <b>ngoại lệ</b> và tiến trình nhiều khả năng bị kết thúc.<span class="cite"><a href="#ref-1">1</a></span> Cặp base/bounds là cấu trúc phần cứng nằm trên chip, mỗi CPU một cặp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Base giúp dời chỗ, nhưng nếu chỉ có base thì chương trình có thể "đi lạc" sang nhà hàng xóm. Bounds là hàng rào: đi quá là bị chặn ngay và HĐH được gọi tới. <b>Nhớ nhé: không có bounds thì không có bảo vệ.</b></p>
+      <p class="en-only" lang="en">Bounds exists for <b>protection</b>: the processor first checks that the reference is within limits. In the example, bounds is always 16 KB. If the process generates a virtual address greater than bounds, or a negative one, the CPU raises an <b>exception</b> and the process will likely be terminated.<span class="cite"><a href="#ref-1">1</a></span> The base/bounds pair is a hardware structure kept on the chip, one pair per CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở dạng tổng quát hơn, mỗi khi một chương trình truy cập ngoài vùng được phép và bị HĐH kết thúc — ý tưởng "phần cứng kiểm, HĐH xử" bắt đầu từ đây.</span>
+        <span class="easy-only">Khi một chương trình đụng vào chỗ không được phép và bị tắt — đó là hàng rào đang làm việc.</span>
+        <span class="en-only" lang="en">More generally, whenever a program touches memory outside its allowed region and the OS terminates it — the "hardware checks, OS handles" idea starts here.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai cách định nghĩa bounds</span><span class="en-only" lang="en">Two ways to define bounds</span></h4>
+          <p><span class="vi-only">Sách lưu ý bounds có thể định nghĩa theo hai cách: giữ <i>kích thước</i> không gian địa chỉ (kiểm địa chỉ ảo trước rồi mới cộng base), hoặc giữ <i>địa chỉ vật lý điểm cuối</i> (cộng base trước rồi kiểm). Hai cách tương đương về logic; sách chọn cách thứ nhất cho đơn giản, và trang này theo sách.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes bounds can be defined two ways: holding the address space's <i>size</i> (check the virtual address first, then add base), or holding the <i>physical address of its end</i> (add base first, then check). Both are logically equivalent; the book uses the former for simplicity, and this page follows it.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tên gọi khác nhau</span><span class="en-only" lang="en">Different names</span></h4>
+          <p><span class="vi-only">Tên gọi không thống nhất giữa các nguồn: sách dùng "bounds" và nhắc tên "limit"; bài Wikipedia về base and bounds ghi rằng dòng máy ICT 1900 gọi cặp này là thanh ghi <span lang="en">datum</span> và <span lang="en">limit</span>. Cơ chế là một; trang này dùng thuật ngữ của sách.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">Naming varies across sources: the book uses "bounds" and mentions "limit"; the Wikipedia article on base and bounds notes that the ICT 1900 series called the pair the datum and limit registers. The mechanism is the same; this page uses the book's terms.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">example translations</span>
+      <h3>
+        <span class="standard-copy">Bảng dịch mẫu: không gian 4 KB nạp ở 16 KB</span>
+        <span class="easy-only">Tập dịch vài địa chỉ</span>
+        <span class="en-only" lang="en">Sample translations: a 4 KB space loaded at 16 KB</span>
+      </h3>
+      <p class="standard-copy">Sách cho một tiến trình có không gian địa chỉ 4 KB ("nhỏ phi thực tế") nạp ở địa chỉ vật lý 16 KB: địa chỉ ảo 0 → 16 KB; 1 KB → 17 KB; 3000 → 19384; còn 4400 → <b>lỗi</b> vì vượt bounds.<span class="cite"><a href="#ref-1">1</a></span> Địa chỉ ảo có thể xem như một <i>độ lệch</i> (offset) bên trong không gian địa chỉ; chỉ khi nó "quá lớn" hoặc âm mới gây ngoại lệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nhà bắt đầu ở số 16384 và rộng 4096. Địa chỉ tưởng tượng 3000 → cộng 16384 → 19384. Địa chỉ 4400 thì lớn hơn 4096 nên bị chặn. <b>Nhớ nhé: địa chỉ ảo chỉ là "cách cửa nhà bao xa".</b></p>
+      <p class="en-only" lang="en">The book takes a process with a 4 KB address space ("unrealistically small") loaded at physical address 16 KB: virtual 0 → 16 KB; 1 KB → 17 KB; 3000 → 19384; and 4400 → <b>fault</b>, being out of bounds.<span class="cite"><a href="#ref-1">1</a></span> A virtual address can be viewed as an <i>offset</i> into the address space; only a "too big" or negative one raises an exception.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Câu hỏi đầu tiên của phần bài tập: chạy mô phỏng với vài seed, xác định từng địa chỉ trong hay ngoài bounds, rồi dịch nếu hợp lệ.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bài tập cuối chương bắt bạn làm đúng phép tính này nhiều lần.</span>
+        <span class="en-only" lang="en">The first homework question: run the simulator with a few seeds, decide whether each address is in or out of bounds, and translate it if valid.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">static relocation</span>
+      <h3>
+        <span class="standard-copy">Dời tĩnh bằng phần mềm — vì sao chưa đủ</span>
+        <span class="easy-only">Sửa sẵn địa chỉ trong chương trình: cách cũ, nhiều lỗ hổng</span>
+        <span class="en-only" lang="en">Software static relocation — why it falls short</span>
+      </h3>
+      <p class="standard-copy">Trước khi có hỗ trợ phần cứng, một số hệ dời chỗ thuần bằng phần mềm: <b>loader</b> viết lại các địa chỉ trong tệp thực thi theo độ lệch mong muốn. Ví dụ của sách: lệnh <code>movl 1000, %eax</code> trong chương trình nạp từ địa chỉ 3000 được viết lại thành <code>movl 4000, %eax</code>.<span class="cite"><a href="#ref-1">1</a></span> Hai nhược điểm: không có <b>bảo vệ</b> — tiến trình vẫn sinh được địa chỉ xấu chọc vào bộ nhớ của tiến trình khác hay của HĐH — và đã đặt rồi thì khó dời đi chỗ khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cách cũ giống như in sẵn số phòng thật lên mọi tờ giấy của khách trước khi khách vào. Nhưng không ai đứng canh, nên khách vẫn có thể đi vào phòng người khác; và muốn đổi phòng thì phải in lại hết. <b>Nhớ nhé: sửa sẵn địa chỉ thì dời được, nhưng không bảo vệ được.</b></p>
+      <p class="en-only" lang="en">Before hardware support, some systems relocated purely in software: a <b>loader</b> rewrote the addresses in an executable to the desired offset. The book's example: <code>movl 1000, %eax</code> in a program loaded at address 3000 is rewritten to <code>movl 4000, %eax</code>.<span class="cite"><a href="#ref-1">1</a></span> Two drawbacks: no <b>protection</b> — the process can still generate bad addresses that hit other processes' or the OS's memory — and once placed, the address space is hard to move later.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách dẫn loader dời chỗ cho tệp <code>.EXE</code> của MS-DOS làm ví dụ tương đối hiện đại của cách tiếp cận này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Ở các hệ điều hành rất cũ, trước khi phần cứng biết "đổi số phòng".</span>
+        <span class="en-only" lang="en">The book cites a relocating loader for MS-DOS <code>.EXE</code> files as a relatively modern example of this approach.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bảo vệ có cần phần cứng?</span><span class="en-only" lang="en">Does protection need hardware?</span></h4>
+          <p><span class="vi-only">Sách viết "nói chung" bảo vệ thực sự cần hỗ trợ phần cứng, nhưng cũng dẫn công trình <i>Efficient Software-based Fault Isolation</i> (SOSP '93), dùng trình biên dịch để giới hạn tham chiếu bộ nhớ mà không cần phần cứng — một ngoại lệ đáng biết của quy tắc chung.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book says true protection "in general" likely needs hardware support, yet also cites <i>Efficient Software-based Fault Isolation</i> (SOSP '93), which uses compiler support to bound memory references without hardware — a notable exception to the general rule.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tĩnh và động</span><span class="en-only" lang="en">Static versus dynamic</span></h4>
+          <p><span class="vi-only">Khác biệt cốt lõi nằm ở <i>thời điểm</i> dời: dời tĩnh xảy ra một lần lúc nạp, nên muốn dời lại phải viết lại địa chỉ; dời động xảy ra trên từng lần truy cập lúc chạy, nên chỉ cần đổi giá trị base là xong.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The core difference is <i>when</i> relocation happens: static relocation happens once at load time, so moving again means rewriting addresses; dynamic relocation happens on every access at runtime, so changing the base value is enough.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Theo sách, với dynamic relocation "một chút phần cứng đi được rất xa": base để dịch, bounds để rào, cùng nhau tạo nên một dạng ảo hoá bộ nhớ đơn giản và hiệu quả.<span class="cite"><a href="#ref-1">1</a></span> Nhưng hai thanh ghi chưa phải là cả hệ thống — cần thêm những gì từ phần cứng, và HĐH phải làm gì để mọi thứ khớp với nhau?</p>
+    <p class="easy-only">Hai con số base và bounds đã đủ để dời chỗ và dựng rào. Nhưng ai được phép ghi hai con số ấy, và khi có lỗi thì ai xử? <b>Nhớ nhé: cơ chế cần cả phần cứng lẫn HĐH.</b></p>
+    <p class="en-only" lang="en">With dynamic relocation, the book says, "a little hardware goes a long way": base to translate, bounds to fence, together giving a simple and efficient virtualization of memory.<span class="cite"><a href="#ref-1">1</a></span> But two registers are not yet a whole system — what more must the hardware provide, and what must the OS do so it all fits together?</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="hw-os" aria-labelledby="hw-os-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="hw-os-title">
+      <span class="standard-copy">Phần cứng cung cấp, HĐH điều phối: dynamic relocation trong giao thức LDE</span>
+      <span class="easy-only">Phần cứng lo việc thường ngày, HĐH lo những lúc quan trọng</span>
+      <span class="en-only" lang="en">Hardware provides, the OS orchestrates: dynamic relocation inside the LDE protocol</span>
+    </h2>
+    <p class="standard-copy">Chương tóm hỗ trợ phần cứng thành một bảng sáu yêu cầu (Hình 15.3) và trách nhiệm của HĐH thành một bảng ba nhóm (Hình 15.4), rồi ghép chúng vào dòng thời gian của LDE (Hình 15.5).<span class="cite"><a href="#ref-1">1</a></span> Kết luận của sách: phần lớn thời gian HĐH chỉ thiết lập phần cứng cho đúng rồi để tiến trình chạy thẳng trên CPU; chỉ khi tiến trình làm bậy, HĐH mới phải vào cuộc.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy nghĩ tới một toà nhà có bảo vệ tự động ở mọi cửa (phần cứng) và một người quản lý (HĐH). Bảo vệ kiểm từng lượt ra vào; người quản lý chỉ xuất hiện khi có khách mới, khi đổi ca, hoặc khi chuông báo động reo. <b>Nhớ nhé: phần cứng làm nhanh, HĐH giữ quyền quyết định.</b></p>
+    <p class="en-only" lang="en">The chapter summarizes hardware support as a table of six requirements (Figure 15.3) and the OS's responsibilities as a table of three groups (Figure 15.4), then fits them into the LDE timeline (Figure 15.5).<span class="cite"><a href="#ref-1">1</a></span> The book's conclusion: most of the time the OS just sets up the hardware and lets the process run directly on the CPU; only when the process misbehaves must the OS get involved.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Chế độ đặc quyền</b> (<span lang="en">kernel mode</span>) và <b>chế độ người dùng</b> (<span lang="en">user mode</span>): HĐH chạy ở chế độ đặc quyền với toàn quyền trên máy; ứng dụng chạy ở chế độ người dùng với quyền hạn chế. Một bit duy nhất, có thể nằm trong một thanh ghi trạng thái bộ xử lý, cho biết CPU đang ở chế độ nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Máy có hai "thẻ ra vào": thẻ quản lý (HĐH) mở được mọi cửa, thẻ khách (ứng dụng) thì không. Chỉ thẻ quản lý mới được sửa base và bounds. <b>Nhớ nhé: ai giữ thẻ nào quyết định ai được đổi luật.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Privileged mode</b> (kernel mode) and <b>user mode</b>: the OS runs privileged, with access to the whole machine; applications run in user mode, limited in what they can do. A single bit, perhaps stored in some processor status word, indicates which mode the CPU is in.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">PHẦN CỨNG cung cấp:<br>• chế độ đặc quyền<br>• cặp base/bounds mỗi CPU<br>• mạch dịch + kiểm<br>• lệnh đặc quyền đổi base/bounds<br>• lệnh đặc quyền đăng ký handler<br>• khả năng phát ngoại lệ<br>HĐH đảm nhận:<br>• quản lý bộ nhớ (free list)<br>• đặt base/bounds khi chuyển ngữ cảnh<br>• xử lý ngoại lệ<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">phần cứng: kiểm + đổi số,<br>&nbsp;&nbsp;báo động khi vượt rào<br>HĐH: xếp chỗ, đổi ca,<br>&nbsp;&nbsp;xử lý báo động</p>
+      <p class="en-only" lang="en">HARDWARE provides:<br>• privileged mode<br>• base/bounds pair per CPU<br>• translate + check circuitry<br>• privileged instr. to update base/bounds<br>• privileged instr. to register handlers<br>• ability to raise exceptions<br>OS handles:<br>• memory management (free list)<br>• base/bounds on context switch<br>• exception handling<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">privileged instructions</span>
+      <h3>
+        <span class="standard-copy">Chỉ HĐH được đổi base/bounds — và phần cứng phải biết báo lỗi</span>
+        <span class="easy-only">Chỉ quản lý được sửa luật</span>
+        <span class="en-only" lang="en">Only the OS may change base/bounds — and hardware must be able to raise alarms</span>
+      </h3>
+      <p class="standard-copy">Phần cứng phải có lệnh đặc biệt để HĐH đổi base và bounds khi chuyển sang tiến trình khác, và các lệnh này là <b>đặc quyền</b>: chỉ ở kernel mode mới được sửa. Sách mời người đọc tưởng tượng tiến trình người dùng có thể tuỳ ý đổi base trong lúc chạy thì sẽ "tàn phá" tới mức nào.<span class="cite"><a href="#ref-1">1</a></span> CPU cũng phải phát ngoại lệ khi chương trình truy cập ngoài bounds hoặc cố đổi các thanh ghi đặc quyền, và phải có cách để HĐH cho nó biết vị trí các trình xử lý ngoại lệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu khách tự sửa được tấm bảng "nhà bạn ở số mấy", họ sẽ tự dọn sang nhà người khác. Vì vậy chỉ quản lý mới được sửa, và hễ khách cố sửa là chuông báo động reo. <b>Nhớ nhé: base và bounds chỉ an toàn khi chỉ HĐH sửa được.</b></p>
+      <p class="en-only" lang="en">The hardware must offer special instructions for the OS to change base and bounds when switching processes, and these are <b>privileged</b>: only in kernel mode can they be modified. The book invites the reader to imagine the havoc a user process could wreak if it could change the base register at will while running.<span class="cite"><a href="#ref-1">1</a></span> The CPU must also raise exceptions when a program accesses memory out of bounds or tries to change the privileged registers, and must offer a way for the OS to tell it where the exception handlers are.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đây là cùng bộ máy chế độ kép và bảng trap đã gặp ở Chương 6 (LDE) — dịch địa chỉ chỉ thêm hai thanh ghi và vài loại ngoại lệ mới.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Ở Chương 6 bạn đã gặp "hai chế độ" — chương này dùng lại đúng nó.</span>
+        <span class="en-only" lang="en">This is the same dual-mode and trap-table machinery met in Chapter 6 (LDE) — translation only adds two registers and a few new exception kinds.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">free list</span>
+      <h3>
+        <span class="standard-copy">Tạo và kết thúc tiến trình: tìm khe trống, trả khe về</span>
+        <span class="easy-only">Sổ ghi "phòng nào còn trống"</span>
+        <span class="en-only" lang="en">Creating and ending processes: find a free slot, return it</span>
+      </h3>
+      <p class="standard-copy">Khi tạo tiến trình, HĐH phải tìm chỗ cho không gian địa chỉ. Nhờ các giả định, việc này dễ: coi bộ nhớ vật lý là mảng khe, tra một cấu trúc dữ liệu — thường gọi là <b>free list</b>, danh sách các vùng bộ nhớ vật lý chưa dùng — rồi đánh dấu khe đã dùng. Với hình minh hoạ của sách, free list có đúng hai mục: 16–32 KB và 48–64 KB.<span class="cite"><a href="#ref-1">1</a></span> Khi tiến trình kết thúc, dù tự thoát hay bị giết vì làm bậy, HĐH trả bộ nhớ của nó về free list và dọn các cấu trúc liên quan.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Người quản lý giữ một cuốn sổ ghi các phòng còn trống. Có khách mới thì lấy một phòng trong sổ và gạch đi; khách trả phòng thì ghi lại vào sổ. <b>Nhớ nhé: free list là cuốn sổ phòng trống của HĐH.</b></p>
+      <p class="en-only" lang="en">On process creation, the OS must find room for the address space. Thanks to the assumptions this is easy: view physical memory as an array of slots, search a data structure — often called a <b>free list</b>, a list of the ranges of physical memory not in use — and mark the slot used. For the book's figure, the free list has exactly two entries: 16–32 KB and 48–64 KB.<span class="cite"><a href="#ref-1">1</a></span> When a process terminates, whether it exits gracefully or is killed for misbehaving, the OS puts its memory back on the free list and cleans up associated structures.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách nói rõ không gian địa chỉ khác kích thước làm đời "phức tạp hơn" và để lại cho các chương sau — quản lý vùng trống là chủ đề riêng của phần Ảo hoá.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi phòng có nhiều cỡ khác nhau, cuốn sổ sẽ phức tạp hơn nhiều — chuyện của các chương sau.</span>
+        <span class="en-only" lang="en">The book notes that variable-sized address spaces make life "more complicated" and defers that to later chapters — free-space management gets its own treatment in the Virtualization piece.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">context switch</span>
+      <h3>
+        <span class="standard-copy">Chuyển ngữ cảnh: lưu và nạp lại cặp base/bounds</span>
+        <span class="easy-only">Đổi ca: cất bảng của người cũ, treo bảng của người mới</span>
+        <span class="en-only" lang="en">Context switch: save and restore the base/bounds pair</span>
+      </h3>
+      <p class="standard-copy">Mỗi CPU chỉ có một cặp base/bounds, mà mỗi chương trình nằm ở một địa chỉ vật lý khác. Vì vậy khi dừng một tiến trình, HĐH phải lưu giá trị hai thanh ghi vào một cấu trúc riêng của tiến trình, như <b>process control block</b> (PCB); khi chạy lại (hoặc chạy lần đầu), HĐH nạp các giá trị đúng cho tiến trình đó lên CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chỉ có một tấm bảng "nhà bạn ở đâu" treo trên CPU. Mỗi lần đổi người chạy, HĐH cất bảng của người cũ vào hồ sơ của họ và treo bảng của người mới lên. <b>Nhớ nhé: mỗi lần đổi tiến trình là một lần đổi base/bounds.</b></p>
+      <p class="en-only" lang="en">Each CPU has only one base/bounds pair, yet every program sits at a different physical address. So when stopping a process, the OS must save the two registers into a per-process structure such as the <b>process control block</b> (PCB); when resuming it (or running it the first time), the OS loads that process's correct values onto the CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong dòng thời gian Hình 15.5: ngắt timer → HĐH lưu thanh ghi của A (gồm base/bounds) vào proc-struct(A), nạp của B, rồi return-from-trap vào B.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi lần máy chuyển từ chương trình này sang chương trình khác.</span>
+        <span class="en-only" lang="en">In the Figure 15.5 timeline: timer interrupt → the OS saves A's registers (including base/bounds) to proc-struct(A), restores B's, then returns-from-trap into B.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Dời một tiến trình đang ngủ</span><span class="en-only" lang="en">Moving a stopped process</span></h4>
+          <p><span class="vi-only">Khi tiến trình không chạy, HĐH có thể dời không gian địa chỉ của nó khá dễ: bỏ lịch tiến trình, chép không gian địa chỉ sang vị trí mới, rồi cập nhật base đã lưu trong process structure. Khi chạy lại, base mới được nạp và tiến trình tiếp tục, không hề hay biết mã và dữ liệu của nó đã nằm ở chỗ khác hoàn toàn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">While a process is not running, the OS can move its address space rather easily: deschedule the process, copy the address space to the new location, then update the saved base in the process structure. On resume, the new base is restored and the process carries on, oblivious that its code and data now sit somewhere completely new.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao dời tĩnh không làm được vậy</span><span class="en-only" lang="en">Why static relocation can't do this</span></h4>
+          <p><span class="vi-only">Đây chính là điều dời tĩnh thiếu: với dời tĩnh, địa chỉ đã được viết cứng vào mã nên dời lại là khó; với dời động, "vị trí" chỉ là một con số trong PCB.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This is exactly what static relocation lacks: there, addresses are baked into the code, so moving again is hard; with dynamic relocation, "location" is just a number in the PCB.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">exception handlers</span>
+      <h3>
+        <span class="standard-copy">Trình xử lý ngoại lệ: cài lúc khởi động, ra tay khi có kẻ làm bậy</span>
+        <span class="easy-only">Chuông báo động và người xử lý</span>
+        <span class="en-only" lang="en">Exception handlers: installed at boot, acting on misbehavior</span>
+      </h3>
+      <p class="standard-copy">HĐH cài các trình xử lý ngoại lệ lúc khởi động bằng lệnh đặc quyền. Khi tiến trình truy cập ngoài bounds, CPU phát ngoại lệ và phản ứng thường gặp của HĐH là "thù địch": kết thúc tiến trình vi phạm.<span class="cite"><a href="#ref-1">1</a></span> Trong Hình 15.5, tiến trình A chạy và mọi lần dịch đều do phần cứng làm, HĐH không can thiệp; sau ngắt timer, B chạy và thực hiện một "bad load" ngoài bounds — lúc đó HĐH vào cuộc, kết thúc B, giải phóng bộ nhớ của B và xoá mục của B khỏi bảng tiến trình.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Từ lúc bật máy, HĐH đã dặn phần cứng: "có chuyện gì thì gọi tôi ở số này". Khi một chương trình đi quá rào, chuông reo, HĐH tới và mời chương trình đó ra về, thu lại phòng của nó. <b>Nhớ nhé: phần cứng phát hiện, HĐH xử lý.</b></p>
+      <p class="en-only" lang="en">The OS installs exception handlers at boot time via privileged instructions. When a process accesses memory out of bounds, the CPU raises an exception and the OS's usual reaction is one of "hostility": terminate the offending process.<span class="cite"><a href="#ref-1">1</a></span> In Figure 15.5, process A runs and every translation is done by hardware with no OS intervention; after a timer interrupt, B runs and executes an out-of-bounds "bad load" — at that point the OS steps in, terminates B, frees B's memory and removes B's entry from the process table.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lý giải: không có bảo vệ, tiến trình có thể ghi đè bảng trap và chiếm toàn bộ hệ thống — vì thế bảo vệ là một trong những mục tiêu quan trọng nhất của HĐH.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình bị tắt vì "truy cập bộ nhớ trái phép" — đó là chuông báo động đã reo.</span>
+        <span class="en-only" lang="en">The book's rationale: without protection a process could overwrite the trap table and take over the system — which is why protection is among the OS's most important goals.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">internal fragmentation</span>
+      <h3>
+        <span class="standard-copy">Phân mảnh trong — cái giá của khe cố định</span>
+        <span class="easy-only">Phòng rộng mà bỏ trống quá nửa</span>
+        <span class="en-only" lang="en">Internal fragmentation — the price of fixed slots</span>
+      </h3>
+      <p class="standard-copy">Trong Hình 15.2, tiến trình chiếm bộ nhớ vật lý từ 32 KB tới 48 KB, nhưng vì stack và heap đều nhỏ, toàn bộ khoảng giữa chúng bị bỏ phí. Sách gọi sự lãng phí bên <i>trong</i> đơn vị đã cấp phát này là <b>phân mảnh trong</b> (<span lang="en">internal fragmentation</span>). Với cách làm hiện tại, dù còn đủ bộ nhớ vật lý cho thêm tiến trình, ta vẫn bị buộc đặt mỗi không gian địa chỉ vào một khe cố định.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi khách được cả một căn phòng 16 KB, nhưng chỉ dùng hai góc (đồ đạc ở đầu phòng và cuối phòng), còn khoảng giữa trống trơn mà không ai khác dùng được. <b>Nhớ nhé: base and bounds an toàn nhưng phí chỗ ở giữa.</b></p>
+      <p class="en-only" lang="en">In Figure 15.2, the process occupies physical memory from 32 KB to 48 KB, but because the stack and heap are small, all the space between them is wasted. The book calls this waste <i>inside</i> the allocated unit <b>internal fragmentation</b>. In the current approach, even if there is enough physical memory for more processes, each address space is restricted to a fixed-sized slot.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chính vì nó mà chương sau tồn tại: phân đoạn, một dạng tổng quát nhẹ của base and bounds, là nỗ lực đầu tiên để dùng bộ nhớ vật lý tốt hơn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Chương 16 (phân đoạn) ra đời để giải bài toán phí chỗ này.</span>
+        <span class="en-only" lang="en">It is why the next chapter exists: segmentation, a slight generalization of base and bounds, is the first attempt to use physical memory better.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Một lối thoát bị gạt đi</span><span class="en-only" lang="en">A rejected workaround</span></h4>
+          <p><span class="vi-only">Chú thích của sách nêu một phương án khác: đặt stack cố định ngay dưới vùng mã và để heap lớn dần phía dưới. Nhưng cách này hạn chế đệ quy và các lời gọi hàm lồng sâu, nên tác giả muốn tránh.<span class="cite"><a href="#ref-1">1</a></span> Thú vị là bài tập mô phỏng của chương lại dùng đúng bố cục "mã, stack nhỏ cố định, heap lớn dần" đó cho đơn giản.<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">A footnote in the book raises an alternative: put a fixed-sized stack right below the code region with a growing heap below that. But this limits recursion and deeply nested calls, so the authors want to avoid it.<span class="cite"><a href="#ref-1">1</a></span> Interestingly, the chapter's simulator homework uses exactly that "code, small fixed stack, growing heap" layout for simplicity.<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Hiệu quả và bảo vệ — đã được</span><span class="en-only" lang="en">Efficiency and protection — achieved</span></h4>
+          <p><span class="vi-only">Tổng kết của sách: base and bounds khá hiệu quả vì chỉ cần thêm chút logic cộng và kiểm, và cho bảo vệ thật sự; mục tiêu còn thiếu là <i>linh hoạt</i> và dùng bộ nhớ tiết kiệm — đúng việc của các cơ chế tiếp theo.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's summary: base and bounds is quite efficient, needing only a little add-and-check logic, and offers real protection; what is still missing is <i>flexibility</i> and frugal memory use — precisely the job of the mechanisms that follow.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Ghép lại, dynamic relocation vẫn đi đúng nếp LDE: HĐH thiết lập phần cứng rồi đứng sang một bên, phần cứng dịch và kiểm mọi tham chiếu, HĐH chỉ quay lại khi có ngắt timer hay ngoại lệ.<span class="cite"><a href="#ref-1">1</a></span> Cơ chế đã đủ nhanh và an toàn; câu hỏi chương sau đặt ra là làm sao bớt phí bộ nhớ.</p>
+    <p class="easy-only">Phần cứng kiểm từng bước, HĐH lo những lúc quan trọng — đó là nếp làm việc đã quen từ phần CPU. Việc còn lại là bớt phí chỗ. <b>Nhớ nhé: cùng một ý tưởng LDE, giờ áp cho bộ nhớ.</b></p>
+    <p class="en-only" lang="en">Put together, dynamic relocation follows the LDE pattern exactly: the OS sets up the hardware and steps aside, the hardware translates and checks every reference, and the OS returns only on a timer interrupt or an exception.<span class="cite"><a href="#ref-1">1</a></span> The mechanism is fast and safe enough; the question the next chapter takes up is how to waste less memory.</p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“HĐH dịch từng địa chỉ bằng phần mềm”</span>
+          <span class="en-only" lang="en">“The OS translates each address in software”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mỗi lần chương trình đọc hay ghi bộ nhớ, HĐH chạy để tính địa chỉ thật.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> <i>phần cứng</i> dịch từng tham chiếu; HĐH chỉ thiết lập base/bounds và can thiệp ở các mốc then chốt. Trong Hình 15.5, A chạy mà không cần HĐH dịch hộ lần nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> every time a program reads or writes memory, the OS runs to compute the real address.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the <i>hardware</i> translates each reference; the OS only sets base/bounds and steps in at key junctures. In Figure 15.5, A runs without the OS translating a single access.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Loader viết lại địa chỉ là đủ an toàn”</span>
+          <span class="en-only" lang="en">“A rewriting loader is safe enough”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> dời tĩnh và dời động chỉ khác nhau về tốc độ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> dời tĩnh không có <b>bảo vệ</b> — tiến trình vẫn sinh được địa chỉ chạm vào bộ nhớ người khác — và khó dời lại; bounds do phần cứng kiểm mới là hàng rào thật.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> static and dynamic relocation differ only in speed.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> static relocation gives no <b>protection</b> — a process can still generate addresses into others' memory — and is hard to redo; a hardware-checked bounds is the real fence.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Base and bounds dùng bộ nhớ tiết kiệm”</span>
+          <span class="en-only" lang="en">“Base and bounds uses memory frugally”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mỗi tiến trình chỉ chiếm đúng phần bộ nhớ nó dùng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> cả khe liền mạch được cấp, kể cả khoảng trống lớn giữa heap và stack — đó là phân mảnh trong, lý do sách chuyển sang phân đoạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> each process occupies only the memory it actually uses.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the whole contiguous slot is allocated, including the big gap between heap and stack — internal fragmentation, the reason the book moves on to segmentation.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm dịch địa chỉ</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped address translation</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm cơ chế base and bounds và cách phần cứng với HĐH chia việc — nền cho Chương 16 về phân đoạn.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này. <b>Nhớ nhé: tự làm phép tính trước khi xem lại bài.</b></p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp base and bounds and how hardware and OS split the work — the groundwork for Chapter 16 on segmentation.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Không gian địa chỉ 4 KB nạp ở 16 KB: dịch các địa chỉ ảo 0, 1 KB, 3000 và 4400.</p>
+        <p class="deep-only">Gợi ý sâu hơn: nếu bounds được định nghĩa theo cách "địa chỉ vật lý điểm cuối", thứ tự kiểm và cộng thay đổi thế nào?</p>
+      </li>
+      <li>
+        <p>Vì sao lệnh đổi base/bounds phải là lệnh đặc quyền? Điều gì xảy ra nếu tiến trình người dùng cố thực hiện chúng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: liệt kê đủ sáu yêu cầu phần cứng của dynamic relocation.</p>
+      </li>
+      <li>
+        <p>Khi chuyển ngữ cảnh, HĐH phải làm gì với cặp base/bounds, và nó lưu chúng ở đâu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: mô tả ba bước để dời không gian địa chỉ của một tiến trình đang dừng.</p>
+      </li>
+      <li>
+        <p>Dời tĩnh bằng loader khác dời động ở những điểm nào, và vì sao dời tĩnh không cho bảo vệ?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trong dòng thời gian Hình 15.5, những bước nào diễn ra mà không cần HĐH?</p>
+      </li>
+      <li>
+        <p>Phân mảnh trong là gì trong base and bounds, và vì sao nó phát sinh?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao đặt stack cố định dưới vùng mã không phải là lời giải tốt?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Nhà bắt đầu ở 16 KB và rộng 4 KB: địa chỉ 3000 thành địa chỉ thật nào?</p></li>
+      <li><p>Vì sao chương trình bình thường không được tự sửa base và bounds?</p></li>
+      <li><p>Khi máy đổi từ chương trình A sang B, HĐH phải làm gì với hai con số đó?</p></li>
+      <li><p>Vì sao "in sẵn số phòng thật" vào chương trình là không an toàn?</p></li>
+      <li><p>Vì sao base and bounds lại phí chỗ?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>A 4 KB address space loaded at 16 KB: translate virtual addresses 0, 1 KB, 3000 and 4400.</p></li>
+      <li><p>Why must the instructions that change base/bounds be privileged? What happens if a user process tries them?</p></li>
+      <li><p>On a context switch, what must the OS do with the base/bounds pair, and where does it keep them?</p></li>
+      <li><p>How does loader-based static relocation differ from dynamic relocation, and why does it give no protection?</p></li>
+      <li><p>What is internal fragmentation under base and bounds, and why does it arise?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Dịch địa chỉ là <span class="closing-accent">LDE áp cho bộ nhớ</span>: phần cứng chen vào mọi tham chiếu, kiểm với bounds rồi cộng base, để mỗi tiến trình giữ được <span class="closing-accent">ảo ảnh bộ nhớ riêng</span> mà không hay mình đã bị dời; HĐH chỉ ra tay khi cấp chỗ, chuyển ngữ cảnh hay xử lý ngoại lệ. Base and bounds cho ta hiệu quả và bảo vệ — nhưng trả giá bằng <span class="closing-accent">phân mảnh trong</span>, và đó là cánh cửa dẫn sang phân đoạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phần cứng <span class="closing-accent">đổi số phòng</span> cho từng chuyến đi và <span class="closing-accent">dựng rào</span> quanh mỗi chương trình; HĐH chỉ ra mặt lúc quan trọng. Cách đầu tiên này an toàn và nhanh, nhưng <span class="closing-accent">phí chỗ</span>. <b>Nhớ nhé: base để dời, bounds để rào, HĐH để giữ luật.</b></p>
+    <p class="en-only" lang="en">Address translation is <span class="closing-accent">LDE applied to memory</span>: hardware interposes on every reference, checking bounds and adding base, so each process keeps its <span class="closing-accent">private-memory illusion</span> without knowing it was moved; the OS acts only to allocate, context-switch or handle exceptions. Base and bounds gives efficiency and protection — at the cost of <span class="closing-accent">internal fragmentation</span>, the door that leads to segmentation.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-13-the-abstraction-address-spaces.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 13 · Trừu tượng: Không gian địa chỉ</span>
+    <span class="nav-title en-only" lang="en">Chapter 13 · The Abstraction: Address Spaces</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-16-segmentation.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 16 · Phân đoạn</span>
+    <span class="nav-title en-only" lang="en">Chapter 16 · Segmentation</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 15, “Mechanism: Address Translation”, trang 141–154; bản PDF từng chương công khai miễn phí trên trang của sách.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 15, “Mechanism: Address Translation”, pp. 141–154; each chapter is freely available as a PDF on the book's site.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (khách sạn, số phòng, hàng rào…) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (hotel, room numbers, fences…) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 15 “Mechanism: Address Translation”, pp. 141–154 (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's home page (free online chapters, editions and versions). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Jerome H. Saltzer &amp; Michael D. Schroeder, “The Protection of Information in Computer Systems”, <i>Communications of the ACM</i>, July 1974 (base-and-bound registers appearing between 1957 and 1959; cited by the chapter as [SS74]). — <a href="https://www.cs.virginia.edu/~evans/cs551/saltzer/" target="_blank" rel="noopener noreferrer">cs.virginia.edu/~evans/cs551/saltzer</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Base and bounds”, Wikipedia (base and bounds registers; ICT 1900 “datum and limit” naming). — <a href="https://en.wikipedia.org/wiki/Base_and_bounds" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Base_and_bounds</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“Memory management unit”, Wikipedia (hardware unit translating virtual to physical addresses). — <a href="https://en.wikipedia.org/wiki/Memory_management_unit" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Memory_management_unit</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Remzi H. Arpaci-Dusseau, <i>ostep-homework</i>, <code>vm-mechanism</code> — <code>relocation.py</code> simulator and README (base-and-bounds translation exercises; code / fixed stack / heap layout). — <a href="https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/vm-mechanism" target="_blank" rel="noopener noreferrer">github.com/remzi-arpacidusseau/ostep-homework — vm-mechanism</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-13-the-abstraction-address-spaces.html">chapter 13</a>
+      <a href="chapter-16-segmentation.html">chapter 16</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

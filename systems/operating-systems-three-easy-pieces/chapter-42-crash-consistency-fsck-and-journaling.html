@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 42 · Nhất quán khi sập: FSCK và Journaling — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 42 “Crash Consistency: FSCK and Journaling” trong Operating Systems: Three Easy Pieces (Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, bản 1.00, 2018): bài toán nhất quán khi sập qua ví dụ nối thêm một khối, trình kiểm tra hệ thống tệp fsck và vì sao nó quá chậm, journaling (ghi nhật ký trước) với TxB/TxE, commit, checkpoint, phục hồi redo và nhật ký vòng, journaling siêu dữ liệu có thứ tự, bản ghi thu hồi, cùng soft updates, copy-on-write và con trỏ ngược. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.42";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 42 · Crash Consistency: FSCK and Journaling</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 42 · Nhất quán khi sập — FSCK và Journaling</span>
+      <span class="en-only" lang="en">Chapter 42 · Crash Consistency: FSCK and Journaling</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Khi máy sập giữa lúc đang ghi: giữ cho cấu trúc trên đĩa luôn nhất quán</span>
+      <span class="easy-only">Mất điện đúng lúc đang ghi — làm sao ổ đĩa không bị rối?</span>
+      <span class="en-only" lang="en">When the machine dies mid-update: keeping on-disk structures consistent</span>
+    </h1>
+
+    <p class="standard-copy">Khác với hầu hết cấu trúc dữ liệu nằm trong bộ nhớ của một chương trình đang chạy, cấu trúc dữ liệu của hệ thống tệp phải <b>bền vững</b> (<span lang="en">persist</span>): chúng phải sống sót lâu dài trên những thiết bị giữ được dữ liệu khi mất điện, như ổ cứng hay SSD dùng Flash. Vậy chuyện gì xảy ra nếu, ngay giữa lúc đang cập nhật các cấu trúc trên đĩa, có ai vấp phải dây điện, hoặc hệ điều hành gặp lỗi và sập? Hai tác giả gọi đó là <b>bài toán nhất quán khi sập</b> (<span lang="en">crash-consistency problem</span>), và nêu câu hỏi trung tâm: vì máy có thể sập hay mất điện giữa <i>bất kỳ</i> hai lần ghi nào, làm sao bảo đảm ảnh hệ thống tệp trên đĩa vẫn ở một trạng thái hợp lý?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung bạn ghi sổ chi tiêu: phải sửa ba chỗ — trang mục lục, trang số dư, và dán hoá đơn mới. Đang sửa dở chỗ thứ hai thì cúp điện, tối om. Sáng hôm sau mở sổ ra, các trang nói những điều không khớp nhau. Hệ thống tệp gặp đúng chuyện này mỗi lần máy sập giữa chừng. <b>Nhớ nhé: sửa nhiều chỗ mà bị ngắt giữa chừng thì cuốn sổ sẽ "tự mâu thuẫn".</b></p>
+    <p class="en-only" lang="en">Unlike most data structures — those in the memory of a running program, say — file-system data structures must <b>persist</b>: they must survive over the long haul on devices that retain data despite power loss, such as hard disks or flash-based SSDs. So what happens if, right in the middle of updating on-disk structures, someone trips over the power cord, or the operating system hits a bug and crashes? The authors call this the <b>crash-consistency problem</b>, and state the crux: since the system may crash or lose power between <i>any</i> two writes, how do we ensure the file system keeps its on-disk image in a reasonable state?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Chương này dựng trên hệ thống tệp đơn giản của chương 40 — siêu khối, bitmap inode, bitmap dữ liệu, bảng inode và vùng dữ liệu.<span class="cite"><a href="#ref-3">3</a></span> Lộ trình của chương đi từ cách tiếp cận cũ là <b>fsck</b> (trình kiểm tra hệ thống tệp) sang <b>journaling</b> (còn gọi là <span lang="en">write-ahead logging</span>) — kỹ thuật thêm một chút chi phí cho mỗi lần ghi nhưng phục hồi nhanh hơn nhiều sau sự cố — và lấy Linux ext3 làm hình mẫu cho các "hương vị" journaling khác nhau.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This chapter builds on the simple file system of Chapter 40 — superblock, inode bitmap, data bitmap, inode table and data region.<span class="cite"><a href="#ref-3">3</a></span> Its route runs from the older approach, <b>fsck</b> (the file system checker), to <b>journaling</b> (also known as write-ahead logging) — a technique that adds a little overhead to each write but recovers far more quickly from crashes — using Linux ext3 as the model for journaling's different flavours.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> vì đĩa chỉ hoàn tất mỗi lần một yêu cầu ghi, một thao tác chạm tới nhiều cấu trúc có thể bị sập cắt ngang và để lại ảnh đĩa mâu thuẫn; cách cũ — <b>fsck</b> — cứ để mâu thuẫn xảy ra rồi quét cả đĩa để sửa, đúng nhưng quá chậm; <b>journaling</b> ghi trước một "ghi chú" vào nhật ký để khi phục hồi chỉ cần đọc lại nhật ký, kéo thời gian phục hồi từ O(kích thước ổ) xuống O(kích thước nhật ký) — và dạng phổ biến nhất là <b>journaling siêu dữ liệu có thứ tự</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> cách cũ là sau sự cố lục tung cả nhà để tìm chỗ sai (fsck). Cách mới là trước khi sửa sổ, ghi một tờ nhắc việc "tôi sắp sửa trang này, trang kia" (journaling) — sập thì chỉ cần đọc tờ nhắc mà làm lại. <b>Nhớ nhé: ghi nhắc việc trước, làm sau — sập thì đọc lại tờ nhắc.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> because the disk commits only one write at a time, an operation that touches several structures can be cut short by a crash, leaving an inconsistent on-disk image; the old answer — <b>fsck</b> — lets inconsistency happen and then scans the whole disk to repair it, which works but is too slow; <b>journaling</b> first writes a "note" to a log so that recovery only has to replay the log, reducing recovery time from O(size-of-the-disk-volume) to O(size-of-the-log) — and its most common form is <b>ordered metadata journaling</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: bài toán nhất quán khi sập ở trung tâm; ba lời giải xoay quanh nó — fsck sửa sau khi khởi động lại, journaling ghi ghi chú vào nhật ký trước khi ghi đè, và các cách khác như soft updates, copy-on-write, con trỏ ngược. Diagram: the crash-consistency problem at the centre; three solutions around it — fsck repairs after reboot, journaling writes a note to a log before overwriting, and other approaches such as soft updates, copy-on-write, and back pointers.">
+    <div class="core">
+      <b>crash consistency</b>
+      <small class="standard-copy">Sập có thể xảy ra giữa hai lần ghi bất kỳ — ảnh đĩa chỉ được cập nhật một phần</small>
+      <small class="easy-only">Cúp điện khi sổ mới sửa được một nửa</small>
+      <small class="en-only" lang="en">A crash can strike between any two writes — the on-disk image is only partly updated</small>
+    </div>
+
+    <div class="node">
+      <b>fsck · sửa sau</b>
+      <small class="standard-copy">Để mâu thuẫn xảy ra, quét toàn đĩa lúc khởi động lại để sửa siêu dữ liệu</small>
+      <small class="easy-only">Lục tung cả nhà tìm chỗ sai</small>
+      <small class="en-only" lang="en">Let inconsistencies happen; scan the whole disk at reboot to fix metadata</small>
+    </div>
+
+    <div class="node">
+      <b>journaling · ghi trước</b>
+      <small class="standard-copy">Ghi giao dịch TxB … TxE vào nhật ký, commit, rồi mới checkpoint về chỗ thật</small>
+      <small class="easy-only">Viết tờ nhắc việc trước khi sửa sổ</small>
+      <small class="en-only" lang="en">Write the TxB … TxE transaction to the log, commit, then checkpoint in place</small>
+    </div>
+
+    <div class="node">
+      <b>soft updates · COW · BBC</b>
+      <small class="standard-copy">Sắp thứ tự mọi lần ghi, không bao giờ ghi đè tại chỗ, hoặc thêm con trỏ ngược</small>
+      <small class="easy-only">Những cách khác để không bao giờ rối</small>
+      <small class="en-only" lang="en">Order every write, never overwrite in place, or add back pointers</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#crash-problem">
+    <span>01</span>
+    <b class="standard-copy">Bài toán: ba lần ghi, một cú sập</b>
+    <b class="easy-only">Sửa sổ dở dang thì sao</b>
+    <b class="en-only" lang="en">The problem: three writes, one crash</b>
+  </a>
+  <a href="#fsck-checker">
+    <span>02</span>
+    <b class="standard-copy">Lời giải 1: trình kiểm tra hệ thống tệp fsck</b>
+    <b class="easy-only">Lục tung cả nhà để sửa</b>
+    <b class="en-only" lang="en">Solution 1: the file system checker, fsck</b>
+  </a>
+  <a href="#journaling-wal">
+    <span>03</span>
+    <b class="standard-copy">Lời giải 2: journaling (ghi nhật ký trước) và các cách khác</b>
+    <b class="easy-only">Viết tờ nhắc việc trước khi sửa</b>
+    <b class="en-only" lang="en">Solution 2: journaling (write-ahead logging) and other approaches</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="crash-problem" aria-labelledby="crash-problem-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="crash-problem-title">
+      <span class="standard-copy">Bài toán nhất quán khi sập: một thao tác, nhiều lần ghi</span>
+      <span class="easy-only">Một việc cần sửa ba chỗ — mà điện có thể tắt bất cứ lúc nào</span>
+      <span class="en-only" lang="en">The crash-consistency problem: one operation, many writes</span>
+    </h2>
+    <p class="standard-copy">Bài toán dễ hiểu đến bất ngờ. Giả sử để hoàn tất một thao tác, ta phải cập nhật hai cấu trúc trên đĩa là A và B. Vì đĩa chỉ phục vụ mỗi lần một yêu cầu, một trong hai sẽ tới đĩa trước. Nếu hệ thống sập hoặc mất điện ngay sau khi lần ghi đầu hoàn tất, cấu trúc trên đĩa bị bỏ lại trong một trạng thái <b>không nhất quán</b> (<span lang="en">inconsistent</span>). Điều ta muốn là chuyển hệ thống tệp từ một trạng thái nhất quán sang trạng thái nhất quán kế tiếp một cách <b>nguyên tử</b> (<span lang="en">atomically</span>) — nhưng đĩa chỉ commit mỗi lần một lần ghi, nên không làm thế dễ dàng được.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đĩa giống một người thư ký chỉ có một cây bút: mỗi lúc chỉ viết được một trang. Muốn sửa ba trang thì phải viết lần lượt. Cúp điện giữa chừng thì có trang đã sửa, có trang chưa. <b>Nhớ nhé: đĩa ghi từng cái một, nên "sửa tất cả cùng lúc" là điều không có sẵn.</b></p>
+    <p class="en-only" lang="en">The problem is surprisingly simple. Suppose that to complete an operation we must update two on-disk structures, A and B. Because the disk services only one request at a time, one of them will reach the disk first. If the system crashes or loses power right after that first write completes, the on-disk structure is left in an <b>inconsistent</b> state. What we would like is to move the file system from one consistent state to the next <b>atomically</b> — but the disk commits only one write at a time, so we cannot do that easily.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Bài toán nhất quán khi sập</b> (sách nói cũng có thể gọi là <span lang="en">consistent-update problem</span>) là bài toán cập nhật các cấu trúc dữ liệu bền vững trên đĩa sao cho, dù sập hay mất điện xảy ra ở thời điểm tuỳ ý giữa các lần ghi, hệ thống khởi động lại vẫn có thể gắn (<span lang="en">mount</span>) hệ thống tệp ở một trạng thái hợp lý.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Làm sao để cuốn sổ không bao giờ ở tình trạng "nói một đằng, làm một nẻo", dù cúp điện vào lúc nào. <b>Nhớ nhé: mục tiêu là sau sự cố, sổ vẫn phải khớp với chính nó.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>crash-consistency problem</b> (the book notes it could also be called the consistent-update problem) is how to update persistent on-disk data structures so that, whatever arbitrary point between writes a crash or power loss strikes, the rebooted system can still mount the file system in a reasonable state.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">nối thêm 1 khối vào tệp = 3 lần ghi<br>&nbsp;&nbsp;I[v2] · B[v2] · Db<br><br>chỉ 1 lần thành công → 3 kịch bản<br>đúng 2 lần thành công → 3 kịch bản<br><br>hậu quả: mâu thuẫn · rò rỉ chỗ · dữ liệu rác</p>
+      <p class="easy-only">sửa mục lục · sửa số dư · dán hoá đơn<br>cúp điện giữa chừng → sổ tự mâu thuẫn</p>
+      <p class="en-only" lang="en">append 1 block to a file = 3 writes<br>&nbsp;&nbsp;I[v2] · B[v2] · Db<br><br>only 1 succeeds → 3 scenarios<br>exactly 2 succeed → 3 scenarios<br><br>outcomes: inconsistency · space leak · garbage data</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">the append workload</span>
+      <h3>
+        <span class="standard-copy">Ví dụ nối thêm một khối — ba cấu trúc phải đổi cùng lúc</span>
+        <span class="easy-only">Thêm một trang vào tệp nghĩa là phải sửa ba chỗ</span>
+        <span class="en-only" lang="en">The append example — three structures that must change together</span>
+      </h3>
+      <p class="standard-copy">Sách dùng một hệ thống tệp tí hon: bitmap inode 8 bit, bitmap dữ liệu 8 bit, 8 inode (đánh số 0–7, trải trên bốn khối) và 8 khối dữ liệu. Ban đầu chỉ inode số 2 được cấp phát, trỏ tới khối dữ liệu số 4 (gọi là Da). Khối lượng công việc là nối thêm <i>một</i> khối 4KB vào tệp đó: mở tệp, <code>lseek()</code> tới cuối, gọi một lần <code>write()</code>, rồi đóng. Muốn vậy phải ghi ba cấu trúc: inode mới I[v2] (kích thước tăng lên 2, con trỏ thứ hai trỏ tới khối 5), bitmap dữ liệu mới B[v2] (<code>00001100</code>), và chính khối dữ liệu mới Db.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn thêm một trang ghi chép vào cuối một tệp. Nghe thì là một việc, nhưng máy phải sửa ba thứ: thẻ thông tin của tệp (giờ dài hai trang, trang hai nằm ở ô số 5), bảng đánh dấu ô nào đã có người dùng, và chính trang ghi chép mới. <b>Nhớ nhé: một việc nhỏ với bạn có thể là ba lần ghi với đĩa.</b></p>
+      <p class="en-only" lang="en">The book uses a tiny file system: an 8-bit inode bitmap, an 8-bit data bitmap, 8 inodes (numbered 0–7, spread across four blocks) and 8 data blocks. Initially only inode 2 is allocated, pointing at data block 4 (called Da). The workload appends <i>one</i> 4KB block to that file: open it, <code>lseek()</code> to the end, issue a single <code>write()</code>, then close. That requires writing three structures: a new inode I[v2] (size now 2, second pointer to block 5), a new data bitmap B[v2] (<code>00001100</code>), and the new data block Db itself.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lệnh <code>write()</code> trả về không có nghĩa dữ liệu đã nằm trên đĩa: sách lưu ý inode, bitmap và dữ liệu "bẩn" thường nằm trong <span lang="en">page cache</span> hay <span lang="en">buffer cache</span> một lúc, rồi hệ thống tệp mới phát lệnh ghi — sách lấy ví dụ sau chừng 5 hay 30 giây.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bấm "lưu" xong chưa chắc dữ liệu đã xuống đĩa — máy thường giữ tạm trong bộ nhớ vài giây rồi mới ghi.</span>
+        <span class="en-only" lang="en">A returning <code>write()</code> does not mean the data is on disk: the book notes that the dirty inode, bitmap and data usually sit in the page cache or buffer cache for a while before the file system issues the writes — after, say, 5 or 30 seconds in the book's example.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">single-write crash scenarios</span>
+      <h3>
+        <span class="standard-copy">Chỉ một lần ghi thành công — ba kết cục rất khác nhau</span>
+        <span class="easy-only">Chỉ kịp sửa một chỗ — có lúc vô hại, có lúc hỏng</span>
+        <span class="en-only" lang="en">Only one write succeeds — three very different outcomes</span>
+      </h3>
+      <p class="standard-copy">Nếu chỉ <b>Db</b> xuống đĩa: dữ liệu nằm đó nhưng không inode nào trỏ tới, không bitmap nào đánh dấu — như thể lần ghi chưa từng xảy ra; với hệ thống tệp, đây không phải vấn đề (dù người dùng thì vừa mất dữ liệu). Nếu chỉ <b>I[v2]</b> xuống đĩa: inode trỏ tới khối 5 mà Db chưa từng được ghi vào, nên tin con trỏ ấy là đọc phải <b>dữ liệu rác</b>; hơn nữa bitmap nói khối 5 còn trống trong khi inode nói nó đã dùng — một <b>mâu thuẫn hệ thống tệp</b>. Nếu chỉ <b>B[v2]</b> xuống đĩa: bitmap nói khối 5 đã cấp phát nhưng không inode nào trỏ tới — không xử lý thì thành <b>rò rỉ chỗ</b> (<span lang="en">space leak</span>), khối 5 không bao giờ được dùng nữa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chỉ kịp dán hoá đơn mà chưa sửa mục lục: như chưa làm gì, chỉ mất tờ hoá đơn. Chỉ kịp sửa mục lục: mục lục chỉ tới một trang trống trơn hoặc toàn chữ cũ. Chỉ kịp đánh dấu "ô này đã dùng": ô đó bị giữ chỗ mãi mà chẳng ai dùng. <b>Nhớ nhé: thiếu một mảnh có thể vô hại, có thể đọc ra rác, có thể mất chỗ vĩnh viễn.</b></p>
+      <p class="en-only" lang="en">If only <b>Db</b> reaches disk: the data is there but no inode points to it and no bitmap marks it — as if the write never happened; for the file system this is no problem at all (though the user just lost data). If only <b>I[v2]</b> reaches disk: the inode points to block 5 where Db was never written, so trusting that pointer means reading <b>garbage</b>; worse, the bitmap says block 5 is free while the inode says it is in use — a <b>file-system inconsistency</b>. If only <b>B[v2]</b> reaches disk: the bitmap says block 5 is allocated but no inode points to it — left unresolved, that is a <b>space leak</b>, block 5 never used again.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ba hậu quả — mâu thuẫn trong cấu trúc dữ liệu, rò rỉ chỗ, và trả dữ liệu rác cho người dùng — là danh sách sách đúc kết từ các kịch bản này; mọi lời giải ở phần sau đều được đo bằng việc chúng chặn được hậu quả nào.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Ba kiểu hỏng: sổ tự mâu thuẫn, ô bị giữ chỗ vô ích, và đọc ra chữ linh tinh.</span>
+        <span class="en-only" lang="en">The three outcomes — inconsistent data structures, space leaks, and garbage returned to a user — are the list the book distils from these scenarios; every later solution is measured by which of them it prevents.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">two-write crash scenarios</span>
+      <h3>
+        <span class="standard-copy">Hai lần ghi thành công — "nhất quán" chưa chắc đã "đúng"</span>
+        <span class="easy-only">Kịp sửa hai chỗ — vẫn có thể sai</span>
+        <span class="en-only" lang="en">Two writes succeed — "consistent" is not the same as "correct"</span>
+      </h3>
+      <p class="standard-copy">Ba kịch bản còn lại là hai lần ghi thành công, lần cuối thất bại. <b>I[v2] + B[v2]</b>, thiếu Db: siêu dữ liệu hoàn toàn nhất quán — inode trỏ tới khối 5, bitmap nói 5 đang dùng — nhưng khối 5 lại chứa rác. <b>I[v2] + Db</b>, thiếu B[v2]: inode trỏ đúng dữ liệu nhưng mâu thuẫn với bitmap cũ. <b>B[v2] + Db</b>, thiếu I[v2]: khối đã ghi và bitmap đánh dấu đang dùng, nhưng không ai biết nó thuộc tệp nào, vì không inode nào trỏ tới.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Kịp sửa mục lục và đánh dấu ô, mà chưa kịp dán hoá đơn: sổ trông rất gọn gàng, nhưng trang được chỉ tới lại trống. Đó là kiểu lỗi khó thấy nhất — mọi thứ có vẻ ổn. <b>Nhớ nhé: sổ khớp với chính nó chưa chắc đã ghi đúng điều bạn muốn.</b></p>
+      <p class="en-only" lang="en">The remaining three scenarios have two writes succeed and the last fail. <b>I[v2] + B[v2]</b>, no Db: the metadata is completely consistent — the inode points to block 5, the bitmap says 5 is in use — yet block 5 holds garbage. <b>I[v2] + Db</b>, no B[v2]: the inode points at the right data but disagrees with the old bitmap. <b>B[v2] + Db</b>, no I[v2]: the block is written and the bitmap marks it used, but there is no telling which file it belongs to, since no inode points to it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trường hợp "siêu dữ liệu nhất quán nhưng trỏ tới rác" sẽ trở lại hai lần: fsck không sửa được nó, và journaling siêu dữ liệu phải sắp thứ tự lần ghi dữ liệu để chặn đúng nó.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Kiểu lỗi "trông gọn mà trang trống" sẽ quay lại khi bàn về cách sửa — nó là kẻ khó bắt nhất.</span>
+        <span class="en-only" lang="en">The "metadata consistent but pointing at garbage" case returns twice: fsck cannot fix it, and metadata journaling must order the data write precisely to prevent it.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao không chỉ ghi cho "đúng thứ tự"?</span><span class="en-only" lang="en">Why not just write "in the right order"?</span></h4>
+          <p><span class="vi-only">Sáu kịch bản cho thấy mỗi thứ tự đều có một điểm cắt nguy hiểm. Ghi Db trước là an toàn nhất cho siêu dữ liệu (chỉ Db thì như chưa có gì) — đây chính là mầm của quy tắc "ghi đối tượng được trỏ tới trước đối tượng trỏ tới nó" mà chương sẽ nêu ở phần journaling có thứ tự và soft updates. Nhưng giữa I[v2] và B[v2] thì thứ tự nào cũng để lại mâu thuẫn nếu bị cắt ở giữa; cần một cơ chế khác để biến chúng thành một khối nguyên tử.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The six scenarios show every order has a dangerous cut point. Writing Db first is safest for metadata (Db alone is as if nothing happened) — the seed of the rule "write the pointed-to object before the object that points to it" that the chapter states for ordered journaling and soft updates. But between I[v2] and B[v2], either order leaves an inconsistency if cut in the middle; something else is needed to make them one atomic unit.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đĩa có "nói dối" về thứ tự không?</span><span class="en-only" lang="en">Does the disk "lie" about order?</span></h4>
+          <p><span class="vi-only">Khung bên lề "Forcing Writes To Disk" giải thích: ngày xưa muốn A tới đĩa trước B chỉ cần ghi A, chờ ngắt báo xong, rồi ghi B. Nhưng đĩa có bộ đệm ghi (<span lang="en">write buffering</span>, đôi khi gọi là <span lang="en">immediate reporting</span>) báo "xong" ngay khi dữ liệu mới vào bộ nhớ đệm của đĩa, nên thứ tự không còn được giữ. Cách xử lý: tắt bộ đệm ghi, hoặc phát <b>rào ghi</b> (<span lang="en">write barrier</span>). Sách dẫn nghiên cứu cho thấy một số nhà sản xuất cố ý phớt lờ yêu cầu rào để đĩa trông "nhanh hơn", và mượn lời Kahan: cái nhanh hầu như luôn thắng cái chậm, kể cả khi cái nhanh sai.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu ext4 hiện ghi rằng ext4 bật rào ghi theo mặc định, còn ext3 thì không (tại thời điểm viết trang này).<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The "Forcing Writes To Disk" aside explains: in olden times, getting A to disk before B meant writing A, waiting for the completion interrupt, then writing B. But disks with write buffering (sometimes called immediate reporting) report "done" as soon as data is in the disk's memory cache, so ordering is no longer preserved. The fixes: disable write buffering, or issue explicit <b>write barriers</b>. The book cites research showing some manufacturers deliberately ignore barrier requests so disks seem "faster", and borrows Kahan's line that the fast almost always beats out the slow, even if the fast is wrong.<span class="cite"><a href="#ref-1">1</a></span> The current ext4 documentation states that ext4 enables write barriers by default while ext3 does not (at the time of writing this page).<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã thấy rõ bài toán. Cách đầu tiên người ta thử rất "lười": đừng cố ngăn mâu thuẫn — cứ để nó xảy ra, rồi khi khởi động lại thì đi tìm và sửa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Biết sổ có thể rối rồi. Cách đơn giản nhất: kệ nó, sáng mai rà lại cả cuốn mà sửa. <b>Nhớ nhé: đó là cách của fsck.</b></p>
+    <p class="en-only" lang="en">The problem is now clear. The first approach people tried was "lazy": do not try to prevent inconsistency — let it happen, then find and fix it on reboot.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="fsck-checker" aria-labelledby="fsck-checker-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="fsck-checker-title">
+      <span class="standard-copy">fsck: để mâu thuẫn xảy ra, rồi quét cả đĩa mà sửa</span>
+      <span class="easy-only">Rà lại cả cuốn sổ sau mỗi lần cúp điện</span>
+      <span class="en-only" lang="en">fsck: let inconsistencies happen, then scan the whole disk to fix them</span>
+    </h2>
+    <p class="standard-copy">Các hệ thống tệp đời đầu chọn cách đơn giản: để mâu thuẫn xảy ra rồi sửa sau, khi khởi động lại. Ví dụ kinh điển của cách tiếp cận "lười" này là <b>fsck</b> — công cụ <span lang="en">UNIX</span> tìm và sửa các mâu thuẫn; các hệ khác cũng có công cụ tương tự. fsck chạy <i>trước</i> khi hệ thống tệp được gắn và mở cho người dùng, giả định không có hoạt động nào khác trên hệ thống tệp trong lúc nó chạy. Mục tiêu thực sự duy nhất của nó là bảo đảm <b>siêu dữ liệu nhất quán nội tại</b> — nó không sửa được mọi thứ, chẳng hạn trường hợp hệ thống tệp trông nhất quán nhưng inode trỏ tới rác.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">fsck là người kiểm tra sổ sách: mỗi sáng sau sự cố, anh ta lật từng trang, so mục lục với các trang, so bảng đánh dấu với thực tế, chỗ nào không khớp thì sửa cho khớp. Nhưng anh ta không biết bạn <i>định</i> viết gì — trang trống mà mục lục chỉ tới thì anh ta vẫn thấy "hợp lệ". <b>Nhớ nhé: fsck làm sổ khớp lại, không làm dữ liệu đúng lại.</b></p>
+    <p class="en-only" lang="en">Early file systems took a simple approach: let inconsistencies happen and fix them later, when rebooting. The classic example of this "lazy" approach is <b>fsck</b> — a UNIX tool for finding and repairing such inconsistencies; similar tools exist on other systems. fsck runs <i>before</i> the file system is mounted and made available, assuming no other file-system activity while it runs. Its only real goal is to make sure the <b>metadata is internally consistent</b> — it cannot fix everything, for instance the case where the file system looks consistent but the inode points to garbage.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>fsck</b> (<span lang="en">file system checker</span>) là chương trình chạy qua nhiều pha — theo tóm tắt trong bài của McKusick và Kowalski — để dựng lại một bức tranh nhất quán về siêu dữ liệu từ chính nội dung trên đĩa, và khi có mâu thuẫn giữa bitmap và inode thì <b>tin inode</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> fsck đếm lại mọi thứ từ đầu, rồi sửa các bảng tổng hợp cho khớp với những gì nó đếm được. <b>Nhớ nhé: khi bảng đánh dấu và thẻ tệp cãi nhau, fsck nghe thẻ tệp.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>fsck</b> (the file system checker) runs in a number of phases — as summarised in McKusick and Kowalski's paper — to rebuild a consistent picture of the metadata from what is actually on disk, and when bitmaps and inodes disagree it <b>trusts the inodes</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">siêu khối → khối trống → trạng thái inode<br>→ số liên kết → con trỏ trùng<br>→ con trỏ hỏng → kiểm tra thư mục<br><br>chi phí ∝ kích thước cả ổ đĩa</p>
+      <p class="easy-only">lật từng trang · đếm lại · sửa cho khớp<br>sổ càng dày → càng lâu</p>
+      <p class="en-only" lang="en">superblock → free blocks → inode state<br>→ inode links → duplicates<br>→ bad blocks → directory checks<br><br>cost ∝ size of the whole volume</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">superblock &amp; free blocks</span>
+      <h3>
+        <span class="standard-copy">Siêu khối và khối trống — dựng lại bitmap bằng cách tin inode</span>
+        <span class="easy-only">Đếm lại ô nào đang có người dùng</span>
+        <span class="en-only" lang="en">Superblock and free blocks — rebuilding bitmaps by trusting inodes</span>
+      </h3>
+      <p class="standard-copy">Trước tiên fsck kiểm tra siêu khối có "hợp lý" không, chủ yếu là các phép kiểm tra lành mạnh như kích thước hệ thống tệp phải lớn hơn số khối đã cấp phát; nếu siêu khối đáng ngờ, hệ thống (hoặc quản trị viên) có thể dùng một bản sao dự phòng. Tiếp theo, nó quét inode, khối gián tiếp, khối gián tiếp kép… để biết khối nào đang được cấp phát, rồi dùng hiểu biết đó tạo ra phiên bản <i>đúng</i> của bitmap cấp phát — mâu thuẫn giữa bitmap và inode được giải quyết bằng cách tin inode. Kiểm tra tương tự cũng áp dụng để mọi inode trông như đang dùng đều được đánh dấu trong bitmap inode.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đầu tiên xem trang bìa sổ có ghi gì vô lý không (ví dụ "sổ 100 trang" mà đã dùng 200 trang). Rồi đi qua từng thẻ tệp, ghi lại "ô nào đang thật sự được dùng", và chép đè bảng đánh dấu theo danh sách đó. <b>Nhớ nhé: bảng đánh dấu được làm lại từ thẻ tệp, không phải ngược lại.</b></p>
+      <p class="en-only" lang="en">First, fsck checks that the superblock looks reasonable, mostly with sanity checks such as the file-system size being greater than the number of allocated blocks; if the superblock is suspect, the system (or administrator) may use an alternate copy. Next, it scans the inodes, indirect blocks, double indirect blocks and so on to learn which blocks are allocated, and uses that to produce a <i>correct</i> version of the allocation bitmaps — any bitmap/inode disagreement is resolved by trusting the inodes. A similar check makes sure every inode that looks in use is marked so in the inode bitmap.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Quay lại ví dụ nối khối: kịch bản "chỉ B[v2] được ghi" (rò rỉ chỗ) và "I[v2] + Db, thiếu B[v2]" đều được pha này giải quyết — bitmap được viết lại theo những gì inode thực sự trỏ tới.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Ô bị đánh dấu "đã dùng" mà không ai dùng sẽ được trả lại; ô đang dùng mà chưa đánh dấu sẽ được đánh dấu.</span>
+        <span class="en-only" lang="en">Back to the append example: the "only B[v2] written" scenario (space leak) and "I[v2] + Db, no B[v2]" are both resolved by this phase — the bitmap is rewritten to match what inodes really point to.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">inode state, links, duplicates, bad blocks, directories</span>
+      <h3>
+        <span class="standard-copy">Các pha còn lại — từ số liên kết tới thư mục <code>lost+found</code></span>
+        <span class="easy-only">Thẻ tệp lạc chủ thì đưa vào hộp "đồ thất lạc"</span>
+        <span class="en-only" lang="en">The remaining phases — from link counts to the <code>lost+found</code> directory</span>
+      </h3>
+      <p class="standard-copy">Mỗi inode được kiểm tra hỏng hóc, ví dụ phải có trường kiểu hợp lệ (tệp thường, thư mục, liên kết mềm…); hỏng mà khó sửa thì inode bị xoá và bitmap inode cập nhật theo. fsck duyệt cả cây thư mục từ gốc để tự đếm <b>số liên kết</b> của mỗi tệp và thư mục; lệch với con số trong inode thì thường sửa con số trong inode; inode đã cấp phát mà không thư mục nào trỏ tới thì được chuyển vào thư mục <code>lost+found</code>. Nó còn tìm <b>con trỏ trùng</b> (hai inode trỏ cùng một khối — xoá inode rõ ràng hỏng, hoặc sao khối ra cho mỗi inode một bản), <b>con trỏ hỏng</b> (trỏ ra ngoài phạm vi hợp lệ, như địa chỉ lớn hơn kích thước phân vùng — chỉ còn cách xoá con trỏ), và kiểm tra thư mục: "<code>.</code>" và "<code>..</code>" phải là hai mục đầu, mọi inode được nhắc tới phải đã cấp phát, và không thư mục nào được liên kết tới hơn một lần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">fsck đi từ trang mục lục gốc, lần theo mọi nhánh, đếm xem mỗi tệp được nhắc tới bao nhiêu lần, rồi sửa con số ghi trên thẻ cho đúng. Thẻ tệp nào chẳng thư mục nào nhắc tới thì được đặt vào hộp "đồ thất lạc" (<code>lost+found</code>). Hai thẻ cùng chỉ một ô thì tách ra; thẻ chỉ tới ô không tồn tại thì xoá dòng đó. <b>Nhớ nhé: tệp mồ côi không bị vứt, mà được gửi vào lost+found.</b></p>
+      <p class="en-only" lang="en">Each inode is checked for corruption, e.g. that it has a valid type field (regular file, directory, symbolic link, …); if it is broken in ways not easily fixed, the inode is cleared and the inode bitmap updated. fsck walks the entire directory tree from the root to compute its own <b>link count</b> for every file and directory; on a mismatch it usually fixes the count in the inode; an allocated inode that no directory refers to is moved to the <code>lost+found</code> directory. It also checks for <b>duplicate pointers</b> (two inodes referring to one block — clear an obviously bad inode, or copy the block so each gets its own), <b>bad block pointers</b> (pointing outside the valid range, such as beyond the partition size — all it can do is clear the pointer), and directory integrity: "<code>.</code>" and "<code>..</code>" must be the first entries, every referenced inode must be allocated, and no directory may be linked to more than once.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Phần bài tập của chương dùng trình mô phỏng <code>fsck.py</code>: nó sinh ngẫu nhiên một hệ thống tệp, cấy vào một mâu thuẫn, và hỏi bạn sẽ phát hiện rồi sửa thế nào — mỗi hạt giống (<code>-S</code>) là một loại hỏng khác nhau.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Chương có một trò chơi mô phỏng: máy cố tình làm rối sổ, bạn đóng vai fsck tìm chỗ sai.</span>
+        <span class="en-only" lang="en">The chapter's homework uses the <code>fsck.py</code> simulator: it generates a random file system, injects an inconsistency, and asks how you would detect and repair it — each seed (<code>-S</code>) produces a different kind of corruption.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">fsck phải hiểu tường tận hệ thống tệp</span><span class="en-only" lang="en">fsck needs intimate knowledge of the file system</span></h4>
+          <p><span class="vi-only">fsck không hiểu nội dung tệp người dùng, nhưng thư mục là thông tin có định dạng do chính hệ thống tệp tạo ra, nên nó kiểm tra kỹ được. Cái giá là muốn viết một fsck chạy đúng thì phải hiểu sâu cấu trúc hệ thống tệp, và bảo đảm nó đúng trong mọi trường hợp là việc khó: sách dẫn bài SQCK của chính nhóm tác giả, vốn tìm ra nhiều lỗi và hành vi kỳ quặc trong trình kiểm tra hiện có — hệ quả trực tiếp của độ phức tạp của fsck.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">fsck does not understand the contents of user files, but directories are specifically formatted information created by the file system itself, so it can check them closely. The price is that building a working fsck requires intricate knowledge of the file system, and making it correct in all cases is hard: the book cites the authors' own SQCK paper, which found numerous bugs and odd behaviours in the existing checker — a direct result of fsck's complexity.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa bản 1.00 và bản PDF trực tuyến</span><span class="en-only" lang="en">A difference between v1.00 and the online PDF</span></h4>
+          <p><span class="vi-only">Trong bản 1.00 mà trang này theo, câu giới thiệu fsck dẫn nguồn với khoá <code>[M86]</code>, trong khi danh mục tài liệu cuối chương chỉ có <code>[MK96]</code> (McKusick &amp; Kowalski). Bản PDF trực tuyến hiện tại (v1.10, 11/2023) sửa câu đó thành <code>[MK96]</code>. Nội dung lập luận không đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In v1.00, which this page follows, the sentence introducing fsck cites the key <code>[M86]</code>, while the chapter's bibliography lists only <code>[MK96]</code> (McKusick &amp; Kowalski). The current online PDF (v1.10, November 2023) changes that citation to <code>[MK96]</code>. The argument itself is unchanged.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fsck is too slow</span>
+      <h3>
+        <span class="standard-copy">Vấn đề nền tảng hơn: fsck quá chậm</span>
+        <span class="easy-only">Rơi chìa khoá trong phòng ngủ mà lục cả nhà</span>
+        <span class="en-only" lang="en">The more fundamental problem: fsck is too slow</span>
+      </h3>
+      <p class="standard-copy">Phức tạp chưa phải tất cả; theo sách, fsck có một vấn đề lớn hơn và có lẽ căn bản hơn: <b>quá chậm</b>. Với một ổ rất lớn, quét cả đĩa để tìm mọi khối đã cấp phát và đọc toàn bộ cây thư mục có thể mất nhiều phút hay nhiều giờ; khi dung lượng đĩa tăng và RAID phổ biến, hiệu năng của fsck trở nên không thể chấp nhận. Tiền đề của nó cũng "hơi phi lý": chỉ ba khối được ghi mà phải quét cả đĩa. Sách ví nó như đánh rơi chìa khoá trên sàn phòng ngủ rồi khởi động thuật toán "lục cả nhà tìm chìa", bắt đầu từ tầng hầm, đi qua từng phòng — chạy được, nhưng phí phạm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn đánh rơi chìa khoá trong phòng ngủ. Thay vì nhìn quanh phòng ngủ, bạn lục từ tầng hầm lên, mở mọi tủ trong nhà. Rồi cũng thấy, nhưng mất cả buổi. fsck cũng thế: chỉ hỏng ba chỗ mà đọc cả ổ đĩa. Nhà càng to, càng lâu. <b>Nhớ nhé: cách nào phải đọc cả ổ để sửa vài chỗ thì ổ càng lớn càng tệ.</b></p>
+      <p class="en-only" lang="en">Complexity is not the whole story; the book says fsck has a bigger and perhaps more fundamental problem: it is <b>too slow</b>. On a very large volume, scanning the entire disk to find all allocated blocks and read the whole directory tree may take many minutes or hours; as disks grew and RAIDs spread, fsck's performance became prohibitive. Its premise is also "a tad irrational": just three blocks were written, yet the whole disk is scanned. The book likens it to dropping your keys on the bedroom floor and then starting a search-the-entire-house-for-keys recovery algorithm, beginning in the basement and working through every room — it works, but it is wasteful.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách cũng ghi nhận nỗ lực làm fsck nhanh hơn: bài ffsck của nhóm tác giả mô tả cách tăng tốc fsck một bậc độ lớn, và một số ý tưởng đã vào trình kiểm tra của BSD. Dù vậy, chính vì đĩa và RAID ngày càng lớn, giới nghiên cứu và thực hành đã đi tìm lời giải khác.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Có người đã làm fsck nhanh hơn nhiều, nhưng nhà vẫn cứ to dần — nên người ta tìm cách khác hẳn.</span>
+        <span class="en-only" lang="en">The book also notes efforts to speed fsck up: the authors' ffsck paper describes making fsck an order of magnitude faster, and some of its ideas were incorporated into the BSD checker. Even so, precisely because disks and RAIDs kept growing, researchers and practitioners looked for other solutions.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">fsck đọc là gì?</span><span class="en-only" lang="en">How is "fsck" pronounced?</span></h4>
+          <p><span class="vi-only">Một chú thích của sách ghi ba cách đọc: "eff-ess-see-kay", "eff-ess-check", hoặc — nếu bạn không ưa công cụ này — "eff-suck"; và thêm rằng những người chuyên nghiệp nghiêm túc vẫn dùng cách gọi ấy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">A footnote in the book gives three pronunciations: "eff-ess-see-kay", "eff-ess-check", or — if you don't like the tool — "eff-suck"; adding that serious professional people do use the term.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Chi phí phục hồi tỉ lệ với cái gì</span><span class="en-only" lang="en">What recovery cost scales with</span></h4>
+          <p><span class="vi-only">Điểm mấu chốt để so sánh với journaling: chi phí phục hồi của fsck tỉ lệ với <i>kích thước toàn ổ</i>, không phải với lượng công việc đang dở khi sập. Phần tóm tắt của chương nói journaling kéo con số đó từ O(kích thước ổ) xuống O(kích thước nhật ký).<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The key to the comparison with journaling: fsck's recovery cost scales with the <i>size of the whole volume</i>, not with the amount of work in flight at the crash. The chapter summary says journaling reduces it from O(size-of-the-disk-volume) to O(size-of-the-log).<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">fsck trả giá toàn bộ <i>sau</i> sự cố. Lời giải kế tiếp đảo ngược phép tính: trả thêm một chút <i>trong lúc</i> ghi bình thường, để lúc phục hồi chỉ phải nhìn vào đúng chỗ cần nhìn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thay vì lục cả nhà sau khi mất chìa, hãy tập thói quen ghi lại "chìa để ở đâu" trước khi đặt xuống. <b>Nhớ nhé: chịu tốn một chút mỗi ngày để khỏi tốn cả buổi khi có chuyện.</b></p>
+    <p class="en-only" lang="en">fsck pays the whole bill <i>after</i> the crash. The next solution inverts the trade: pay a little extra <i>during</i> normal writes, so that recovery only has to look exactly where it needs to.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="journaling-wal" aria-labelledby="journaling-wal-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="journaling-wal-title">
+      <span class="standard-copy">Journaling: ghi một ghi chú vào nhật ký trước, rồi mới ghi đè tại chỗ</span>
+      <span class="easy-only">Viết tờ nhắc việc trước, rồi mới sửa sổ</span>
+      <span class="en-only" lang="en">Journaling: write a note to the log first, then overwrite in place</span>
+    </h2>
+    <p class="standard-copy">Lời giải phổ biến nhất cho bài toán cập nhật nhất quán là mượn một ý tưởng từ thế giới hệ quản trị cơ sở dữ liệu: <b>ghi nhật ký trước</b> (<span lang="en">write-ahead logging</span>), vốn được nghĩ ra để giải đúng loại vấn đề này; trong hệ thống tệp, vì lý do lịch sử, nó thường được gọi là <b>journaling</b>. Theo sách, hệ thống tệp đầu tiên làm điều này là Cedar; nhiều hệ thống tệp hiện đại dùng nó, gồm Linux ext3 và ext4, reiserfs, JFS của IBM, XFS của SGI và Windows NTFS. Ý tưởng: trước khi ghi đè các cấu trúc tại chỗ, hãy ghi một "ghi chú nhỏ" ở một vị trí khác, đã biết trước, trên đĩa, mô tả điều bạn sắp làm. Sập giữa lúc ghi đè thì quay lại đọc ghi chú và làm lại — biết chính xác phải sửa gì thay vì quét cả đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Trước khi sửa sổ, bạn viết lên một tờ giấy riêng: "Tôi sắp sửa trang 3, trang 7, và dán hoá đơn vào trang 12". Viết xong tờ đó mới bắt đầu sửa. Cúp điện giữa chừng? Sáng mai đọc tờ giấy, làm lại đúng những việc ghi trên đó. <b>Nhớ nhé: tờ nhắc việc cho bạn biết chính xác phải làm lại gì.</b></p>
+    <p class="en-only" lang="en">The most popular solution to the consistent-update problem is to steal an idea from database management systems: <b>write-ahead logging</b>, invented to address exactly this kind of problem; in file systems it is usually called <b>journaling</b> for historical reasons. According to the book, the first file system to do this was Cedar; many modern file systems use it, including Linux ext3 and ext4, reiserfs, IBM's JFS, SGI's XFS and Windows NTFS. The idea: before overwriting structures in place, write a "little note" somewhere else on disk, in a well-known location, describing what you are about to do. If a crash strikes during the overwrite, go back to the note and try again — knowing exactly what to fix instead of scanning the entire disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Sách mô tả cách Linux ext3 lồng journaling vào hệ thống tệp. Phần lớn cấu trúc trên đĩa giống hệt ext2 — đĩa chia thành các nhóm khối (<span lang="en">block group</span>), mỗi nhóm có bitmap inode, bitmap dữ liệu, inode và khối dữ liệu. Cấu trúc mới duy nhất là chính <b>nhật ký</b>, chiếm một ít chỗ trong phân vùng hoặc trên một thiết bị khác (đôi khi là một tệp trong hệ thống tệp): <code>Super | Journal | Group 0 | Group 1 | … | Group N</code>. Khác biệt thật sự chỉ là sự hiện diện của nhật ký — và cách dùng nó. Theo thiết kế, journaling thêm một chút việc khi cập nhật để giảm mạnh lượng việc khi phục hồi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book describes how Linux ext3 incorporates journaling. Most on-disk structures are identical to ext2 — the disk is divided into block groups, each with an inode bitmap, data bitmap, inodes and data blocks. The only new key structure is the <b>journal</b> itself, occupying a small amount of space within the partition or on another device (sometimes as a file within the file system): <code>Super | Journal | Group 0 | Group 1 | … | Group N</code>. The real difference is just the journal's presence — and how it is used. By design, journaling adds a bit of work during updates to greatly reduce the work required during recovery.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một <b>giao dịch</b> (<span lang="en">transaction</span>) trong nhật ký gồm: khối mở đầu <b>TxB</b> (mô tả cập nhật sắp tới, như địa chỉ đích cuối cùng của các khối, và một mã giao dịch TID); các khối nội dung; và khối kết thúc <b>TxE</b> (cũng chứa TID). Khi giao dịch đã an toàn trên đĩa, việc ghi đè các cấu trúc cũ về chỗ thật gọi là <b>checkpoint</b>. Ghi nguyên nội dung vật lý của khối vào nhật ký là <b>ghi nhật ký vật lý</b> (<span lang="en">physical logging</span>); ghi một mô tả logic gọn hơn ("cập nhật này nối Db vào tệp X") là <b>ghi nhật ký logic</b> — phức tạp hơn một chút nhưng có thể tiết kiệm chỗ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Tờ nhắc việc có dòng "BẮT ĐẦU việc số 1", rồi bản sao những gì sẽ viết, rồi dòng "KẾT THÚC việc số 1". Chỉ khi thấy đủ cả hai dòng mới coi tờ nhắc là hợp lệ. Sau đó mới chép vào sổ thật. <b>Nhớ nhé: có "bắt đầu" và "kết thúc" khớp nhau thì tờ nhắc mới đáng tin.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>transaction</b> in the log consists of a begin block <b>TxB</b> (describing the pending update, such as the final addresses of the blocks, plus a transaction identifier, TID); the content blocks; and an end block <b>TxE</b> (also holding the TID). Once the transaction is safely on disk, overwriting the old structures in their real locations is called <b>checkpointing</b>. Putting the exact physical contents of blocks in the log is <b>physical logging</b>; putting a more compact logical description ("this update appends Db to file X") is <b>logical logging</b> — a little more complex but able to save space.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">journaling dữ liệu:<br>&nbsp;1 ghi nhật ký TxB · I · B · Db<br>&nbsp;2 commit TxE (khối 512 byte)<br>&nbsp;3 checkpoint · 4 giải phóng<br><br>journaling có thứ tự (siêu dữ liệu):<br>&nbsp;1 ghi Db về chỗ thật<br>&nbsp;2 ghi nhật ký TxB · I · B<br>&nbsp;3 commit TxE · 4 checkpoint · 5 giải phóng</p>
+      <p class="easy-only">viết tờ nhắc → ký "xong" → chép vào sổ → xoá tờ nhắc</p>
+      <p class="en-only" lang="en">data journaling:<br>&nbsp;1 journal write TxB · I · B · Db<br>&nbsp;2 commit TxE (one 512-byte block)<br>&nbsp;3 checkpoint · 4 free<br><br>ordered (metadata) journaling:<br>&nbsp;1 write Db in place<br>&nbsp;2 journal metadata TxB · I · B<br>&nbsp;3 commit TxE · 4 checkpoint · 5 free</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">journal commit</span>
+      <h3>
+        <span class="standard-copy">Commit — vì sao TxE phải được ghi riêng, sau cùng</span>
+        <span class="easy-only">Chữ ký "xong" phải viết cuối cùng</span>
+        <span class="en-only" lang="en">The commit — why TxE must be written separately, and last</span>
+      </h3>
+      <p class="standard-copy">Ghi năm khối TxB, I[v2], B[v2], Db, TxE lần lượt từng khối thì chậm; phát cả năm một lúc thì nhanh (thành một lần ghi tuần tự) nhưng <i>không an toàn</i>: bên trong đĩa có thể tự lập lịch và hoàn tất các mảnh theo thứ tự tuỳ ý — ghi xong TxB, I[v2], B[v2], TxE rồi mới tới Db. Mất điện ở giữa, nhật ký trông như một giao dịch hợp lệ (đầu và cuối có số hiệu khớp nhau), và hệ thống tệp không thể nhìn khối thứ tư mà biết nó sai, vì đó là dữ liệu người dùng tuỳ ý. Khi phục hồi, nó sẽ ngây thơ chép khối rác "??" vào chỗ của Db — tệ hơn nhiều nếu đó là siêu khối, có thể khiến hệ thống tệp không gắn được nữa. Lời giải: ghi mọi khối <i>trừ</i> TxE một lượt; chờ xong; rồi mới ghi TxE. Đĩa bảo đảm mỗi lần ghi 512 byte hoặc xảy ra trọn vẹn hoặc không (không bao giờ ghi một nửa), nên TxE nên nằm gọn trong một khối 512 byte để lần ghi đó là nguyên tử.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn viết cả tờ nhắc lẫn chữ ký "XONG" cùng lúc, có thể chữ ký kịp viết mà một dòng ở giữa thì chưa. Sáng mai thấy đủ chữ ký, bạn tin tờ nhắc và chép cả dòng còn trống vào sổ — hỏng. Vậy nên: viết xong mọi dòng, chờ mực khô, rồi mới ký "XONG". Chữ ký phải nhỏ gọn để viết một nét là xong. <b>Nhớ nhé: chỉ ký "xong" khi mọi thứ khác đã chắc chắn nằm trên giấy.</b></p>
+      <p class="en-only" lang="en">Writing the five blocks TxB, I[v2], B[v2], Db, TxE one at a time is slow; issuing all five at once is fast (one sequential write) but <i>unsafe</i>: the disk may internally schedule and complete pieces in any order — writing TxB, I[v2], B[v2], TxE and only later Db. Lose power in between and the log looks like a valid transaction (begin and end with matching sequence numbers), and the file system cannot look at the fourth block and know it is wrong, since it is arbitrary user data. On recovery it would ignorantly copy the garbage block "??" to where Db belongs — far worse if it were the superblock, which could render the file system unmountable. The fix: write every block <i>except</i> TxE at once; wait for completion; then write TxE. The disk guarantees that any 512-byte write either happens or not (never half-written), so TxE should be a single 512-byte block to make that write atomic.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tài liệu jbd2 — lớp nhật ký mà ext4 dùng — mô tả đúng cấu trúc ấy: một giao dịch bắt đầu bằng khối mô tả cùng dữ liệu (hoặc danh sách thu hồi), luôn kết thúc bằng khối commit; không có bản ghi commit (hoặc tổng kiểm tra không khớp) thì giao dịch bị bỏ qua khi phát lại.<span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Trên Linux, ext4 làm đúng như vậy: tờ nhắc nào thiếu chữ ký "xong" thì bị bỏ qua khi phục hồi.</span>
+        <span class="en-only" lang="en">The documentation of jbd2 — the journaling layer ext4 uses — describes exactly this structure: a transaction begins with a descriptor and data (or a revocation list) and always ends with a commit block; with no commit record (or mismatched checksums) the transaction is discarded during replay.<span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Tổng kiểm tra giao dịch — từ Wisconsin vào ext4</span><span class="en-only" lang="en">The transaction checksum — from Wisconsin into ext4</span></h4>
+          <p><span class="vi-only">Khung bên lề "Optimizing Log Writes" chỉ ra một sự kém hiệu quả: phải chờ TxB và nội dung xong mới gửi TxE, thường tốn thêm một vòng quay đĩa. Ý tưởng của Vijayan Prabhakaran, một nghiên cứu sinh cũ của nhóm: đưa <b>tổng kiểm tra</b> (<span lang="en">checksum</span>) của nội dung giao dịch vào khối đầu và khối cuối. Nhờ đó có thể ghi cả giao dịch một lượt, không phải chờ; khi phục hồi mà tổng kiểm tra tính được lệch với tổng lưu trữ, hệ thống kết luận sập đã xảy ra giữa lúc ghi giao dịch và bỏ cập nhật đó. Sách kể ý tưởng này đã vào Linux ext4.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu ext4 hiện liệt kê các tuỳ chọn gắn <code>journal_checksum</code> và <code>journal_async_commit</code> — tuỳ chọn sau cho phép ghi khối commit không cần chờ khối mô tả, và tự bật <code>journal_checksum</code>.<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The "Optimizing Log Writes" aside points out an inefficiency: waiting for TxB and the contents before sending TxE usually costs an extra disk rotation. The idea of Vijayan Prabhakaran, a former graduate student of the group: put a <b>checksum</b> of the transaction contents in the begin and end blocks. The whole transaction can then be written at once, without waiting; if on recovery the computed checksum mismatches the stored one, the system concludes a crash occurred during the transaction write and discards the update. The book recounts that this idea was adopted into Linux ext4.<span class="cite"><a href="#ref-1">1</a></span> The ext4 documentation currently lists the mount options <code>journal_checksum</code> and <code>journal_async_commit</code> — the latter lets the commit block be written without waiting for descriptor blocks, and enables <code>journal_checksum</code> internally.<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Dòng thời gian: đường gạch ngang là ràng buộc</span><span class="en-only" lang="en">The timelines: dashed lines are the constraints</span></h4>
+          <p><span class="vi-only">Hình 42.1 và 42.2 tóm tắt hai giao thức thành dòng thời gian: TxB và nội dung có thể được phát cùng lúc và xong theo thứ tự bất kỳ; TxE không được phát trước khi chúng xong; checkpoint không được bắt đầu trước khi TxE đã commit. Thời điểm hoàn tất trong hình là tuỳ ý — hệ thống I/O có thể đổi thứ tự để tăng hiệu năng; bảo đảm duy nhất là các ràng buộc thứ tự cần cho tính đúng, vẽ bằng đường gạch ngang.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Figures 42.1 and 42.2 summarise both protocols as timelines: TxB and the contents may be issued together and complete in any order; TxE must not be issued until they complete; checkpointing cannot begin until TxE has committed. Completion times in the figures are arbitrary — the I/O subsystem may reorder writes for performance; the only guarantees are the ordering constraints needed for correctness, drawn as horizontal dashed lines.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">redo logging · batching · circular log</span>
+      <h3>
+        <span class="standard-copy">Phục hồi, gom giao dịch và nhật ký vòng</span>
+        <span class="easy-only">Làm lại việc đã ký, gom việc vặt, và dùng lại tờ nhắc</span>
+        <span class="en-only" lang="en">Recovery, batching, and the circular log</span>
+      </h3>
+      <p class="standard-copy">Sập <i>trước</i> khi giao dịch an toàn trong nhật ký (trước khi bước commit xong): cập nhật đang chờ đơn giản bị bỏ qua. Sập <i>sau</i> commit nhưng trước khi checkpoint xong: lúc khởi động, quá trình phục hồi quét nhật ký tìm các giao dịch đã commit và <b>phát lại</b> chúng theo thứ tự, ghi lại các khối về chỗ thật — dạng đơn giản nhất của ghi nhật ký, gọi là <b>redo logging</b>. Sập giữa lúc checkpoint cũng không sao: tệ nhất là vài lần ghi được làm lại. Để khỏi ghi đi ghi lại cùng các khối (ví dụ tạo hai tệp <code>file1</code>, <code>file2</code> trong cùng thư mục), ext3 gom mọi cập nhật vào một <b>giao dịch toàn cục</b> và commit sau một khoảng chờ (sách lấy ví dụ 5 giây). Và vì nhật ký có kích thước hữu hạn, nó được dùng như một <b>nhật ký vòng</b> (<span lang="en">circular log</span>): sau khi checkpoint, giao dịch được đánh dấu giải phóng trong <b>siêu khối nhật ký</b> — thêm bước thứ tư, "Free".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Sáng mai đọc tờ nhắc: việc nào có chữ ký "xong" thì làm lại cho chắc; việc nào chưa ký thì bỏ. Làm lại một việc đã xong rồi cũng chẳng sao. Để đỡ tốn giấy, bạn gom các việc vặt trong vài giây vào một tờ. Và vì chỉ có một tập giấy nhắc, việc nào đã chép vào sổ thì gạch đi để dùng lại chỗ đó. <b>Nhớ nhé: có ký thì làm lại, chưa ký thì bỏ — và tờ nhắc được dùng vòng tròn.</b></p>
+      <p class="en-only" lang="en">A crash <i>before</i> the transaction is safely in the log (before the commit step completes): the pending update is simply skipped. A crash <i>after</i> commit but before checkpointing completes: at boot, recovery scans the log for committed transactions and <b>replays</b> them in order, writing the blocks to their final locations — the simplest form of logging, called <b>redo logging</b>. A crash during checkpointing is fine too: at worst some writes are performed again. To avoid writing the same blocks over and over (say, creating <code>file1</code> and <code>file2</code> in the same directory), ext3 buffers all updates into a <b>global transaction</b> committed after a timeout (5 seconds in the book's example). And since the log is finite, it is used as a <b>circular log</b>: after checkpointing, the transaction is marked free in the <b>journal superblock</b> — adding a fourth step, "Free".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong tài liệu ext4 hiện tại, tuỳ chọn gắn <code>commit=nrsec</code> giới hạn tuổi tối đa của giao dịch đang mở, mặc định 5 giây (tại thời điểm viết trang này) — chính là "khoảng chờ" gom giao dịch mà sách mô tả.<span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Trên Linux, ext4 mặc định gom việc trong khoảng 5 giây rồi mới ký "xong" một lượt.</span>
+        <span class="en-only" lang="en">In the current ext4 documentation, the <code>commit=nrsec</code> mount option caps the maximum age of the running transaction, defaulting to 5 seconds (at the time of writing this page) — the batching timeout the book describes.<span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai vấn đề khi nhật ký đầy</span><span class="en-only" lang="en">Two problems when the log fills</span></h4>
+          <p><span class="vi-only">Sách nêu hai hệ quả nếu cứ thêm giao dịch mà không giải phóng. Vấn đề nhẹ hơn: nhật ký càng dài, phục hồi càng lâu, vì phải phát lại mọi giao dịch trong đó. Vấn đề nặng hơn: khi nhật ký đầy (hay gần đầy), không giao dịch nào commit được nữa, khiến hệ thống tệp "kém hữu dụng" — tức là vô dụng. Siêu khối nhật ký (khác với siêu khối chính của hệ thống tệp) ghi đủ thông tin để biết giao dịch nào chưa checkpoint, chẳng hạn giao dịch cũ nhất và mới nhất; mọi chỗ khác là trống.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book names two consequences of adding transactions without freeing them. The lesser: the larger the log, the longer recovery takes, since every transaction in it must be replayed. The greater: when the log is full (or nearly), no further transactions can commit, making the file system "less than useful" — i.e., useless. The journal superblock (not the file system's main superblock) records enough to know which transactions have not been checkpointed, e.g. the oldest and newest; all other space is free.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao redo đủ dùng</span><span class="en-only" lang="en">Why redo is enough</span></h4>
+          <p><span class="vi-only">Phục hồi chỉ cần <i>làm lại</i>, không cần <i>hoàn tác</i>, vì quy tắc ghi trước bảo đảm không gì chạm tới chỗ thật trước khi giao dịch đã commit trong nhật ký. Phát lại một giao dịch đã checkpoint một phần chỉ ghi đè lên chính những giá trị nó định ghi — sách nói vì phục hồi là việc hiếm, vài lần ghi thừa không đáng lo.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Recovery only needs to <i>redo</i>, never <i>undo</i>, because the write-ahead rule ensures nothing touches the final locations before the transaction has committed in the log. Replaying a partly checkpointed transaction merely rewrites the very values it meant to write — the book says that since recovery is rare, a few redundant writes are nothing to worry about.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">ordered (metadata) journaling</span>
+      <h3>
+        <span class="standard-copy">Journaling siêu dữ liệu có thứ tự — đừng ghi dữ liệu hai lần</span>
+        <span class="easy-only">Chỉ chép mục lục vào tờ nhắc, còn nội dung thì viết thẳng vào sổ — nhưng viết trước</span>
+        <span class="en-only" lang="en">Ordered metadata journaling — don't write data twice</span>
+      </h3>
+      <p class="standard-copy">Journaling dữ liệu (<span lang="en">data journaling</span>) ghi mọi khối dữ liệu hai lần — một lần vào nhật ký, một lần về chỗ thật — làm gấp đôi lưu lượng ghi: tải ghi tuần tự chỉ còn một nửa băng thông ghi tối đa của ổ, thêm một lần dò tìm (<span lang="en">seek</span>) tốn kém giữa nhật ký và hệ thống tệp chính. Dạng đơn giản và phổ biến hơn là <b>journaling có thứ tự</b> (<span lang="en">ordered journaling</span>, hay <span lang="en">metadata journaling</span>): chỉ ghi I[v2] và B[v2] vào nhật ký; Db được ghi thẳng vào hệ thống tệp. Nhưng <i>khi nào</i> ghi Db? Nếu ghi sau khi giao dịch commit mà Db không kịp xuống đĩa, phục hồi sẽ cho ra một hệ thống tệp nhất quán nhưng I[v2] trỏ tới rác. Vì vậy ext3 ghi khối dữ liệu <b>trước</b> siêu dữ liệu liên quan. Sách gọi quy tắc "ghi đối tượng được trỏ tới trước đối tượng trỏ tới nó" là cốt lõi của nhất quán khi sập. Bước 1 (dữ liệu) không cần xong trước bước 2 (nhật ký siêu dữ liệu); yêu cầu thật sự duy nhất là cả hai xong trước khi phát khối commit.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chép cả nội dung hoá đơn vào tờ nhắc rồi lại chép vào sổ thì mất gấp đôi công. Vậy chỉ ghi "sửa mục lục, đánh dấu ô 5" vào tờ nhắc, còn hoá đơn thì dán thẳng vào ô 5. Quy tắc vàng: <i>dán hoá đơn trước</i>, rồi mới ghi mục lục chỉ tới nó — để mục lục không bao giờ chỉ vào một ô trống. <b>Nhớ nhé: ghi thứ được chỉ tới trước, rồi mới ghi thứ chỉ tới nó.</b></p>
+      <p class="en-only" lang="en">Data journaling writes every data block twice — once to the log, once in place — doubling write traffic: sequential write workloads run at half the drive's peak write bandwidth, plus a costly seek between the journal and the main file system. A simpler and more common form is <b>ordered journaling</b> (or <b>metadata journaling</b>): only I[v2] and B[v2] go to the log; Db is written to the file system proper. But <i>when</i> to write Db? If it is written after the transaction commits and does not make it to disk, recovery yields a consistent file system whose I[v2] points to garbage. So ext3 writes data blocks <b>before</b> the related metadata. The book calls the rule "write the pointed-to object before the object that points to it" the core of crash consistency. Step 1 (data) need not complete before step 2 (journaled metadata); the only real requirement is that both complete before the commit block is issued.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách nói journaling siêu dữ liệu phổ biến hơn journaling dữ liệu: Windows NTFS và XFS của SGI đều dùng một dạng của nó, còn ext3 cho chọn chế độ <i>data</i>, <i>ordered</i> hoặc <i>unordered</i> — mọi chế độ đều giữ siêu dữ liệu nhất quán, chỉ khác ngữ nghĩa với dữ liệu.<span class="cite"><a href="#ref-1">1</a></span> Trên ext4 ngày nay, tuỳ chọn gắn <code>data=ordered</code> là mặc định (tại thời điểm viết trang này).<span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Ổ đĩa Linux của bạn (ext4) mặc định dùng đúng cách "dán hoá đơn trước, ghi mục lục sau" này.</span>
+        <span class="en-only" lang="en">The book says metadata journaling is more popular than full data journaling: Windows NTFS and SGI's XFS both use some form of it, while ext3 lets you choose <i>data</i>, <i>ordered</i> or <i>unordered</i> mode — all keep metadata consistent, varying only in their semantics for data.<span class="cite"><a href="#ref-1">1</a></span> On today's ext4, the <code>data=ordered</code> mount option is the default (at the time of writing this page).<span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Unordered" của sách là "writeback" của ext4</span><span class="en-only" lang="en">The book's "unordered" is ext4's "writeback"</span></h4>
+          <p><span class="vi-only">Sách gọi chế độ thứ ba của ext3 là <i>unordered</i> — dữ liệu có thể được ghi bất cứ lúc nào.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu ext4 gọi chế độ tương ứng là <code>data=writeback</code>: không giữ thứ tự dữ liệu, dữ liệu có thể xuống đĩa sau khi siêu dữ liệu đã commit; sau một lần sập và phục hồi, tệp vừa ghi gần lúc sập có thể chứa dữ liệu sai hay dữ liệu cũ — chính là trường hợp "nhất quán nhưng trỏ tới rác" của chương.<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The book calls ext3's third mode <i>unordered</i> — data can be written at any time.<span class="cite"><a href="#ref-1">1</a></span> The ext4 documentation names the corresponding mode <code>data=writeback</code>: data ordering is not preserved and data may reach disk after its metadata has committed; after a crash and recovery, files written shortly before the crash can contain incorrect or stale data — exactly the chapter's "consistent but pointing at garbage" case.<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Journaling dữ liệu trên ext4 hiện nay</span><span class="en-only" lang="en">Data journaling on ext4 today</span></h4>
+          <p><span class="vi-only">Chế độ journaling dữ liệu đầy đủ mà sách mô tả đầu tiên vẫn có trên ext4 dưới tên <code>data=journal</code>. Tại thời điểm viết trang này (truy cập 2026-12-02), tài liệu ext4 ghi rằng bật chế độ này sẽ tắt cấp phát trì hoãn và hỗ trợ <code>O_DIRECT</code>, rằng tính năng này đã bị đánh dấu lỗi thời và dự kiến gỡ bỏ vào tháng 1/2028. Đây là chi tiết của nhân Linux, không phải của sách, và có thể thay đổi.<span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The full data-journaling mode the book describes first still exists on ext4 as <code>data=journal</code>. At the time of writing this page (accessed 2026-12-02), the ext4 documentation states that enabling it disables delayed allocation and <code>O_DIRECT</code> support, that the feature is deprecated, and that support is scheduled for removal in January 2028. This is a Linux-kernel detail, not the book's, and may change.<span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">block reuse &amp; revoke records</span>
+      <h3>
+        <span class="standard-copy">Trường hợp khó: khối bị xoá rồi tái sử dụng — và bản ghi thu hồi</span>
+        <span class="easy-only">Ô cũ được dùng lại — đừng để tờ nhắc cũ ghi đè lên</span>
+        <span class="en-only" lang="en">The tricky case: block reuse — and revoke records</span>
+      </h3>
+      <p class="standard-copy">Nhiều trường hợp góc của journaling xoay quanh việc tái sử dụng khối. Sách dẫn lời Stephen Tweedie, một trong những người đứng sau ext3: phần "kinh khủng" của cả hệ thống là xoá tệp — mọi thứ dính tới xoá đều rối rắm, và người ta gặp ác mộng về chuyện khối bị xoá rồi được cấp phát lại.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> Ví dụ của ông, dưới journaling siêu dữ liệu: thư mục <code>foo</code> có dữ liệu ở khối 1000; vì thư mục được coi là siêu dữ liệu, nội dung đó được ghi vào nhật ký. Người dùng xoá hết thư mục, giải phóng khối 1000, rồi tạo tệp mới <code>foobar</code> tình cờ dùng lại khối 1000; chỉ inode của <code>foobar</code> vào nhật ký, dữ liệu mới trong khối 1000 thì không. Sập lúc mọi thứ vẫn còn trong nhật ký: phục hồi phát lại tất cả, kể cả nội dung thư mục cũ vào khối 1000 — đè mất dữ liệu người dùng của <code>foobar</code>. Có thể né bằng cách không tái sử dụng khối cho tới khi lần xoá được checkpoint khỏi nhật ký; ext3 thì thêm một loại bản ghi mới, <b>bản ghi thu hồi</b> (<span lang="en">revoke record</span>): xoá thư mục sinh ra một bản ghi thu hồi, và khi phát lại, hệ thống quét các bản ghi này trước, không phát lại dữ liệu đã bị thu hồi.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tờ nhắc cũ ghi "chép danh sách lớp vào ô 1000". Sau đó bạn xé danh sách lớp đi, rồi dán một bức thư mới vào ô 1000. Cúp điện. Sáng mai đọc tờ nhắc cũ, bạn ngoan ngoãn chép danh sách lớp đè lên bức thư! Cách chữa: khi xé danh sách, ghi thêm một dòng "HUỶ việc chép vào ô 1000". Khi đọc lại tờ nhắc, đọc các dòng HUỶ trước. <b>Nhớ nhé: xoá rồi dùng lại là chỗ nguy hiểm nhất — cần ghi "huỷ" để việc cũ không bị làm lại.</b></p>
+      <p class="en-only" lang="en">Many of journaling's corner cases revolve around block reuse. The book quotes Stephen Tweedie, one of the main forces behind ext3: the hideous part of the entire system is deleting files — everything to do with delete is hairy, and you have nightmares about blocks being deleted and then reallocated.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> His example, under metadata journaling: directory <code>foo</code> has its data in block 1000; since directories count as metadata, that content is written to the log. The user deletes the directory's contents and the directory, freeing block 1000, then creates a new file <code>foobar</code> that happens to reuse block 1000; only <code>foobar</code>'s inode is journaled, not its new data in block 1000. Crash while all this is still in the log: recovery replays everything, including the old directory contents into block 1000 — overwriting <code>foobar</code>'s user data. One could avoid it by never reusing blocks until the delete is checkpointed out of the journal; ext3 instead adds a new record type, the <b>revoke record</b>: deleting the directory writes a revoke record, and on replay the system scans for these first and never replays revoked data.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tài liệu jbd2 có hẳn một loại "khối thu hồi" (<span lang="en">revocation block</span>) dùng để ngăn phát lại một khối của giao dịch trước — điển hình khi một khối siêu dữ liệu bị giải phóng rồi cấp phát lại làm khối dữ liệu tệp, vì phát lại sau khi khối tệp đã ghi sẽ gây hỏng.<span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">ext4 trên Linux vẫn dùng dòng "HUỶ" này — gọi là khối thu hồi trong lớp nhật ký jbd2.</span>
+        <span class="en-only" lang="en">The jbd2 documentation has a dedicated "revocation block" used to prevent replay of a block from an earlier transaction — typically when a metadata block is freed and reallocated as a file data block, since replaying it after the file block was written would cause corruption.<span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản: <code>foobar</code> hay <code>bar</code></span><span class="en-only" lang="en">Version difference: <code>foobar</code> or <code>bar</code></span></h4>
+          <p><span class="vi-only">Bản 1.00 mà trang này theo gọi tệp mới là <code>foobar</code>; bản PDF trực tuyến hiện tại (v1.10, 11/2023) đổi tên thành <code>bar</code> ở mọi chỗ trong ví dụ và trong hình nhật ký. Lập luận không đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">v1.00, which this page follows, names the new file <code>foobar</code>; the current online PDF (v1.10, November 2023) renames it <code>bar</code> throughout the example and the journal figure. The argument is unchanged.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Nguyên văn trong buổi nói chuyện</span><span class="en-only" lang="en">In the talk transcript</span></h4>
+          <p><span class="vi-only">Bản ghi buổi nói chuyện của Tweedie ở Ottawa Linux Symposium 2000 (sách dẫn là [T00]) đặt câu ấy trong bối cảnh ông hỏi khán giả làm journaling: phần kinh khủng của cả hệ thống là gì — và tự trả lời là xoá tệp; ông nói thêm rằng phần lớn những chỗ rối rắm trong thiết kế ext3, như ở hầu hết hệ thống tệp journaling, đến từ thao tác xoá.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The transcript of Tweedie's Ottawa Linux Symposium 2000 talk (cited by the book as [T00]) frames the line as a question to the journaling people in the audience — what is the hideous part of the entire system — answered with deleting files; he adds that most of the hairy parts of ext3's design, as in most journaling file systems, come from deletes.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">soft updates · copy-on-write · backpointers · optimistic</span>
+      <h3>
+        <span class="standard-copy">Lời giải 3: các cách khác ngoài fsck và journaling</span>
+        <span class="easy-only">Những cách khác để sổ không bao giờ rối</span>
+        <span class="en-only" lang="en">Solution 3: approaches beyond fsck and journaling</span>
+      </h3>
+      <p class="standard-copy"><b>Soft Updates</b> (Ganger và Patt) sắp thứ tự cẩn thận <i>mọi</i> lần ghi để cấu trúc trên đĩa không bao giờ mâu thuẫn — ví dụ ghi khối dữ liệu trước inode trỏ tới nó — nhưng đòi hiểu tường tận từng cấu trúc dữ liệu của hệ thống tệp, trong khi tầng journaling có thể hiện thực với tương đối ít hiểu biết về cấu trúc cụ thể. <b>Copy-on-write</b> (COW), dùng trong ZFS của Sun, không bao giờ ghi đè tại chỗ: cập nhật mới được đặt vào chỗ chưa dùng, rồi "lật" cấu trúc gốc để trỏ tới chúng. <b>Nhất quán dựa trên con trỏ ngược</b> (<span lang="en">backpointer-based consistency</span>, BBC), phát triển ở Wisconsin, không ép thứ tự nào: mỗi khối có thêm con trỏ ngược tới inode sở hữu, và khi truy cập, hệ thống tệp kiểm tra con trỏ xuôi có trỏ tới khối trỏ ngược lại không. Cuối cùng, <b>nhất quán khi sập lạc quan</b> (<span lang="en">optimistic crash consistency</span>) dùng dạng tổng quát của tổng kiểm tra giao dịch để phát càng nhiều lần ghi càng tốt; với một số tải, sách nói nó có thể tăng hiệu năng một bậc độ lớn, nhưng cần một giao diện đĩa hơi khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cách thứ nhất: luôn làm việc theo đúng thứ tự an toàn (soft updates). Cách thứ hai: không bao giờ tẩy xoá trang cũ — viết bản mới sang trang trắng, xong xuôi mới đổi mục lục chỉ sang (copy-on-write). Cách thứ ba: mỗi trang ghi thêm "tôi thuộc thẻ nào", đọc thấy hai bên không khớp là biết có vấn đề (con trỏ ngược). <b>Nhớ nhé: journaling không phải cách duy nhất — sắp thứ tự, viết sang chỗ mới, hay kiểm tra hai chiều cũng giữ được sổ nhất quán.</b></p>
+      <p class="en-only" lang="en"><b>Soft Updates</b> (Ganger and Patt) carefully orders <i>all</i> writes so the on-disk structures are never inconsistent — e.g. writing a data block before the inode that points to it — but requires intricate knowledge of each file-system data structure, whereas a journaling layer can be implemented with relatively little knowledge of the exact structures. <b>Copy-on-write</b> (COW), used in Sun's ZFS, never overwrites in place: new updates go to previously unused locations, then the root structure is "flipped" to point to them. <b>Backpointer-based consistency</b> (BBC), developed at Wisconsin, enforces no ordering: every block gets a back pointer to its owning inode, and on access the file system checks whether the forward pointer leads to a block that refers back. Finally, <b>optimistic crash consistency</b> uses a generalised form of the transaction checksum to issue as many writes as possible; for some workloads, the book says, it can improve performance by an order of magnitude, but it needs a slightly different disk interface.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách hứa trở lại với COW ở chương về hệ thống tệp cấu trúc nhật ký (LFS) — một ví dụ COW đời đầu — là chương 43, ngay sau chương này (chương ấy nằm ngoài 22 chương lõi của bản đọc-cùng).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Ý tưởng "viết sang trang mới" được sách bàn kỹ ở chương 43 về LFS.</span>
+        <span class="en-only" lang="en">The book promises to return to COW in the chapter on the log-structured file system (LFS) — an early example of COW — which is Chapter 43, right after this one (outside this companion's 22 core chapters).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">ZFS cũng ghi nhật ký</span><span class="en-only" lang="en">ZFS journals too</span></h4>
+          <p><span class="vi-only">Trong ghi chú cho tài liệu ZFS [B07], sách thêm rằng thực ra ZFS dùng cả copy-on-write <i>lẫn</i> journaling, vì trong một số trường hợp ghi nhật ký xuống đĩa cho hiệu năng tốt hơn. Các cách tiếp cận không loại trừ nhau.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In its note on the ZFS reference [B07], the book adds that ZFS actually uses both copy-on-write <i>and</i> journaling, since in some cases logging writes to disk performs better. The approaches are not mutually exclusive.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">BBC là một dạng nhất quán "lười" mới</span><span class="en-only" lang="en">BBC is a new form of "lazy" consistency</span></h4>
+          <p><span class="vi-only">Giống fsck, BBC không ngăn mâu thuẫn từ trước — nhưng thay vì quét cả đĩa, nó phát hiện mâu thuẫn ngay lúc truy cập một tệp: con trỏ xuôi khớp con trỏ ngược thì mọi thứ đã xuống đĩa an toàn; không khớp thì trả về lỗi. Sách gọi đó là "một dạng nhất quán khi sập lười mới".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Like fsck, BBC does not prevent inconsistency up front — but instead of scanning the whole disk, it detects it when a file is accessed: if the forward pointer matches the back pointer, everything safely reached disk; if not, an error is returned. The book calls this "a new form of lazy crash consistency".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Phần tóm tắt của chương khép lại bằng một lời thú nhận: bảo đảm mạnh cho <i>dữ liệu người dùng</i> có lẽ là một trong những điều quan trọng nhất cần cung cấp — vậy mà, như nghiên cứu gần đây cho thấy, đây vẫn là việc đang dở dang.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Giữ cho sổ khớp với chính nó thì người ta đã làm tốt. Giữ cho <i>nội dung bạn viết</i> chắc chắn không mất thì vẫn đang được nghiên cứu. <b>Nhớ nhé: nhất quán siêu dữ liệu là bước một, an toàn dữ liệu là bước hai.</b></p>
+    <p class="en-only" lang="en">The chapter summary closes with a confession: strong guarantees on <i>user data</i> are probably one of the most important things to provide — yet, as recent research shows, this area remains a work in progress.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“fsck chạy xong thì dữ liệu của tôi đã đúng”</span>
+          <span class="en-only" lang="en">“Once fsck finishes, my data is correct”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> fsck khôi phục hệ thống tệp về đúng trạng thái người dùng mong muốn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> mục tiêu thực sự duy nhất của fsck là siêu dữ liệu nhất quán nội tại; trường hợp hệ thống tệp trông nhất quán nhưng inode trỏ tới rác thì nó không sửa được.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> fsck restores the file system to the state the user intended.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> fsck's only real goal is internally consistent metadata; the case where the file system looks consistent but an inode points to garbage is beyond its reach.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Có journaling thì không bao giờ mất cập nhật nào”</span>
+          <span class="en-only" lang="en">“With journaling, no update is ever lost”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nhật ký bảo đảm mọi lần ghi trước khi sập đều được khôi phục.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> chỉ các giao dịch <i>đã commit</i> được phát lại; nếu sập trước khi TxE xuống đĩa, cập nhật đang chờ đơn giản bị bỏ qua. Journaling bảo đảm tính nhất quán, không bảo đảm mọi thứ bạn vừa <code>write()</code> đều còn.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the log guarantees every write before the crash is recovered.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> only <i>committed</i> transactions are replayed; if the crash hits before TxE reaches disk, the pending update is simply skipped. Journaling guarantees consistency, not that everything you just <code>write()</code>-ed survives.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Journaling luôn ghi mọi thứ hai lần”</span>
+          <span class="en-only" lang="en">“Journaling always writes everything twice”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> cái giá của journaling là gấp đôi mọi lần ghi.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> chỉ journaling <i>dữ liệu</i> mới ghi dữ liệu hai lần; dạng phổ biến nhất — journaling siêu dữ liệu có thứ tự — chỉ đưa siêu dữ liệu vào nhật ký, còn dữ liệu ghi một lần, đúng thứ tự, về chỗ thật. Vì phần lớn lưu lượng I/O là dữ liệu, điều này giảm đáng kể tải của journaling.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> journaling's price is doubling every write.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> only <i>data</i> journaling writes data twice; the most common form — ordered metadata journaling — logs only metadata, while data is written once, in order, to its final location. Since most I/O traffic is data, this substantially cuts journaling's load.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm nhất quán khi sập</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped crash consistency</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể giải thích vì sao một thao tác "đơn giản" như nối thêm một khối lại nguy hiểm khi máy sập, và vì sao hầu hết hệ thống tệp hiện đại chọn journaling thay vì fsck.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này. Nhớ nhé: cứ thử trả lời bằng lời của chính bạn.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can explain why a "simple" operation like appending one block is dangerous when the machine crashes, and why most modern file systems choose journaling over fsck.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Nối thêm một khối vào tệp cần ghi ba cấu trúc nào? Kể ba hậu quả có thể xảy ra nếu sập giữa chừng.</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao kịch bản "I[v2] và B[v2] đã ghi, Db chưa" lại khó nhất — siêu dữ liệu nhất quán mà vẫn sai?</p>
+      </li>
+      <li>
+        <p>Khi bitmap và inode mâu thuẫn, fsck tin bên nào? Vì sao fsck lại chậm, và tình huống nào nó không sửa được?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao chi phí của fsck tỉ lệ với kích thước ổ chứ không với lượng việc đang dở?</p>
+      </li>
+      <li>
+        <p>Vì sao không được phát cả TxB, nội dung và TxE trong một lần ghi? Điều gì làm lần ghi TxE trở thành nguyên tử?</p>
+        <p class="deep-only">Gợi ý sâu hơn: tổng kiểm tra giao dịch cho phép bỏ bước chờ nào, và bằng cách nào phát hiện giao dịch bị ghi dở?</p>
+      </li>
+      <li>
+        <p>Phục hồi làm gì với giao dịch đã commit, và với giao dịch chưa commit? Vì sao nhật ký phải được dùng như một vòng tròn?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao phát lại một giao dịch đã checkpoint một phần là vô hại?</p>
+      </li>
+      <li>
+        <p>Journaling siêu dữ liệu có thứ tự khác journaling dữ liệu thế nào, và vì sao dữ liệu phải được ghi trước khối commit?</p>
+        <p class="deep-only">Gợi ý sâu hơn: bản ghi thu hồi giải quyết tình huống nào khi một khối thư mục bị xoá rồi được dùng lại cho dữ liệu tệp?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Thêm một trang vào tệp, máy phải sửa mấy chỗ? Cúp điện giữa chừng thì sổ có thể hỏng kiểu gì?</p></li>
+      <li><p>Người kiểm tra sổ (fsck) làm gì, và vì sao sổ càng dày thì anh ta càng chậm?</p></li>
+      <li><p>Vì sao phải viết chữ ký "XONG" sau cùng, khi mọi dòng khác đã chắc chắn trên giấy?</p></li>
+      <li><p>Sáng mai đọc tờ nhắc: việc nào làm lại, việc nào bỏ qua?</p></li>
+      <li><p>Vì sao phải dán hoá đơn trước rồi mới ghi mục lục chỉ tới nó?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Which three structures does appending one block require writing? Name three outcomes a mid-way crash can cause.</p></li>
+      <li><p>When a bitmap and an inode disagree, which does fsck trust? Why is fsck slow, and which situation can it not fix?</p></li>
+      <li><p>Why must TxB, the contents, and TxE not be issued as one write? What makes the TxE write atomic?</p></li>
+      <li><p>What does recovery do with committed transactions, and with uncommitted ones? Why must the log be used circularly?</p></li>
+      <li><p>How does ordered metadata journaling differ from data journaling, and why must data be written before the commit block?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Đĩa chỉ ghi <span class="closing-accent">mỗi lần một khối</span>, còn sự cố thì không chờ ai. fsck chấp nhận hỗn loạn rồi <span class="closing-accent">lục cả nhà</span> để dọn; journaling <span class="closing-accent">ghi lời hứa vào nhật ký trước</span>, nên khi phục hồi chỉ cần đọc lại những lời hứa đã ký — và chi phí phục hồi co lại từ cỡ cả ổ đĩa xuống <span class="closing-accent">cỡ cuốn nhật ký</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thư ký chỉ có <span class="closing-accent">một cây bút</span>, còn điện có thể tắt bất cứ lúc nào. Cách cũ là sáng hôm sau <span class="closing-accent">lật lại cả cuốn sổ</span>. Cách mới là <span class="closing-accent">viết tờ nhắc trước</span>, ký "xong", rồi mới sửa sổ — có chuyện thì chỉ đọc tờ nhắc. <b>Nhớ nhé: ghi điều sắp làm trước, rồi mới làm — đó là bí quyết để không bao giờ rối.</b></p>
+    <p class="en-only" lang="en">The disk writes <span class="closing-accent">one block at a time</span>, and crashes wait for no one. fsck accepts the mess and then <span class="closing-accent">searches the entire house</span> to clean it up; journaling <span class="closing-accent">writes its promise to the log first</span>, so recovery only rereads the promises that were signed — and the cost of recovery shrinks from the size of the whole disk to <span class="closing-accent">the size of the log</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Final chapter of the roster: nav-next is self-disabled (no N+1 exists).
+     The prev neighbour is linked optimistically; the curator demotes it if absent. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-40-file-system-implementation.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 40 · Hiện thực hệ thống tệp</span>
+    <span class="nav-title en-only" lang="en">Chapter 40 · File System Implementation</span>
+  </a>
+  <div class="nav-cell nav-next disabled" aria-disabled="true">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương cuối của bản đọc-cùng · hết</span>
+    <span class="nav-title en-only" lang="en">Final chapter of this companion · the end</span>
+  </div>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 42, “Crash Consistency: FSCK and Journaling”, trang 525–545 (phần III · Persistence). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; các tệp PDF trực tuyến hiện là bản 1.10 (11/2023) — chỗ nào khác bản 1.00, trang này giữ bản 1.00 ở thân bài và ghi chú khác biệt ở mức Đầy đủ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 42, “Crash Consistency: FSCK and Journaling”, pp. 525–545 (Part III · Persistence). The book is free online, one PDF per chapter; the online PDFs are currently v1.10 (November 2023) — where they differ from v1.00, this page keeps v1.00 in the body and notes the difference at the Deep level.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (cuốn sổ chi tiêu, tờ nhắc việc, chữ ký "xong", hộp đồ thất lạc) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng chọn 22 chương lõi; số chương giữ theo sách — việc chọn lọc này là của trang, không phải của tác giả. Các chi tiết về ext4/jbd2 lấy từ tài liệu nhân Linux tại thời điểm viết trang này và có thể thay đổi. Các nguồn sống được truy cập ngày 2026-12-02.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the expense ledger, the to-do note, the "done" signature, the lost-and-found box) are added illustrations for newcomers, not the authors' words. This companion selects 22 core chapters and keeps the book's chapter numbers — the selection is this page's, not the authors'. Details about ext4/jbd2 come from the Linux kernel documentation at the time of writing this page and may change. Live sources accessed 2026-12-02.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 42 “Crash Consistency: FSCK and Journaling” (per-chapter PDF, online edition v1.10; includes the chapter's own references to McKusick &amp; Kowalski, Hagmann, Ganger &amp; Patt, Prabhakaran et al., Chidambaram et al., Bonwick &amp; Moore, and Tweedie). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-journaling.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-journaling.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2"><i>Operating Systems: Three Easy Pieces</i> — the book's official home page with the free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 40 “File System Implementation” (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-implementation.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-implementation.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 43 “Log-structured File Systems” (per-chapter PDF). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-lfs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-lfs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Stephen Tweedie, “EXT3, Journaling Filesystem”, talk at the Ottawa Linux Symposium, July 2000 — transcript (cited by the book as [T00]). — <a href="http://olstrans.sourceforge.net/release/OLS2000-ext3/OLS2000-ext3.html" target="_blank" rel="noopener noreferrer">olstrans.sourceforge.net/release/OLS2000-ext3/OLS2000-ext3.html</a> (accessed 2026-12-02) <em>(olstrans.sourceforge.net chặn bot qua Cloudflare: lúc trả 403 cho curl, mở được bằng trình duyệt / blocks bots via Cloudflare: intermittently 403 to curl, opens in a browser)</em></li>
+      <li id="ref-6">“ext4 General Information”, The Linux Kernel documentation, admin guide (data=journal / ordered / writeback modes, commit=, barriers, journal_checksum, journal_async_commit). — <a href="https://docs.kernel.org/admin-guide/ext4.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/admin-guide/ext4.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">“Journal (jbd2)”, The Linux Kernel documentation, ext4 data structures and algorithms (transaction layout, commit block, revocation block). — <a href="https://docs.kernel.org/filesystems/ext4/journal.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/filesystems/ext4/journal.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. Final chapter: no next. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-40-file-system-implementation.html">chapter 40</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>
