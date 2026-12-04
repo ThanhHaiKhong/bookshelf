@@ -1,5 +1,25 @@
 # COMPLETION — Operating Systems: Three Easy Pieces (VI/EN companion)
 
+## Layout — editorial reading layout, all 57 chapters (2026-12-04)
+
+**Claim.** Every chapter page now uses one shared editorial layout after emptyset.space: paper/ink only,
+Anton display caps for headings and numbers, Inter for text and 13px tracked labels, 1px rules, ink bands,
+plus a book-contents sidebar that nests the current chapter's sections.
+**Why.** The old layout set 150–200-word paragraphs in a 3-column card grid (~38 characters per line), had
+no whole-book navigation, and its hero diagram showed all three text layers at once.
+**What.** One `BOOK-LAYOUT` CSS block and one `BOOK-LAYOUT` script appended identically to all 57 pages;
+layer-hide rules made `!important`; fonts (Anton + Inter, Latin / Latin-ext / Vietnamese subsets, OFL,
+licence texts beside them) served from `./fonts`, 188 KB + licences, no CDN.
+**Evidence.**
+- `book-qa`: 57/57 chapters and the cover ALL CHECKS PASS.
+- Layer leaks across 4 mode/lang combinations: 0; the hero diagram had shown 12 lines instead of 4 on every page.
+- Horizontal overflow at 360 / 390 / 768 / 1440 px: 0 pages; 13 had overflowed on phones from long reference URLs.
+- JS errors: 0; Anton and Inter load on all 57 pages.
+**Bound.** `index.html` (cover) keeps the old style. The sidebar chapter list lives in the shared script,
+so a new chapter means updating that list on every page. Each page grew by about 330 lines.
+
+---
+
 ## Wave 2 — full book, all 57 chapters (2026-12-04)
 
 **Claim.** The companion now covers every numbered chapter of OSTEP (1–57): 40 content chapters,
