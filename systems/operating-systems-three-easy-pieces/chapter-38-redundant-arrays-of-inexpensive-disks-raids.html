@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 38 · Mảng đĩa dự phòng giá rẻ (RAID) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 38 “Redundant Arrays of Inexpensive Disks (RAIDs)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): giao diện và mô hình lỗi fail-stop, ba trục đánh giá dung lượng/độ tin cậy/hiệu năng, RAID-0 chia sọc, RAID-1 nhân bản, RAID-4/5 dùng chẵn lẻ và bài toán ghi nhỏ. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.38";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 38 · Redundant Arrays of Inexpensive Disks (RAIDs)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 38 · Mảng đĩa dự phòng giá rẻ (RAID)</span>
+      <span class="en-only" lang="en">Chapter 38 · Redundant Arrays of Inexpensive Disks (RAIDs)</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">RAID: ghép nhiều đĩa thành một đĩa lớn hơn, nhanh hơn, bền hơn</span>
+      <span class="easy-only">Nhiều ổ đĩa nhỏ giả làm một ổ đĩa to, nhanh và khó mất dữ liệu</span>
+      <span class="en-only" lang="en">RAID: many disks made into one bigger, faster, more reliable disk</span>
+    </h1>
+
+    <p class="standard-copy">Chương này mở đầu bằng ba mong muốn quen thuộc với một chiếc đĩa: muốn nó <b>nhanh hơn</b>, <b>lớn hơn</b> và <b>tin cậy hơn</b>. Câu hỏi trung tâm (<span lang="en">the crux</span>) là làm sao xây một hệ lưu trữ vừa lớn, vừa nhanh, vừa bền, và các cách làm khác nhau đánh đổi những gì.<span class="cite"><a href="#ref-1">1</a></span> Câu trả lời là <b>RAID</b> (<span lang="en">Redundant Array of Inexpensive Disks</span>): dùng nhiều đĩa phối hợp với nhau. Thuật ngữ này do một nhóm ở U.C. Berkeley, dẫn đầu bởi David Patterson, Randy Katz và nghiên cứu sinh Garth Gibson, đưa ra vào cuối thập niên 1980.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng bạn có một chiếc tủ sách nhỏ, chậm lấy và dễ hỏng. Thay vì mua một chiếc tủ khổng lồ đắt tiền, bạn xếp nhiều chiếc tủ nhỏ cạnh nhau và thuê một thủ thư thông minh. Bạn chỉ nói "cho tôi cuốn số 14", thủ thư tự biết lấy ở tủ nào. Có tủ còn giữ bản sao để lỡ một tủ đổ thì sách vẫn còn. <b>Nhớ nhé: RAID là nhiều đĩa làm việc cùng nhau nhưng trông như một đĩa duy nhất.</b></p>
+    <p class="en-only" lang="en">The chapter opens with three familiar wishes for a disk: we want it <b>faster</b>, <b>larger</b>, and <b>more reliable</b>. Its crux asks how to build a large, fast, and reliable storage system, and what the trade-offs between approaches are.<span class="cite"><a href="#ref-1">1</a></span> The answer is <b>RAID</b>, the Redundant Array of Inexpensive Disks: using multiple disks in concert. The term was introduced in the late 1980s by a U.C. Berkeley group led by David Patterson and Randy Katz, with then-student Garth Gibson.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Chữ "I" trong RAID: sách giữ nghĩa gốc là <span lang="en">Inexpensive</span> (giá rẻ), đúng như tên bài báo của Patterson, Gibson và Katz.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Bách khoa thư ghi rằng về sau Hội đồng Tư vấn RAID (<span lang="en">RAID Advisory Board</span>, lập năm 1992) định nghĩa lại từ viết tắt thành <span lang="en">Independent</span> (độc lập).<span class="cite"><a href="#ref-3">3</a></span> Trang này theo sách và dùng "Inexpensive". Sách cũng nhấn mạnh rằng nhiều nhóm nghiên cứu khác đã đi tới cùng ý tưởng gần như cùng lúc; Berkeley đặt tên và phân loại "level", chứ không độc quyền ý tưởng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The "I" in RAID: the book keeps the original meaning, <i>Inexpensive</i>, as in the title of the Patterson, Gibson, and Katz paper.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The encyclopaedic entry records that the RAID Advisory Board (est. 1992) later redefined the acronym as <i>Independent</i>.<span class="cite"><a href="#ref-3">3</a></span> This page follows the book and uses "Inexpensive". The book also stresses that many researchers arrived at the same basic idea around the same time; Berkeley named it and gave it "levels", it did not own the idea.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> RAID biến nhiều đĩa độc lập thành một thực thể duy nhất, lớn hơn và tin cậy hơn, và làm điều đó một cách <b>trong suốt</b> với phần mềm phía trên. Không có level nào thắng tuyệt đối: mỗi thiết kế đánh đổi giữa <b>dung lượng</b>, <b>độ tin cậy</b> và <b>hiệu năng</b>, nên chọn level nào phụ thuộc vào điều người dùng coi trọng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> gom nhiều đĩa lại thì được đĩa to hơn, nhanh hơn, và nếu biết giữ bản dự phòng thì khó mất dữ liệu hơn. Nhưng không có cách gom nào tốt về mọi mặt: được cái này thì mất cái kia. <b>Nhớ nhé: RAID là chuyện đánh đổi giữa chỗ chứa, độ an toàn và tốc độ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> RAID turns a number of independent disks into a single larger, more reliable entity, and does so <b>transparently</b> to the software above. No level wins outright: each design trades off <b>capacity</b>, <b>reliability</b>, and <b>performance</b>, so the right level depends on what the end-user cares about.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: RAID ở giữa, trông như một đĩa với hệ điều hành; ba trục đánh giá xung quanh là dung lượng, độ tin cậy và hiệu năng. Diagram: RAID in the centre, looking like one disk to the OS; around it the three evaluation axes: capacity, reliability, and performance.">
+    <div class="core">
+      <b>RAID</b>
+      <small class="standard-copy">Nhiều đĩa, một bộ điều khiển, trông như một đĩa duy nhất với hệ thống phía trên</small>
+      <small class="easy-only">Nhiều ổ đĩa giả làm một ổ đĩa</small>
+      <small class="en-only" lang="en">Many disks and a controller that look like a single disk to the system above</small>
+    </div>
+
+    <div class="node">
+      <b>capacity · dung lượng</b>
+      <small class="standard-copy">N đĩa, mỗi đĩa B khối: dùng được bao nhiêu? Từ N·B (không dự phòng) đến (N·B)/2 (nhân đôi)</small>
+      <small class="easy-only">Chứa được bao nhiêu sau khi trừ phần dự phòng</small>
+      <small class="en-only" lang="en">N disks of B blocks: how much is usable? From N·B (no redundancy) to (N·B)/2 (mirroring)</small>
+    </div>
+
+    <div class="node">
+      <b>reliability · độ tin cậy</b>
+      <small class="standard-copy">Chịu được bao nhiêu đĩa hỏng mà không mất dữ liệu</small>
+      <small class="easy-only">Hỏng mấy ổ thì vẫn chưa mất gì</small>
+      <small class="en-only" lang="en">How many disk failures it tolerates without data loss</small>
+    </div>
+
+    <div class="node">
+      <b>performance · hiệu năng</b>
+      <small class="standard-copy">Độ trễ một yêu cầu và thông lượng ổn định, dưới tải tuần tự và ngẫu nhiên</small>
+      <small class="easy-only">Đọc ghi nhanh tới đâu</small>
+      <small class="en-only" lang="en">Single-request latency and steady-state throughput, under sequential and random loads</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#giao-dien-danh-gia">
+    <span>01</span>
+    <b class="standard-copy">Giao diện, mô hình lỗi và ba trục đánh giá</b>
+    <b class="easy-only">RAID trông thế nào và chấm điểm ra sao</b>
+    <b class="en-only" lang="en">Interface, fault model, and three axes of evaluation</b>
+  </a>
+  <a href="#soc-va-guong">
+    <span>02</span>
+    <b class="standard-copy">RAID-0 và RAID-1: chia sọc và nhân bản</b>
+    <b class="easy-only">Chia đều ra các đĩa, hoặc giữ hai bản</b>
+    <b class="en-only" lang="en">RAID-0 and RAID-1: striping and mirroring</b>
+  </a>
+  <a href="#chan-le">
+    <span>03</span>
+    <b class="standard-copy">RAID-4 và RAID-5: tiết kiệm chỗ bằng chẵn lẻ</b>
+    <b class="easy-only">Một khối "kiểm tra" thay cho cả bản sao</b>
+    <b class="en-only" lang="en">RAID-4 and RAID-5: saving space with parity</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="giao-dien-danh-gia" aria-labelledby="giao-dien-danh-gia-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="giao-dien-danh-gia-title">
+      <span class="standard-copy">Bên ngoài là một đĩa, bên trong là cả một máy tính nhỏ</span>
+      <span class="easy-only">Nhìn ngoài như một ổ đĩa, bên trong là cả một bộ máy</span>
+      <span class="en-only" lang="en">One disk outside, a small computer inside</span>
+    </h2>
+    <p class="standard-copy">Với hệ thống tệp phía trên, RAID trông như một đĩa lớn, (hy vọng là) nhanh và (hy vọng là) tin cậy: một mảng tuyến tính các khối có thể đọc hoặc ghi.<span class="cite"><a href="#ref-1">1</a></span> Bên trong, RAID là một cỗ máy phức tạp: nhiều đĩa, bộ nhớ (cả khả biến lẫn không khả biến) và một hay nhiều bộ xử lý. Sách gọi một RAID phần cứng là "rất giống một hệ máy tính", chỉ chuyên làm việc quản lý một nhóm đĩa.<span class="cite"><a href="#ref-1">1</a></span> Trước khi so các thiết kế, sách đặt ra ba thứ: giao diện, mô hình lỗi, và ba trục đánh giá.</p>
+    <p class="easy-only">Hệ điều hành chỉ thấy một "ổ đĩa" và cứ đọc ghi như bình thường. Bên trong cái hộp đó có cả một "người quản lý" nhỏ với bộ nhớ và bộ xử lý riêng, lo việc chia dữ liệu ra các đĩa. <b>Nhớ nhé: bên ngoài đơn giản, bên trong là cả một bộ máy.</b></p>
+    <p class="en-only" lang="en">To a file system above, a RAID looks like a big, (hopefully) fast, and (hopefully) reliable disk: a linear array of blocks that can be read or written.<span class="cite"><a href="#ref-1">1</a></span> Internally it is a complex beast: multiple disks, memory (volatile and non-volatile), and one or more processors. The book calls a hardware RAID "very much like a computer system", specialized for managing a group of disks.<span class="cite"><a href="#ref-1">1</a></span> Before comparing designs, the book sets out three things: the interface, the fault model, and three axes of evaluation.</p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Khi hệ thống tệp gửi một <b>I/O logic</b> (<span lang="en">logical I/O</span>) tới RAID, RAID phải tự tính xem cần truy cập đĩa nào, rồi phát ra một hay nhiều <b>I/O vật lý</b> (<span lang="en">physical I/O</span>). Số và kiểu I/O vật lý phụ thuộc vào <b>RAID level</b>; ví dụ, một RAID nhân đôi phải ghi hai lần vật lý cho mỗi lần ghi logic.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Bạn gửi một lá thư (một lệnh ghi), người quản lý có thể phải chép thành hai bản và gửi tới hai đĩa. Bạn chỉ thấy một việc, bên trong có thể là nhiều việc. <b>Nhớ nhé: một yêu cầu logic có thể biến thành nhiều thao tác vật lý.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> When a file system issues a <b>logical I/O</b> to the RAID, the RAID must compute which disk(s) to access and then issue one or more <b>physical I/Os</b>. Their number and kind depend on the <b>RAID level</b>; for example, a mirrored RAID must perform two physical writes for every logical write.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">N đĩa · mỗi đĩa B khối<br>S = băng thông tuần tự một đĩa<br>R = băng thông ngẫu nhiên một đĩa<br>S ≫ R<br><br>ví dụ của sách:<br>S ≈ 47,62 MB/s<br>R ≈ 0,981 MB/s<br>⇒ S/R gần 50</p>
+      <p class="easy-only">đọc liền một mạch: rất nhanh<br>đọc lắt nhắt khắp nơi: rất chậm<br>⇒ chênh nhau cỡ 50 lần</p>
+      <p class="en-only" lang="en">N disks · B blocks each<br>S = one disk's sequential bandwidth<br>R = one disk's random bandwidth<br>S ≫ R<br><br>the book's example:<br>S ≈ 47.62 MB/s<br>R ≈ 0.981 MB/s<br>⇒ S/R almost 50</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">transparency</span>
+      <h3>
+        <span class="standard-copy">Trong suốt: thay đĩa bằng RAID mà không sửa một dòng phần mềm</span>
+        <span class="easy-only">Đổi ổ đĩa sang RAID mà máy không cần biết</span>
+        <span class="en-only" lang="en">Transparency: swap a disk for a RAID without changing a line of software</span>
+      </h3>
+      <p class="standard-copy">RAID mang lại ba lợi ích: <b>hiệu năng</b> (nhiều đĩa chạy song song), <b>dung lượng</b> (nhiều đĩa thì chứa nhiều hơn) và <b>độ tin cậy</b> (có dự phòng thì chịu được mất một đĩa).<span class="cite"><a href="#ref-1">1</a></span> Điều "đáng kinh ngạc", theo sách, là RAID làm tất cả một cách trong suốt: hệ điều hành và ứng dụng vẫn chạy y nguyên. Mục "Mẹo" của chương rút ra bài học chung: một ý tưởng đòi viết lại toàn bộ phần mềm khó tạo ảnh hưởng; RAID thành công ngay từ đầu một phần vì người quản trị có thể lắp một mảng RAID chuẩn SCSI thay cho một đĩa SCSI mà phần còn lại của hệ thống không phải đổi gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống như thay bóng đèn cũ bằng một bóng đèn tốt hơn nhưng vẫn vừa đúng đui cũ: bạn không phải đi lại dây điện cả nhà. RAID cắm vào đúng chỗ của ổ đĩa cũ, nên ai cũng dùng được ngay. <b>Nhớ nhé: thứ mới mà không bắt ai phải thay đổi thì dễ được dùng nhất.</b></p>
+      <p class="en-only" lang="en">RAID brings three advantages: <b>performance</b> (disks working in parallel), <b>capacity</b> (more disks hold more), and <b>reliability</b> (with redundancy it can tolerate losing a disk).<span class="cite"><a href="#ref-1">1</a></span> What the book calls "amazing" is that it does all this transparently: the OS and applications keep running unmodified. The chapter's Tip draws the general lesson: an idea that demands a full software rewrite has less chance of impact; RAID succeeded from day one partly because administrators could install a SCSI-based RAID array in place of a SCSI disk without the rest of the system changing at all.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một máy chủ hay một hộp lưu trữ gắn mạng trình ra cho hệ điều hành đúng một "ổ đĩa", dù bên trong là nhiều ổ cứng: đó là tinh thần trong suốt của RAID.</span>
+        <span class="easy-only">Một hộp lưu trữ có bốn ổ đĩa nhưng máy tính của bạn chỉ thấy một ổ.</span>
+        <span class="en-only" lang="en">When a server or a network storage box presents the OS with exactly one "disk" although it holds several drives inside: that is RAID's transparency at work.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Phần cứng bên trong hộp RAID</span><span class="en-only" lang="en">The hardware inside a RAID box</span></h4>
+          <p><span class="vi-only">Sách liệt kê: một vi điều khiển chạy firmware điều hành RAID, bộ nhớ khả biến như DRAM để đệm các khối khi đọc ghi, đôi khi có bộ nhớ không khả biến để đệm các lần ghi một cách an toàn, và có khi cả mạch logic chuyên dụng để tính chẵn lẻ. RAID thường là một hộp riêng nối với máy chủ qua chuẩn như SCSI hay SATA.<span class="cite"><a href="#ref-1">1</a></span> Nói cách khác, nó có bộ xử lý, bộ nhớ và đĩa như một máy tính, nhưng thay vì chạy ứng dụng, nó chạy phần mềm chuyên để vận hành RAID.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book lists: a microcontroller running firmware that directs the RAID, volatile memory such as DRAM to buffer blocks as they are read and written, in some cases non-volatile memory to buffer writes safely, and perhaps specialized logic for parity calculations. A RAID is often a separate box attached to a host over a standard connection such as SCSI or SATA.<span class="cite"><a href="#ref-1">1</a></span> In other words it has a processor, memory, and disks like a computer, but instead of running applications it runs software designed to operate the RAID.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Trong suốt còn có thể làm bằng phần mềm</span><span class="en-only" lang="en">Transparency can also be done in software</span></h4>
+          <p><span class="vi-only">Cuối chương, sách nhắc rằng RAID cũng có thể xây như một lớp phần mềm. RAID phần mềm rẻ hơn nhưng có vấn đề riêng, trong đó có bài toán cập nhật nhất quán; sách dẫn công trình của chính nhóm tác giả về việc dùng cơ chế journaling của hệ thống tệp để giải bài toán ấy cho RAID phần mềm.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">At the end of the chapter the book notes that RAID can also be built as a software layer. Software RAID is cheaper but has its own problems, including the consistent-update problem; the book cites the authors' own work that uses the file system's journaling machinery to solve it for software RAID.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fail-stop fault model</span>
+      <h3>
+        <span class="standard-copy">Mô hình lỗi fail-stop: đĩa chỉ có hai trạng thái, chạy hoặc hỏng hẳn</span>
+        <span class="easy-only">Giả định đơn giản: đĩa hoặc chạy tốt, hoặc chết hẳn</span>
+        <span class="en-only" lang="en">The fail-stop fault model: a disk is either working or entirely failed</span>
+      </h3>
+      <p class="standard-copy">Muốn thiết kế cách phục hồi, trước hết phải biết sẽ gặp loại lỗi nào. Sách bắt đầu với mô hình đơn giản <b>fail-stop</b>: một đĩa chỉ ở một trong hai trạng thái, đang chạy (đọc ghi được mọi khối) hoặc đã hỏng (mất vĩnh viễn).<span class="cite"><a href="#ref-1">1</a></span> Điểm then chốt là giả định về <b>phát hiện lỗi</b>: khi đĩa hỏng, bộ điều khiển RAID biết ngay. Vì thế, tạm thời chưa cần lo những lỗi "âm thầm" như hỏng dữ liệu, hay lỗi một khối riêng lẻ không đọc được trên một đĩa vẫn chạy (<span lang="en">latent sector error</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống như đèn giao thông: hoặc sáng, hoặc tắt hẳn, và ai cũng nhìn thấy ngay khi nó tắt. Ta tạm giả sử đĩa cũng "thật thà" như thế, chứ không hỏng lén lút mà không ai biết. <b>Nhớ nhé: chương này giả định đĩa hỏng là hỏng hẳn và được phát hiện ngay.</b></p>
+      <p class="en-only" lang="en">To design recovery you must first know which faults to expect. The book starts with the simple <b>fail-stop</b> model: a disk is in exactly one of two states, working (all blocks readable and writable) or failed (permanently lost).<span class="cite"><a href="#ref-1">1</a></span> The critical part is the assumption about <b>detection</b>: when a disk fails, the RAID controller notices immediately. So for now there is no need to worry about "silent" failures such as corruption, or a single inaccessible block on an otherwise working disk (a latent sector error).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đèn báo một ổ "hỏng" trên một hộp RAID chính là phía "phát hiện" của mô hình fail-stop. Còn lỗi âm thầm thì sách để dành cho chương về toàn vẹn dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Đèn đỏ báo "ổ số 2 hỏng" trên một hộp lưu trữ.</span>
+        <span class="en-only" lang="en">A "failed drive" light on a RAID box is the detection side of the fail-stop model; silent faults are saved for the data-integrity chapter.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">sequential vs random workload</span>
+      <h3>
+        <span class="standard-copy">Ba trục đánh giá, và vì sao phải tách tải tuần tự với tải ngẫu nhiên</span>
+        <span class="easy-only">Chấm điểm theo ba tiêu chí, và đọc liền mạch khác hẳn đọc lắt nhắt</span>
+        <span class="en-only" lang="en">Three axes of evaluation, and why sequential and random loads are kept apart</span>
+      </h3>
+      <p class="standard-copy">Mỗi thiết kế được chấm trên ba trục: <b>dung lượng</b> (với N đĩa mỗi đĩa B khối, dùng được bao nhiêu), <b>độ tin cậy</b> (chịu được bao nhiêu đĩa hỏng) và <b>hiệu năng</b>.<span class="cite"><a href="#ref-1">1</a></span> Hiệu năng khó đánh giá vì phụ thuộc nặng vào tải. Sách đo hai thứ, độ trễ của một yêu cầu và thông lượng ổn định, và tập trung vào thông lượng; tải được chia làm hai kiểu: <b>tuần tự</b> (các khối lớn liền nhau) và <b>ngẫu nhiên</b> (yêu cầu nhỏ, mỗi lần một chỗ khác).<span class="cite"><a href="#ref-1">1</a></span> Với một đĩa có thời gian tìm trung bình 7 ms, trễ quay trung bình 3 ms và tốc độ truyền 50 MB/s, một lần đọc tuần tự 10 MB mất 210 ms, cho S ≈ 47,62 MB/s; một lần đọc ngẫu nhiên 10 KB mất khoảng 10,195 ms, cho R ≈ 0,981 MB/s, tức S/R gần 50.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đọc tuần tự giống chép một cuốn sách từ trang 1 đến hết: tay chạy liền một mạch. Đọc ngẫu nhiên giống tra từng chữ một trong từ điển: phần lớn thời gian là lật tìm trang, chỉ chút ít là đọc thật. Vì thế cùng một đĩa mà hai kiểu đọc chênh nhau gần 50 lần. <b>Nhớ nhé: luôn hỏi "tải tuần tự hay ngẫu nhiên?" trước khi nói RAID nào nhanh.</b></p>
+      <p class="en-only" lang="en">Each design is graded on three axes: <b>capacity</b> (with N disks of B blocks, how much is usable), <b>reliability</b> (how many disk faults it tolerates), and <b>performance</b>.<span class="cite"><a href="#ref-1">1</a></span> Performance is hard to judge because it depends heavily on the workload. The book considers two metrics, single-request latency and steady-state throughput, focusing on throughput, and two workload types: <b>sequential</b> (large contiguous chunks) and <b>random</b> (small requests, each to a different location).<span class="cite"><a href="#ref-1">1</a></span> For a disk with a 7 ms average seek, 3 ms average rotational delay, and 50 MB/s transfer rate, a 10 MB sequential transfer takes 210 ms, giving S ≈ 47.62 MB/s; a 10 KB random transfer takes about 10.195 ms, giving R ≈ 0.981 MB/s, so S/R is almost 50.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lấy ví dụ: tìm một từ khoá trong một tệp lớn là tải tuần tự; giao dịch trong một hệ quản trị cơ sở dữ liệu là tải ngẫu nhiên điển hình.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Xem một bộ phim là đọc liền mạch; một ứng dụng ngân hàng đọc ghi nhiều giao dịch nhỏ là đọc lắt nhắt.</span>
+        <span class="en-only" lang="en">The book's examples: searching a large file for a keyword is sequential; transactional workloads on a database management system are the typical random case.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao S gần đỉnh, còn R dưới 1 MB/s</span><span class="en-only" lang="en">Why S is near peak and R is below 1 MB/s</span></h4>
+          <p><span class="vi-only">Trong ví dụ, cả hai lần truy cập đều tốn 10 ms định vị (7 ms tìm + 3 ms quay). Với 10 MB, phần truyền mất 200 ms nên 10 ms định vị gần như bị "chia đều" đi; với 10 KB, phần truyền chỉ khoảng 0,195 ms nên gần như toàn bộ thời gian là định vị.<span class="cite"><a href="#ref-1">1</a></span> Đây là cùng bài học của chương ổ đĩa cứng trước đó, giờ được nén thành hai tham số S và R để mọi phép so sánh RAID phía sau chỉ còn là nhân chia với N.</span><span class="en-only" lang="en">In the example both accesses pay 10 ms of positioning (7 ms seek + 3 ms rotation). For 10 MB the transfer takes 200 ms, so the positioning cost is amortized; for 10 KB the transfer is only about 0.195 ms, so nearly all the time is positioning.<span class="cite"><a href="#ref-1">1</a></span> It is the lesson of the preceding hard-disk chapter compressed into two parameters, S and R, so that every RAID comparison that follows reduces to multiplying and dividing by N.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Một giản lược có chủ đích</span><span class="en-only" lang="en">A deliberate simplification</span></h4>
+          <p><span class="vi-only">Sách thừa nhận tải thật không đơn giản như vậy: thường là pha trộn giữa phần tuần tự và phần trông như ngẫu nhiên, cùng những hành vi ở giữa. Hai kiểu tải chỉ là hai cực để phân tích cho gọn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book admits real workloads are not so simple: they often mix sequential and random-seeming components, with behaviours in between. The two workload types are just two poles that keep the analysis tractable.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đã có thước đo: dung lượng tính theo N·B, độ tin cậy tính theo số đĩa hỏng chịu được, hiệu năng tính theo S và R. Bây giờ sách đem ba thiết kế ra đo: RAID-0 (chia sọc), RAID-1 (nhân bản) và RAID-4/5 (chẵn lẻ). Tên gọi "level" đến từ công trình tiên phong của Patterson, Gibson và Katz.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Giờ ta đã có bảng chấm điểm. Tiếp theo là đem từng cách gom đĩa ra chấm. <b>Nhớ nhé: mọi so sánh phía sau đều dùng cùng ba tiêu chí này.</b></p>
+    <p class="en-only" lang="en">The yardstick is ready: capacity in terms of N·B, reliability as the number of failures tolerated, performance in terms of S and R. Now the book measures three designs: RAID-0 (striping), RAID-1 (mirroring), and RAID-4/5 (parity). The "level" naming comes from the pioneering work of Patterson, Gibson, and Katz.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="soc-va-guong" aria-labelledby="soc-va-guong-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="soc-va-guong-title">
+      <span class="standard-copy">Chia sọc để nhanh, nhân bản để bền</span>
+      <span class="easy-only">Chia đều cho nhanh, chép hai bản cho chắc</span>
+      <span class="en-only" lang="en">Stripe for speed, mirror for safety</span>
+    </h2>
+    <p class="standard-copy">RAID-0 thật ra "không phải RAID level nào cả" vì không có dự phòng, nhưng nó là <b>cận trên</b> rất tốt về hiệu năng và dung lượng nên đáng hiểu trước.<span class="cite"><a href="#ref-1">1</a></span> RAID-1 là level đầu tiên có dự phòng: giữ nhiều bản sao của mỗi khối, mỗi bản trên một đĩa khác.<span class="cite"><a href="#ref-1">1</a></span> Hai thiết kế này là hai thái cực: một bên dồn hết cho tốc độ và chỗ chứa, một bên trả đúng một nửa chỗ chứa để đổi lấy độ an toàn.</p>
+    <p class="easy-only">Cách thứ nhất: chia sách đều ra bốn tủ, ai cũng lấy được cùng lúc, nhưng một tủ đổ là mất sách. Cách thứ hai: mỗi cuốn mua hai bản, để ở hai tủ khác nhau; an toàn hơn nhưng tốn gấp đôi chỗ. <b>Nhớ nhé: RAID-0 nhanh mà liều, RAID-1 chắc mà tốn chỗ.</b></p>
+    <p class="en-only" lang="en">RAID-0 is "not a RAID level at all" since it has no redundancy, but it serves as an excellent <b>upper bound</b> on performance and capacity, so it is worth understanding first.<span class="cite"><a href="#ref-1">1</a></span> RAID-1 is the first level with redundancy: it keeps more than one copy of each block, each on a separate disk.<span class="cite"><a href="#ref-1">1</a></span> The two are opposite poles: one goes all-in on speed and space, the other pays exactly half its capacity for safety.</p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Chia sọc</b> (<span lang="en">striping</span>): rải các khối của mảng lên các đĩa theo kiểu xoay vòng; các khối nằm cùng một hàng gọi là một <b>sọc</b> (<span lang="en">stripe</span>). <b>Kích thước chunk</b> (<span lang="en">chunk size</span>) là lượng dữ liệu đặt lên một đĩa trước khi chuyển sang đĩa kế. <b>Nhân bản</b> (<span lang="en">mirroring</span>): mỗi khối logic có hai bản sao vật lý trên hai đĩa khác nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Chia sọc là chia bài: lá 1 cho người 1, lá 2 cho người 2, rồi vòng lại. Nhân bản là photo mỗi trang thành hai bản và cất ở hai nơi. <b>Nhớ nhé: sọc là một vòng chia bài qua tất cả các đĩa.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Striping</b>: spread the array's blocks across the disks round-robin; blocks in the same row form a <b>stripe</b>. The <b>chunk size</b> is how much data is placed on one disk before moving to the next. <b>Mirroring</b>: each logical block has two physical copies on two different disks.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">RAID-0 (chunk = 1 khối, ví dụ 4 đĩa)<br>Đĩa&nbsp;&nbsp;&nbsp;= A % số_đĩa<br>Vị trí = A / số_đĩa<br>khối 14 → đĩa 2, vị trí 3<br><br>RAID-0: dung lượng N·B · chịu 0 đĩa hỏng<br>RAID-1: dung lượng (N·B)/2<br>&nbsp;&nbsp;chịu chắc 1 đĩa, may thì N/2</p>
+      <p class="easy-only">chia đều: nhanh, chứa hết<br>&nbsp;&nbsp;nhưng hỏng 1 là mất<br>hai bản: chứa được một nửa<br>&nbsp;&nbsp;hỏng 1 vẫn còn</p>
+      <p class="en-only" lang="en">RAID-0 (chunk = 1 block, 4-disk example)<br>Disk&nbsp;&nbsp;&nbsp;= A % number_of_disks<br>Offset = A / number_of_disks<br>block 14 → disk 2, offset 3<br><br>RAID-0: capacity N·B · tolerates 0 failures<br>RAID-1: capacity (N·B)/2<br>&nbsp;&nbsp;1 failure for sure, N/2 if lucky</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">striping · RAID-0</span>
+      <h3>
+        <span class="standard-copy">RAID-0: hoàn hảo về dung lượng, "hoàn hảo theo nghĩa xấu" về độ tin cậy</span>
+        <span class="easy-only">RAID-0: nhanh nhất, chứa nhiều nhất, nhưng không có lưới an toàn</span>
+        <span class="en-only" lang="en">RAID-0: perfect capacity, reliability "perfect in the bad way"</span>
+      </h3>
+      <p class="standard-copy">Trong hình 38.1 của sách, mảng 4 đĩa đặt khối 0, 1, 2, 3 lên đĩa 0 đến 3, rồi khối 4 vòng lại đĩa 0. Cách xếp này nhằm vắt kiệt tính song song khi đọc ghi các đoạn liền nhau.<span class="cite"><a href="#ref-1">1</a></span> Phép <b>ánh xạ</b> rất đơn giản: với địa chỉ khối logic A, đĩa là A % số đĩa, vị trí là A / số đĩa (chia nguyên); ví dụ khối 14 nằm ở vị trí 3 của đĩa 2.<span class="cite"><a href="#ref-1">1</a></span> Đánh giá: dung lượng N·B; độ tin cậy cũng "hoàn hảo, nhưng theo nghĩa xấu" vì hỏng bất kỳ đĩa nào là mất dữ liệu; hiệu năng thì xuất sắc: độ trễ một khối gần bằng một đĩa, thông lượng tuần tự N·S và ngẫu nhiên N·R MB/s, những con số dùng làm cận trên cho các level khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn có 16 trang cần chép và 4 người bạn. Chia vòng tròn: trang 1 cho bạn A, trang 2 cho bạn B... cả bốn cùng chép nên xong nhanh gấp bốn. Nhưng nếu một người làm mất phần của mình thì cả bài bị thủng một lỗ. <b>Nhớ nhé: RAID-0 nhanh gấp N lần nhưng một đĩa hỏng là mất dữ liệu.</b></p>
+      <p class="en-only" lang="en">In the book's Figure 38.1, a 4-disk array puts blocks 0, 1, 2, 3 on disks 0 to 3, then block 4 wraps back to disk 0, a layout meant to extract the most parallelism from contiguous requests.<span class="cite"><a href="#ref-1">1</a></span> The <b>mapping</b> is simple: for logical block address A, the disk is A % number_of_disks and the offset is A / number_of_disks (integer division); block 14, for example, sits at offset 3 of disk 2.<span class="cite"><a href="#ref-1">1</a></span> The verdict: capacity N·B; reliability "also perfect, but in the bad way", since any disk failure loses data; performance excellent: single-block latency about that of one disk, throughput N·S sequential and N·R MB/s random, values that serve as the upper bound for other levels.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập cuối chương dùng trình mô phỏng <code>raid.py</code> của sách để tự tính ánh xạ khối với các level 0, 1, 4, 5 và với các kích thước chunk khác nhau.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bạn có thể tự đoán "khối số mấy nằm ở đĩa nào" bằng trình mô phỏng đi kèm sách.</span>
+        <span class="en-only" lang="en">The chapter's homework uses the book's <code>raid.py</code> simulator to work out block mappings for levels 0, 1, 4, and 5 and for different chunk sizes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Kích thước chunk: song song trong một tệp hay giữa nhiều yêu cầu</span><span class="en-only" lang="en">Chunk size: parallelism within a file or across requests</span></h4>
+          <p><span class="vi-only">Trong hình 38.2, mỗi đĩa nhận hai khối 4KB trước khi chuyển sang đĩa kế, nên chunk là 8KB và một sọc gồm 4 chunk, tức 32KB.<span class="cite"><a href="#ref-1">1</a></span> Chunk nhỏ làm một tệp bị rải ra nhiều đĩa, tăng song song cho chính tệp đó, nhưng thời gian định vị của cả yêu cầu là <i>giá trị lớn nhất</i> trong các đĩa tham gia. Chunk lớn giảm song song trong một tệp, phải trông vào nhiều yêu cầu đồng thời, nhưng giảm định vị. Sách kết luận chọn chunk "tốt nhất" đòi hỏi hiểu rất rõ tải; phần phân tích sau dùng chunk 1 khối (4KB) cho gọn, dù đa số mảng dùng chunk lớn hơn, ví dụ 64KB.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In Figure 38.2 each disk gets two 4KB blocks before moving on, so the chunk is 8KB and a stripe holds 4 chunks, or 32KB.<span class="cite"><a href="#ref-1">1</a></span> Small chunks spread a file over many disks, raising parallelism for that file, but the positioning time of the whole request is the <i>maximum</i> across the drives involved. Large chunks reduce intra-file parallelism and rely on concurrent requests for throughput, but cut positioning time. The book concludes that picking the "best" chunk size needs deep knowledge of the workload; the analysis that follows uses a 1-block (4KB) chunk for simplicity, though most arrays use larger chunks, such as 64KB.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Một chỗ chữ khác nhau giữa các bản</span><span class="en-only" lang="en">A wording difference between versions</span></h4>
+          <p><span class="vi-only">Trang này đọc theo Version 1.00 (2018). Bản PDF từng chương đang công khai (Version 1.10) viết rõ hơn là "thông lượng tuần tự ở trạng thái ổn định" bằng N·S, thay vì "thông lượng ở trạng thái ổn định"; nội dung không đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This page follows Version 1.00 (2018). The per-chapter PDF now online (Version 1.10) says "steady-state sequential throughput" equals N·S, where v1.00 says "steady-state throughput"; the substance is unchanged.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">mirroring · RAID-1</span>
+      <h3>
+        <span class="standard-copy">RAID-1: trả một nửa dung lượng để chịu được một đĩa hỏng</span>
+        <span class="easy-only">RAID-1: mỗi thứ giữ hai bản</span>
+        <span class="en-only" lang="en">RAID-1: pay half the capacity to survive a disk failure</span>
+      </h3>
+      <p class="standard-copy">Trong hình 38.3, đĩa 0 và 1 giống hệt nhau, đĩa 2 và 3 cũng vậy, và dữ liệu được chia sọc qua các cặp gương. Cách xếp này đôi khi gọi là <b>RAID-10</b> (RAID 1+0): ghép cặp gương rồi chia sọc lên trên; một cách phổ biến khác là <b>RAID-01</b> (RAID 0+1): hai mảng chia sọc lớn rồi nhân bản lên trên.<span class="cite"><a href="#ref-1">1</a></span> Khi đọc, RAID được chọn bản nào cũng được (khối 5 đọc từ đĩa 2 hay đĩa 3 đều xong); khi ghi thì không có lựa chọn: phải cập nhật cả hai bản, dù hai lần ghi có thể chạy song song.<span class="cite"><a href="#ref-1">1</a></span> Dung lượng chỉ còn (N·B)/2. Độ tin cậy: chắc chắn chịu được một đĩa hỏng, và nếu may (ví dụ đĩa 0 và đĩa 2 cùng hỏng) thì tới N/2 đĩa; trên thực tế người ta không muốn phó mặc cho may rủi nên coi nhân bản là tốt cho <i>một</i> lỗi.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn chép bài vào hai cuốn vở và để ở hai cặp sách khác nhau. Mất một cuốn vẫn còn cuốn kia. Khi cần đọc thì mở cuốn nào cũng được; nhưng khi viết thêm thì phải viết vào cả hai. <b>Nhớ nhé: RAID-1 đọc thì linh hoạt, ghi thì luôn phải ghi hai lần.</b></p>
+      <p class="en-only" lang="en">In Figure 38.3, disks 0 and 1 are identical, as are disks 2 and 3, and data is striped across these mirror pairs. This layout is sometimes called <b>RAID-10</b> (RAID 1+0): mirrored pairs with striping on top; another common one is <b>RAID-01</b> (RAID 0+1): two large striped arrays with mirroring on top.<span class="cite"><a href="#ref-1">1</a></span> On a read the RAID may use either copy (block 5 can come from disk 2 or disk 3); on a write there is no choice: both copies must be updated, though the two writes can proceed in parallel.<span class="cite"><a href="#ref-1">1</a></span> Capacity drops to (N·B)/2. Reliability: it tolerates one failure for certain and, with luck (say disks 0 and 2 both fail), up to N/2; in practice people don't like leaving this to chance, so mirroring is considered good for <i>one</i> failure.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Theo bảng tổng kết của sách, nếu cần hiệu năng I/O ngẫu nhiên lẫn độ tin cậy thì nhân bản là tốt nhất, với cái giá là mất dung lượng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi dữ liệu quan trọng và cần đọc ghi lắt nhắt thật nhanh, người ta hay chọn nhân bản.</span>
+        <span class="en-only" lang="en">Per the book's summary, if you want random I/O performance and reliability, mirroring is best; the cost is lost capacity.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao đọc tuần tự cũng chỉ được N/2 · S</span><span class="en-only" lang="en">Why sequential reads also get only N/2 · S</span></h4>
+          <p><span class="vi-only">Ghi tuần tự được (N/2)·S là dễ hiểu, vì mỗi lần ghi logic thành hai lần ghi vật lý. Bất ngờ là đọc tuần tự cũng chỉ được chừng đó. Sách lấy ví dụ đọc khối 0 đến 7 bằng cách phân tán đều sang cả bốn đĩa: nhìn từ đĩa 0, nó nhận khối 0 rồi khối 4, bỏ qua khối 2. Trong lúc quay qua khối bị bỏ, đĩa không giao dữ liệu hữu ích nào, nên mỗi đĩa chỉ cho một nửa băng thông đỉnh.<span class="cite"><a href="#ref-1">1</a></span> Đọc ngẫu nhiên mới là trường hợp đẹp nhất của RAID-1: N·R MB/s; ghi ngẫu nhiên được (N/2)·R. Độ trễ ghi xấp xỉ một lần ghi nhưng nhỉnh hơn chút, vì phải chờ lần ghi chậm hơn trong hai lần.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Sequential writes at (N/2)·S are expected, since each logical write becomes two physical writes. The surprise is that sequential reads get the same. The book's example reads blocks 0 to 7 spread evenly over all four disks: from disk 0's view it gets block 0 then block 4, skipping block 2. While it rotates over the skipped block it delivers no useful bandwidth, so each disk gives only half its peak.<span class="cite"><a href="#ref-1">1</a></span> Random reads are RAID-1's best case: N·R MB/s; random writes get (N/2)·R. Write latency is about one write but slightly higher, since it must wait for the slower of the two.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa các phiên bản</span><span class="en-only" lang="en">Differences between versions</span></h4>
+          <p><span class="vi-only">Bản PDF đang công khai (Version 1.10) có hai bổ sung so với Version 1.00 mà trang này theo. Một: ghi chú thêm rằng RAID-10 là "sọc của các gương" còn RAID-01 là "gương của các sọc". Hai: phần tổng kết thêm một câu rằng I/O tuần tự trên RAID nhân bản chịu phạt 2 lần so với các cách khác, kèm chú thích rằng mức phạt 1/2 giả định một kiểu đọc ghi ngây thơ; một cách tinh vi hơn, phát các yêu cầu lớn tới những phần khác nhau của mỗi bản gương, có thể đạt đủ băng thông.<span class="cite"><a href="#ref-1">1</a></span> Nghĩa là con số (N/2)·S cho đọc tuần tự là cận theo mô hình đơn giản của sách, không phải giới hạn vật lý.</span><span class="en-only" lang="en">The PDF now online (Version 1.10) adds two things to the Version 1.00 this page follows. One: it glosses RAID-10 as a "stripe of mirrors" and RAID-01 as a "mirror of stripes". Two: the summary adds that sequential I/O to mirrored RAIDs pays a 2× penalty compared to other approaches, with a footnote that the 1/2 penalty assumes a naive read/write pattern; a more sophisticated approach issuing large I/Os to differing parts of each mirror could potentially achieve full bandwidth.<span class="cite"><a href="#ref-1">1</a></span> So the (N/2)·S figure for sequential reads is a bound under the book's simple model, not a physical limit.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">consistent-update problem</span>
+      <h3>
+        <span class="standard-copy">Bài toán cập nhật nhất quán: mất điện giữa hai lần ghi</span>
+        <span class="easy-only">Mất điện khi mới chép xong một trong hai bản</span>
+        <span class="en-only" lang="en">The consistent-update problem: a crash between two writes</span>
+      </h3>
+      <p class="standard-copy">Mọi RAID phải cập nhật nhiều đĩa cho một thao tác logic đều gặp bài toán này. Giả sử RAID nhân đôi ghi xong vào đĩa 0, nhưng ngay trước khi kịp gửi lệnh tới đĩa 1 thì mất điện: hai bản giờ không khớp nhau, một mới một cũ. Điều ta muốn là cả hai đĩa đổi trạng thái <b>nguyên tử</b>: hoặc cả hai mới, hoặc không bản nào đổi.<span class="cite"><a href="#ref-1">1</a></span> Cách giải chung là một <b>nhật ký ghi trước</b> (<span lang="en">write-ahead log</span>): ghi lại việc RAID sắp làm trước khi làm, rồi khi khởi động lại thì chạy thủ tục phục hồi để thực hiện lại mọi giao dịch còn dở.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn đang chép một câu vào cả hai cuốn vở thì mất điện, mới kịp chép vào cuốn thứ nhất. Giờ hai cuốn nói khác nhau! Cách chữa: trước khi chép, ghi vào một tờ giấy nhắc "sắp chép câu X vào hai cuốn". Có điện lại thì xem tờ nhắc và chép nốt. <b>Nhớ nhé: ghi điều định làm trước, rồi mới làm.</b></p>
+      <p class="en-only" lang="en">Any RAID that must update several disks for one logical operation faces this problem. Suppose a mirrored RAID completes the write to disk 0, but power is lost just before it issues the write to disk 1: the two copies now disagree, one new, one old. What we want is for both disks to change <b>atomically</b>: both end up new, or neither changes.<span class="cite"><a href="#ref-1">1</a></span> The general fix is a <b>write-ahead log</b>: record what the RAID is about to do before doing it, then on restart run a recovery procedure that replays all pending transactions.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lưu ý rằng ghi nhật ký ra đĩa ở mọi lần ghi là quá đắt, nên đa số phần cứng RAID có một ít RAM không khả biến (ví dụ có pin nuôi) để ghi nhật ký ở đó.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nhiều bộ điều khiển RAID có một viên pin nhỏ để giữ "tờ nhắc" khi mất điện.</span>
+        <span class="en-only" lang="en">The book notes that logging to disk on every write is prohibitively expensive, so most RAID hardware includes a small amount of non-volatile RAM (e.g., battery-backed) to do this logging.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">RAID-0 cho cận trên, RAID-1 cho độ an toàn nhưng trả nửa dung lượng. Câu hỏi tự nhiên tiếp theo: có cách nào chịu được một đĩa hỏng mà <i>không</i> phải trả tới một nửa chỗ chứa? Câu trả lời của sách là chẵn lẻ, và cái giá lần này là hiệu năng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Chép hai bản thì an toàn nhưng tốn chỗ quá. Liệu có mẹo nào chỉ cần thêm một chút mà vẫn cứu được dữ liệu khi một đĩa hỏng? <b>Nhớ nhé: mẹo đó tên là "chẵn lẻ".</b></p>
+    <p class="en-only" lang="en">RAID-0 gives the upper bound; RAID-1 gives safety at half the capacity. The natural next question: can we survive a disk failure <i>without</i> paying half the space? The book's answer is parity, and this time the price is performance.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="chan-le" aria-labelledby="chan-le-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="chan-le-title">
+      <span class="standard-copy">Chẵn lẻ: một khối XOR thay cho cả một bản sao</span>
+      <span class="easy-only">Một khối "kiểm tra" đủ để khôi phục một đĩa đã mất</span>
+      <span class="en-only" lang="en">Parity: one XOR block instead of a whole copy</span>
+    </h2>
+    <p class="standard-copy">Các cách dùng chẵn lẻ (<span lang="en">parity</span>) cố dùng ít dung lượng hơn để thoát khỏi cái giá chỗ chứa quá lớn của nhân bản; đổi lại, chúng trả bằng hiệu năng.<span class="cite"><a href="#ref-1">1</a></span> RAID-4 thêm một <b>khối chẵn lẻ</b> cho mỗi sọc, đặt trên một đĩa riêng; RAID-5 giống hệt nhưng xoay vòng khối chẵn lẻ qua các đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thay vì chép hai bản, ta chỉ ghi thêm một "con số kiểm tra" cho mỗi hàng. Mất một ô trong hàng, ta suy ngược ra nó từ các ô còn lại và con số kiểm tra. <b>Nhớ nhé: chẵn lẻ tiết kiệm chỗ nhưng làm việc ghi chậm đi.</b></p>
+    <p class="en-only" lang="en">Parity-based approaches try to use less capacity and so escape mirroring's huge space penalty; in exchange they pay in performance.<span class="cite"><a href="#ref-1">1</a></span> RAID-4 adds one <b>parity block</b> per stripe on a dedicated disk; RAID-5 is the same except that the parity block rotates across the drives.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>XOR</b> của một tập bit cho 0 nếu số bit 1 là chẵn, cho 1 nếu số bit 1 là lẻ. Vì thế bất biến RAID phải giữ là: số bit 1 trên mỗi hàng (tính cả bit chẵn lẻ) luôn chẵn. Khi mất một cột, chỉ cần XOR mọi giá trị còn lại trong hàng, kể cả bit chẵn lẻ, là ra giá trị đã mất. Với khối nhiều bit, phép XOR làm theo từng bit.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Luật chơi: mỗi hàng phải có số chữ 1 chẵn. Mất một ô, bạn đếm số chữ 1 còn lại: nếu đang lẻ thì ô mất là 1, nếu đang chẵn thì ô mất là 0. <b>Nhớ nhé: chẵn lẻ là một luật đếm đơn giản giúp đoán đúng ô bị mất.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>XOR</b> of a set of bits is 0 if the number of 1s is even and 1 if it is odd. So the invariant the RAID must keep is that each row (including the parity bit) has an even number of 1s. If a column is lost, XOR all remaining values in the row, parity included, and the missing value appears. For multi-bit blocks the XOR is applied bit by bit.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">C0 C1 C2 C3 │ P<br>&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1 │ 0<br>mất C2 → XOR(0,0,1,0) = 1<br><br>ghi nhỏ (cách trừ):<br>P<sub>mới</sub> = (C<sub>cũ</sub> ⊕ C<sub>mới</sub>) ⊕ P<sub>cũ</sub><br>= 2 đọc + 2 ghi<br><br>ghi ngẫu nhiên nhỏ:<br>RAID-4: R/2 · RAID-5: (N/4)·R</p>
+      <p class="easy-only">mỗi hàng: số chữ 1 phải chẵn<br>mất 1 ô → đếm lại là ra<br><br>sửa 1 ô → đọc ô cũ + ô kiểm tra<br>&nbsp;&nbsp;→ ghi ô mới + ô kiểm tra mới<br>&nbsp;&nbsp;= 4 việc cho 1 lần sửa</p>
+      <p class="en-only" lang="en">C0 C1 C2 C3 │ P<br>&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1 │ 0<br>lose C2 → XOR(0,0,1,0) = 1<br><br>small write (subtractive):<br>P<sub>new</sub> = (C<sub>old</sub> ⊕ C<sub>new</sub>) ⊕ P<sub>old</sub><br>= 2 reads + 2 writes<br><br>small random writes:<br>RAID-4: R/2 · RAID-5: (N/4)·R</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">parity · RAID-4</span>
+      <h3>
+        <span class="standard-copy">RAID-4: một đĩa chẵn lẻ, dung lượng (N−1)·B, chịu đúng một đĩa hỏng</span>
+        <span class="easy-only">RAID-4: một ổ chuyên giữ "con số kiểm tra"</span>
+        <span class="en-only" lang="en">RAID-4: one parity disk, (N−1)·B capacity, tolerates exactly one failure</span>
+      </h3>
+      <p class="standard-copy">Trong hình 38.4, mảng năm đĩa dành đĩa 4 cho các khối chẵn lẻ P0 đến P3; ví dụ P1 được tính từ các khối 4, 5, 6, 7.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: hàng (0,0,1,1) có P = 0; nếu mất C2 (vốn là 1), đọc các giá trị còn lại 0, 0, 1 và bit chẵn lẻ 0, thì vì mỗi hàng phải có số bit 1 chẵn, giá trị mất phải là 1.<span class="cite"><a href="#ref-1">1</a></span> Đánh giá: dung lượng (N−1)·B; chịu được 1 đĩa hỏng "và không hơn"; đọc và ghi tuần tự đều đạt (N−1)·S MB/s, ghi tuần tự nhờ <b>ghi trọn sọc</b> (<span lang="en">full-stripe write</span>): tính P0 từ khối 0 đến 3 rồi ghi cả năm khối song song; đọc ngẫu nhiên đạt (N−1)·R MB/s.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bốn bạn mỗi người giữ một con số, bạn thứ năm chỉ giữ "tổng chẵn lẻ" của bốn số đó. Nếu một bạn quên số của mình, nhìn số của ba bạn kia và con số kiểm tra là suy ra được. Nhưng nếu hai bạn cùng quên thì chịu. <b>Nhớ nhé: RAID-4 chỉ tốn thêm một ổ, cứu được đúng một ổ hỏng.</b></p>
+      <p class="en-only" lang="en">In Figure 38.4, a five-disk array dedicates disk 4 to parity blocks P0 to P3; P1, for instance, is computed from blocks 4, 5, 6, and 7.<span class="cite"><a href="#ref-1">1</a></span> The book's example: row (0,0,1,1) has P = 0; if C2 (a 1) is lost, reading the remaining 0, 0, 1 and the parity 0 shows, since each row must have an even number of 1s, that the missing value must be 1.<span class="cite"><a href="#ref-1">1</a></span> The verdict: capacity (N−1)·B; tolerates 1 failure "and no more"; sequential reads and writes both reach (N−1)·S MB/s, writes thanks to the <b>full-stripe write</b>: compute P0 from blocks 0 to 3, then write all five blocks in parallel; random reads reach (N−1)·R MB/s.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách cho biết RAID-4 vẫn được dùng ở những hệ thống biết chắc chỉ ghi khối lớn, nên tránh hẳn bài toán ghi nhỏ, và dẫn bài báo về hệ thống tệp WAFL của máy chủ tệp NetApp.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hệ thống nào chỉ ghi từng mảng lớn thì vẫn dùng RAID-4 vì nó đơn giản hơn.</span>
+        <span class="en-only" lang="en">The book says RAID-4 survives in systems that know they will only ever perform large writes, avoiding the small-write problem altogether, and cites the paper on WAFL, the file system behind the NetApp file server.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">small-write problem</span>
+      <h3>
+        <span class="standard-copy">Bài toán ghi nhỏ: đĩa chẵn lẻ trở thành nút thắt cổ chai</span>
+        <span class="easy-only">Mọi lần sửa nhỏ đều phải xếp hàng qua một ổ duy nhất</span>
+        <span class="en-only" lang="en">The small-write problem: the parity disk becomes the bottleneck</span>
+      </h3>
+      <p class="standard-copy">Ghi đè một khối lẻ thì khối chẵn lẻ của sọc cũng phải đổi theo. Có hai cách. <b>Chẵn lẻ cộng</b> (<span lang="en">additive parity</span>): đọc mọi khối dữ liệu khác trong sọc, XOR với khối mới; cách này tốn nhiều lần đọc khi mảng lớn. <b>Chẵn lẻ trừ</b> (<span lang="en">subtractive parity</span>): đọc dữ liệu cũ và chẵn lẻ cũ, rồi P<sub>mới</sub> = (C<sub>cũ</sub> ⊕ C<sub>mới</sub>) ⊕ P<sub>cũ</sub>, tức 4 I/O vật lý (2 đọc, 2 ghi).<span class="cite"><a href="#ref-1">1</a></span> Vấn đề nằm ở đây: trong hình 38.6, hai lần ghi nhỏ vào khối 4 và khối 13 nằm trên đĩa 0 và đĩa 1, có thể chạy song song, nhưng cả hai đều phải đọc và ghi đĩa chẵn lẻ. Mọi lần ghi bị tuần tự hoá qua đĩa đó; sách gọi đây là <b>bài toán ghi nhỏ</b>. Thông lượng ghi ngẫu nhiên nhỏ chỉ còn R/2 MB/s và không tăng khi thêm đĩa; độ trễ một lần ghi khoảng gấp đôi một đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cả lớp làm bài nhóm, nhưng chỉ có một bạn giữ sổ điểm. Ai sửa bài cũng phải chạy tới bạn ấy để sửa sổ, nên mọi người phải xếp hàng chờ dù tự làm phần của mình rất nhanh. <b>Nhớ nhé: trong RAID-4, đĩa chẵn lẻ là "bạn giữ sổ" mà ai cũng phải chờ.</b></p>
+      <p class="en-only" lang="en">Overwriting a single block means the stripe's parity must change too. There are two ways. <b>Additive parity</b>: read all the other data blocks in the stripe and XOR them with the new block; this needs many reads in large arrays. <b>Subtractive parity</b>: read the old data and old parity, then P<sub>new</sub> = (C<sub>old</sub> ⊕ C<sub>new</sub>) ⊕ P<sub>old</sub>, i.e., 4 physical I/Os (2 reads, 2 writes).<span class="cite"><a href="#ref-1">1</a></span> Here is the catch: in Figure 38.6, small writes to blocks 4 and 13 live on disks 0 and 1 and could run in parallel, but both must read and write the parity disk. All writes are serialized through it; the book calls this the <b>small-write problem</b>. Small random-write throughput is just R/2 MB/s and does not improve as disks are added; single-write latency is about twice a single disk's.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập của sách hỏi: với RAID-4 và RAID-5, nên ghi xuống RAID những yêu cầu cỡ nào? Câu trả lời gợi ý gắn với ghi trọn sọc.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nếu gom nhiều thay đổi nhỏ lại rồi ghi một lần cho cả hàng, ta tránh được hàng chờ ở "bạn giữ sổ".</span>
+        <span class="en-only" lang="en">The book's homework asks what request size you should write to a RAID when using RAID-4 or RAID-5; the hinted answer ties back to full-stripe writes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khi nào cách cộng rẻ hơn cách trừ?</span><span class="en-only" lang="en">When is additive cheaper than subtractive?</span></h4>
+          <p><span class="vi-only">Sách để câu này làm bài tập: cần bao nhiêu đĩa thì cách cộng tốn ít I/O hơn cách trừ, điểm giao nhau ở đâu?<span class="cite"><a href="#ref-1">1</a></span> Một cách đếm (đây là suy luận của trang này, theo đúng mô tả của sách): với N đĩa (N−1 đĩa dữ liệu), cách cộng đọc N−2 khối dữ liệu khác rồi ghi 2 khối, tổng N I/O; cách trừ luôn là 4. Vậy cách cộng ít hơn khi N &lt; 4 và hoà khi N = 4. Lưu ý cách đếm này chỉ so số I/O, chưa tính chuyện chúng nằm trên đĩa nào.</span><span class="en-only" lang="en">The book leaves this as an exercise: how many disks would make the additive method perform fewer I/Os than the subtractive one, and where is the cross-over?<span class="cite"><a href="#ref-1">1</a></span> One way to count (this page's reasoning, following the book's description): with N disks (N−1 data disks), additive reads the N−2 other data blocks and writes 2 blocks, N I/Os in total; subtractive is always 4. So additive does fewer when N &lt; 4 and ties at N = 4. This counts I/Os only, not which disks they land on.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Những chi tiết bảng tổng kết bỏ qua</span><span class="en-only" lang="en">Details the summary table leaves out</span></h4>
+          <p><span class="vi-only">Sách nói rõ phân tích đã giản lược. Khi ghi vào hệ nhân bản, thời gian tìm trung bình nhỉnh hơn một đĩa vì là giá trị lớn nhất của hai lần tìm. Khi cập nhật đĩa chẵn lẻ ở RAID-4/5, lần đọc chẵn lẻ cũ có lẽ tốn trọn một lần tìm và quay, còn lần ghi chẵn lẻ mới chỉ tốn thời gian quay.<span class="cite"><a href="#ref-1">1</a></span> Bảng vẫn nắm được khác biệt cốt lõi giữa các level.</span><span class="en-only" lang="en">The book is explicit that its analysis is simplified. When writing to a mirrored system, the average seek is a little higher than one disk's, being the max of two seeks. When updating parity in RAID-4/5, the read of the old parity will likely cost a full seek and rotation, while the write of the new parity costs only rotation.<span class="cite"><a href="#ref-1">1</a></span> The table still captures the essential differences between levels.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">rotating parity · RAID-5</span>
+      <h3>
+        <span class="standard-copy">RAID-5: xoay vòng khối chẵn lẻ để gỡ nút thắt</span>
+        <span class="easy-only">RAID-5: mỗi hàng giao "sổ điểm" cho một người khác</span>
+        <span class="en-only" lang="en">RAID-5: rotate the parity to break the bottleneck</span>
+      </h3>
+      <p class="standard-copy">Để giải (ít nhất một phần) bài toán ghi nhỏ, Patterson, Gibson và Katz đưa ra RAID-5: gần như y hệt RAID-4 nhưng khối chẵn lẻ của mỗi sọc nằm trên một đĩa khác nhau (hình 38.7).<span class="cite"><a href="#ref-1">1</a></span> Dung lượng, khả năng chịu lỗi, đọc ghi tuần tự và độ trễ đều như RAID-4. Đọc ngẫu nhiên nhỉnh hơn vì dùng được mọi đĩa (N·R). Ghi ngẫu nhiên cải thiện rõ: ghi khối 1 và khối 10 chạm tới đĩa 1, 4 và đĩa 0, 2, nên chạy song song được. Với nhiều yêu cầu ngẫu nhiên, mọi đĩa bận đều nhau và thông lượng ghi nhỏ là (N/4)·R MB/s; hệ số 4 là cái giá cố hữu của RAID chẵn lẻ, vì mỗi lần ghi vẫn sinh 4 I/O.<span class="cite"><a href="#ref-1">1</a></span> Vì tốt hơn hoặc bằng RAID-4 ở hầu hết mọi trường hợp, RAID-5 gần như đã thay thế hẳn RAID-4 trên thị trường.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thay vì một bạn giữ cả sổ điểm, mỗi trang sổ giao cho một bạn khác. Hai người sửa hai trang khác nhau thì đi tới hai bạn khác nhau, không còn ai phải xếp hàng chờ một người. <b>Nhớ nhé: RAID-5 chia đều việc giữ chẵn lẻ cho mọi đĩa, nên nhiều lần ghi chạy song song được.</b></p>
+      <p class="en-only" lang="en">To address (at least partially) the small-write problem, Patterson, Gibson, and Katz introduced RAID-5: nearly identical to RAID-4, except that each stripe's parity block sits on a different disk (Figure 38.7).<span class="cite"><a href="#ref-1">1</a></span> Capacity, fault tolerance, sequential reads and writes, and latency all match RAID-4. Random reads are slightly better since all disks are used (N·R). Random writes improve noticeably: writes to block 1 and block 10 touch disks 1 and 4 and disks 0 and 2, so they can proceed in parallel. Under many random requests all disks stay about evenly busy and small-write bandwidth is (N/4)·R MB/s; the factor of four is the inherent cost of parity RAID, since each write still generates 4 I/Os.<span class="cite"><a href="#ref-1">1</a></span> Being as good as or better than RAID-4 in nearly every case, RAID-5 has almost completely replaced RAID-4 in the marketplace.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Kết luận của sách: nếu dung lượng và độ tin cậy là mục tiêu chính thì RAID-5 thắng, cái giá là hiệu năng ghi nhỏ; nếu luôn làm I/O tuần tự và muốn tối đa dung lượng, RAID-5 cũng hợp lý nhất.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Kho lưu trữ ảnh, phim: cần nhiều chỗ, cần an toàn, ít khi sửa lắt nhắt.</span>
+        <span class="en-only" lang="en">The book's conclusion: if capacity and reliability are the main goals, RAID-5 wins, at the cost of small-write performance; if you always do sequential I/O and want maximum capacity, RAID-5 also makes the most sense.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bảng so sánh của sách (hình 38.8)</span><span class="en-only" lang="en">The book's comparison (Figure 38.8)</span></h4>
+          <p><span class="vi-only">Dung lượng: N·B · (N·B)/2 · (N−1)·B · (N−1)·B cho RAID-0, 1, 4, 5. Độ tin cậy: 0 · 1 (chắc chắn), N/2 (nếu may) · 1 · 1. Đọc và ghi tuần tự: N·S · (N/2)·S · (N−1)·S · (N−1)·S. Đọc ngẫu nhiên: N·R · N·R · (N−1)·R · N·R. Ghi ngẫu nhiên: N·R · (N/2)·R · R/2 · (N/4)·R. Độ trễ đọc là T ở mọi level; độ trễ ghi là T, T, 2T, 2T, trong đó T là thời gian một yêu cầu tới một đĩa.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Capacity: N·B · (N·B)/2 · (N−1)·B · (N−1)·B for RAID-0, 1, 4, 5. Reliability: 0 · 1 (for sure), N/2 (if lucky) · 1 · 1. Sequential read and write: N·S · (N/2)·S · (N−1)·S · (N−1)·S. Random read: N·R · N·R · (N−1)·R · N·R. Random write: N·R · (N/2)·R · R/2 · (N/4)·R. Read latency is T at every level; write latency is T, T, 2T, 2T, where T is the time of one request to a single disk.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ngoài bốn level: RAID-6 và hơn nữa</span><span class="en-only" lang="en">Beyond the four levels: RAID-6 and more</span></h4>
+          <p><span class="vi-only">Sách chỉ điểm qua những gì chưa bàn: level 2 và 3 trong phân loại gốc, level 6 chịu được nhiều đĩa hỏng, ổ dự phòng nóng (<span lang="en">hot spare</span>), hiệu năng khi có lỗi và khi đang dựng lại đĩa, và các mô hình lỗi thực tế hơn như lỗi sector ẩn hay hỏng khối.<span class="cite"><a href="#ref-1">1</a></span> Bách khoa thư mô tả RAID 6 là RAID 5 thêm một khối chẵn lẻ thứ hai;<span class="cite"><a href="#ref-4">4</a></span> sách dẫn bài báo <span lang="en">Row-Diagonal Parity</span> của Corbett và cộng sự (FAST 2004) như một phiên bản dễ hiểu của ý tưởng dùng hai đĩa chẵn lẻ, dù không phải bài đầu tiên.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book only points at what it leaves out: levels 2 and 3 from the original taxonomy, level 6 to tolerate multiple disk faults, hot spares, performance under failure and during reconstruction, and more realistic fault models such as latent sector errors and block corruption.<span class="cite"><a href="#ref-1">1</a></span> The encyclopaedic entry describes RAID 6 as RAID 5 plus a second parity block;<span class="cite"><a href="#ref-4">4</a></span> the book cites Corbett et al.'s Row-Diagonal Parity paper (FAST 2004) as a recent, highly understandable version of the two-parity-disk idea, though not the first.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tổng kết của sách: chỉ cần hiệu năng và không quan tâm độ tin cậy thì chia sọc; cần I/O ngẫu nhiên và độ tin cậy thì nhân bản, trả bằng dung lượng; cần dung lượng và độ tin cậy thì RAID-5, trả bằng ghi nhỏ. Chọn level và các tham số như kích thước chunk hay số đĩa cho đúng một tải cụ thể, theo sách, "vẫn là nghệ thuật nhiều hơn khoa học".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Muốn nhanh mà không sợ mất: RAID-0. Muốn an toàn và đọc ghi lắt nhắt nhanh: RAID-1. Muốn nhiều chỗ và an toàn: RAID-5. <b>Nhớ nhé: hãy hỏi "mình cần gì nhất?" trước khi chọn RAID.</b></p>
+    <p class="en-only" lang="en">The book's summary: if you only want performance and don't care about reliability, stripe; if you want random I/O performance and reliability, mirror, paying in capacity; if you want capacity and reliability, RAID-5, paying in small writes. Picking a level and setting its parameters, such as chunk size and number of disks, for a particular workload "remains more of an art than a science".<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“RAID-0 cũng là một kiểu dự phòng”</span>
+          <span class="en-only" lang="en">“RAID-0 is a form of redundancy too”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> có chữ RAID trong tên thì dữ liệu được bảo vệ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách nói RAID-0 "không phải RAID level nào cả" vì không có dự phòng; hỏng bất kỳ đĩa nào là mất dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> if it says RAID, the data is protected.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book says RAID-0 is "not a RAID level at all" because it has no redundancy; any disk failure loses data.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Nhân bản thì đọc tuần tự nhanh gấp đôi”</span>
+          <span class="en-only" lang="en">“Mirroring doubles sequential reads”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> có hai bản nên đọc liền mạch được gấp đôi băng thông.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trong mô hình của sách, đọc tuần tự trên RAID-1 chỉ được (N/2)·S, vì mỗi đĩa phải quay qua những khối nó bỏ qua. Lợi thế thật của RAID-1 là đọc <i>ngẫu nhiên</i>: N·R.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> with two copies, sequential reads get double the bandwidth.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in the book's model, RAID-1 sequential reads get only (N/2)·S, because each disk rotates over the blocks it skips. RAID-1's real edge is <i>random</i> reads: N·R.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Thêm đĩa thì RAID chẵn lẻ ghi nhanh hơn”</span>
+          <span class="en-only" lang="en">“More disks make parity RAID write faster”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> càng nhiều đĩa thì mọi kiểu ghi đều nhanh lên.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> với ghi ngẫu nhiên nhỏ, RAID-4 đứng yên ở R/2 bất kể thêm bao nhiêu đĩa, vì mọi lần ghi phải qua đĩa chẵn lẻ. RAID-5 có tăng theo N nhưng vẫn mất hệ số 4.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> more disks make every kind of write faster.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> for small random writes, RAID-4 stays at R/2 no matter how many disks you add, since every write goes through the parity disk. RAID-5 does scale with N but still loses a factor of four.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm các RAID level</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the RAID levels</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn có thể tự dựng lại bảng so sánh của sách và chọn level cho một tải cụ thể.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can rebuild the book's comparison table yourself and pick a level for a given workload.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao tính trong suốt góp phần lớn vào thành công của RAID? Một I/O logic biến thành bao nhiêu I/O vật lý khi ghi vào RAID-1?</p>
+        <p class="deep-only">Gợi ý sâu hơn: một RAID phần cứng giống một máy tính ở những điểm nào?</p>
+      </li>
+      <li>
+        <p>Mô hình fail-stop giả định gì về việc <i>phát hiện</i> lỗi? Những loại lỗi nào nó tạm gạt sang một bên?</p>
+        <p class="deep-only">Gợi ý sâu hơn: lỗi sector ẩn khác một đĩa hỏng hẳn ở chỗ nào?</p>
+      </li>
+      <li>
+        <p>Trong RAID-0 bốn đĩa với chunk một khối, khối 14 nằm ở đâu? Chunk lớn và chunk nhỏ đánh đổi gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: sửa công thức ánh xạ cho chunk hai khối.</p>
+      </li>
+      <li>
+        <p>Vì sao RAID-1 đọc ngẫu nhiên được N·R nhưng đọc tuần tự chỉ được (N/2)·S? Bài toán cập nhật nhất quán là gì và được giải ra sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao phần cứng RAID dùng RAM không khả biến thay vì ghi nhật ký ra đĩa?</p>
+      </li>
+      <li>
+        <p>Viết công thức chẵn lẻ trừ. Vì sao ghi ngẫu nhiên nhỏ trên RAID-4 chỉ được R/2, còn RAID-5 được (N/4)·R?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điểm giao nhau giữa chẵn lẻ cộng và chẵn lẻ trừ là bao nhiêu đĩa?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao máy tính không cần biết mình đang dùng RAID?</p></li>
+      <li><p>Chương này giả định đĩa hỏng theo kiểu nào?</p></li>
+      <li><p>RAID-0 nhanh nhưng có điểm yếu gì?</p></li>
+      <li><p>Khi ghi vào RAID-1, phải ghi mấy lần?</p></li>
+      <li><p>Mất một ô trong hàng, làm sao đoán lại nó bằng luật "số chữ 1 phải chẵn"?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why did transparency contribute so much to RAID's success? How many physical I/Os does one logical write to RAID-1 become?</p></li>
+      <li><p>What does the fail-stop model assume about <i>detecting</i> failures? Which kinds of faults does it set aside?</p></li>
+      <li><p>In a four-disk RAID-0 with a one-block chunk, where does block 14 live? What do large and small chunks trade off?</p></li>
+      <li><p>Why does RAID-1 get N·R on random reads but only (N/2)·S on sequential reads? What is the consistent-update problem and how is it solved?</p></li>
+      <li><p>Write the subtractive parity formula. Why do small random writes get only R/2 on RAID-4 but (N/4)·R on RAID-5?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">RAID biến nhiều đĩa thành <span class="closing-accent">một đĩa lớn hơn, bền hơn</span> mà phần mềm phía trên không hề hay biết. Chia sọc cho tốc độ nhưng không cho an toàn; nhân bản cho an toàn bằng <span class="closing-accent">một nửa dung lượng</span>; chẵn lẻ cho an toàn với giá rẻ hơn nhưng <span class="closing-accent">trả bằng những lần ghi nhỏ</span>. Không có level nào thắng mọi mặt; chọn RAID là chọn điều mình coi trọng nhất.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">RAID là <span class="closing-accent">nhiều ổ đĩa giả làm một</span>. Chia đều thì nhanh nhưng liều; chép hai bản thì chắc nhưng <span class="closing-accent">tốn gấp đôi chỗ</span>; dùng con số kiểm tra thì tiết kiệm nhưng <span class="closing-accent">sửa lắt nhắt thì chậm</span>. <b>Nhớ nhé: mỗi kiểu RAID được cái này thì mất cái kia.</b></p>
+    <p class="en-only" lang="en">RAID turns many disks into <span class="closing-accent">one bigger, more reliable disk</span> without the software above ever noticing. Striping buys speed but no safety; mirroring buys safety for <span class="closing-accent">half the capacity</span>; parity buys safety more cheaply but <span class="closing-accent">pays on small writes</span>. No level wins everywhere; choosing a RAID means choosing what you value most.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-37-hard-disk-drives.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 37 · Ổ đĩa cứng</span>
+    <span class="nav-title en-only" lang="en">Chapter 37 · Hard Disk Drives</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-39-interlude-files-and-directories.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 39 · Xen giữa: Tệp và thư mục</span>
+    <span class="nav-title en-only" lang="en">Chapter 39 · Interlude: Files and Directories</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 38, “Redundant Arrays of Inexpensive Disks (RAIDs)” (tr. 449–466 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 38, “Redundant Arrays of Inexpensive Disks (RAIDs)” (pp. 449–466 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 38 “Redundant Arrays of Inexpensive Disks (RAIDs)” (per-chapter PDF, now Version 1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-raid.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-raid.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">David A. Patterson, Garth A. Gibson &amp; Randy H. Katz, “A Case for Redundant Arrays of Inexpensive Disks (RAID)”, UC Berkeley Technical Report UCB/CSD-87-391, 1987; published at SIGMOD 1988 (cited by the book as [P+88]). — <a href="https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html" target="_blank" rel="noopener noreferrer">www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“RAID”, Wikipedia (the RAID Advisory Board, est. 1992, later redefined the acronym as “independent disks”). — <a href="https://en.wikipedia.org/wiki/RAID" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/RAID</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Standard RAID levels”, Wikipedia (RAID 6 extends RAID 5 with a second parity block). — <a href="https://en.wikipedia.org/wiki/Standard_RAID_levels" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Standard_RAID_levels</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">P. Corbett, B. English, A. Goel, T. Grcanac, S. Kleiman, J. Leong &amp; S. Sankar, “Row-Diagonal Parity for Double Disk Failure Correction”, FAST ’04, USENIX, 2004 (cited by the book as [C+04]). — <a href="https://www.usenix.org/conference/fast-04/row-diagonal-parity-double-disk-failure-correction" target="_blank" rel="noopener noreferrer">usenix.org/conference/fast-04/row-diagonal-parity-double-disk-failure-correction</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-37-hard-disk-drives.html">chapter 37</a>
+      <a href="chapter-39-interlude-files-and-directories.html">chapter 39</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

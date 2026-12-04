@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 9 · Lập lịch: Chia sẻ theo tỷ lệ — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 9 “Scheduling: Proportional Share” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): vé biểu diễn phần chia, lập lịch xổ số và vì sao dùng ngẫu nhiên, tiền tệ/chuyển/lạm phát vé, lập lịch bước sải (stride/pass), và Completely Fair Scheduler của Linux với vruntime, sched_latency, trọng số nice và cây đỏ-đen. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.09";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 9 · Scheduling: Proportional Share</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 9 · Lập lịch — chia sẻ theo tỷ lệ</span>
+      <span class="en-only" lang="en">Chapter 9 · Scheduling: Proportional Share</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Không tối ưu tốc độ, mà bảo đảm phần chia: mỗi việc nhận đúng tỷ lệ CPU của mình</span>
+      <span class="easy-only">Chia CPU như chia bánh: ai được bao nhiêu phần thì nhận đúng bấy nhiêu</span>
+      <span class="en-only" lang="en">Not optimising speed but guaranteeing shares: each job gets its proportion of the CPU</span>
+    </h1>
+
+    <p class="standard-copy">Hai chương trước đo bộ lập lịch bằng <i>thời gian hoàn tất</i> (<span lang="en">turnaround time</span>) và <i>thời gian phản hồi</i> (<span lang="en">response time</span>). Chương 9 đổi hẳn mục tiêu: một bộ lập lịch <b>chia sẻ theo tỷ lệ</b> (<span lang="en">proportional-share</span>, còn gọi là <span lang="en">fair-share</span>) cố bảo đảm rằng mỗi việc nhận được một <i>tỷ lệ phần trăm</i> thời gian CPU nhất định.<span class="cite"><a href="#ref-1">1</a></span> Hai tác giả đi qua ba cách làm: <span lang="en">lottery scheduling</span> của Waldspurger và Weihl (1994) dùng ngẫu nhiên, <span lang="en">stride scheduling</span> làm điều đó một cách tất định, và <span lang="en">Completely Fair Scheduler</span> (CFS) của Linux — bộ lập lịch "thật" duy nhất trong chương.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một chiếc bánh pizza là thời gian của CPU. Thay vì hỏi "ai ăn xong nhanh nhất", ta hỏi "mỗi người được bao nhiêu miếng". Người có nhiều phiếu hơn thì được nhiều miếng hơn. Chương này kể ba cách chia bánh: bốc thăm, đi theo bước đều, và cách mà Linux dùng. <b>Nhớ nhé: chia sẻ theo tỷ lệ là bảo đảm phần chia, không phải chạy nhanh nhất.</b></p>
+    <p class="en-only" lang="en">The two previous chapters judged schedulers by <i>turnaround time</i> and <i>response time</i>. Chapter 9 changes the goal entirely: a <b>proportional-share</b> (or <b>fair-share</b>) scheduler tries to guarantee that each job obtains a certain <i>percentage</i> of CPU time.<span class="cite"><a href="#ref-1">1</a></span> The authors walk through three approaches: Waldspurger and Weihl's <i>lottery scheduling</i> (1994), which uses randomness; <i>stride scheduling</i>, which does the same deterministically; and Linux's <i>Completely Fair Scheduler</i> (CFS) — the only "real" scheduler in the chapter.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Tác giả nói rõ ý tưởng chia sẻ công bằng cũ hơn công trình xổ số: sách dẫn bài "A Fair Share Scheduler" của Kay và Lauder (CACM, 1988) như một tham chiếu sớm, còn bài OSDI '94 của Waldspurger và Weihl được gọi là công trình "mốc" đã làm cộng đồng hệ thống hứng thú trở lại với lập lịch, chia sẻ công bằng và sức mạnh của thuật toán ngẫu nhiên đơn giản.<span class="cite"><a href="#ref-1">1</a></span> Bản tóm tắt của chính bài báo mô tả nguyên mẫu được hiện thực trên vi nhân Mach 3.0 và cho rằng ý tưởng mở rộng được sang băng thông I/O, bộ nhớ và khoá.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The authors are explicit that fair sharing predates the lottery work: the book cites Kay and Lauder's "A Fair Share Scheduler" (CACM, 1988) as an early reference, and calls Waldspurger and Weihl's OSDI '94 paper the "landmark" that re-energised the systems community about scheduling, fair sharing and the power of simple randomised algorithms.<span class="cite"><a href="#ref-1">1</a></span> The paper's own abstract describes a prototype built on the Mach 3.0 microkernel and argues the idea generalises to I/O bandwidth, memory and locks.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> nếu mục tiêu là chia CPU theo tỷ lệ, chỉ cần một khái niệm nền — <i>vé</i> (<span lang="en">ticket</span>, hay trọng số) biểu diễn phần chia — rồi chọn cách hiện thực: bốc thăm ngẫu nhiên (đơn giản, không trạng thái toàn cục, đúng dần theo thời gian), bước sải tất định (chính xác sau mỗi chu kỳ), hoặc thời gian chạy ảo có trọng số trên cây đỏ-đen (hiệu quả và co giãn như CFS); cái giá chung là phối hợp kém với I/O và bài toán gán vé vẫn bỏ ngỏ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> phát cho mỗi việc một số phiếu; phiếu càng nhiều thì phần CPU càng lớn. Có thể bốc thăm, đi theo bước đều, hoặc ghi sổ "ai đã chạy bao lâu" như Linux. <b>Nhớ nhé: phiếu là phần chia, còn cách chia là chuyện hiện thực.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> if the goal is to share the CPU in proportion, one basic concept suffices — a <i>ticket</i> (or weight) representing a share — and then a choice of mechanism: a random lottery (simple, no global state, correct over time), a deterministic stride (exact at the end of each cycle), or weighted virtual runtime in a red-black tree (efficient and scalable, as in CFS); the shared costs are a poor fit with I/O and an open ticket-assignment problem.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: chia sẻ theo tỷ lệ ở trung tâm, với ba cách hiện thực — lập lịch xổ số chọn ngẫu nhiên theo số vé; lập lịch bước sải chọn tiến trình có giá trị pass nhỏ nhất; CFS của Linux chọn tiến trình có vruntime nhỏ nhất trên cây đỏ-đen. Diagram: proportional share at the centre with three implementations — lottery scheduling picks randomly by ticket count; stride scheduling picks the process with the lowest pass value; Linux CFS picks the process with the lowest vruntime from a red-black tree.">
+    <div class="core">
+      <b>Proportional share</b>
+      <small class="standard-copy">Vé / trọng số biểu diễn phần CPU mà mỗi việc nên nhận</small>
+      <small class="easy-only">Mỗi việc có số phiếu; phiếu nhiều thì phần to</small>
+      <small class="en-only" lang="en">Tickets / weights represent each job's share of the CPU</small>
+    </div>
+
+    <div class="node">
+      <b>Lottery · random</b>
+      <small class="standard-copy">Bốc một vé thắng; đúng tỷ lệ theo xác suất, càng lâu càng chuẩn</small>
+      <small class="easy-only">Bốc thăm; chơi càng lâu thì chia càng đều</small>
+      <small class="en-only" lang="en">Draw a winning ticket; proportions hold probabilistically, better over time</small>
+    </div>
+
+    <div class="node">
+      <b>Stride · deterministic</b>
+      <small class="standard-copy">Chạy việc có pass nhỏ nhất, rồi cộng thêm stride của nó</small>
+      <small class="easy-only">Ai "đi" ít nhất thì được bước tiếp</small>
+      <small class="en-only" lang="en">Run the job with the lowest pass, then add its stride</small>
+    </div>
+
+    <div class="node">
+      <b>CFS · vruntime</b>
+      <small class="standard-copy">Chạy việc có vruntime nhỏ nhất; trọng số theo nice; cây đỏ-đen</small>
+      <small class="easy-only">Ai chạy "ít nhất" thì được chạy, sổ ghi được sắp gọn</small>
+      <small class="en-only" lang="en">Run the job with the lowest vruntime; nice-based weights; red-black tree</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#ve-so">
+    <span>01</span>
+    <b class="standard-copy">Vé biểu diễn phần chia — và cuộc bốc thăm</b>
+    <b class="easy-only">Phiếu và bốc thăm</b>
+    <b class="en-only" lang="en">Tickets represent your share — and the lottery</b>
+  </a>
+  <a href="#co-che-ve">
+    <span>02</span>
+    <b class="standard-copy">Cơ chế vé, và vì sao không tất định: stride</b>
+    <b class="easy-only">Đổi phiếu, cho mượn phiếu, và đi theo bước đều</b>
+    <b class="en-only" lang="en">Ticket mechanisms, and why not deterministic: stride</b>
+  </a>
+  <a href="#cfs">
+    <span>03</span>
+    <b class="standard-copy">Completely Fair Scheduler của Linux</b>
+    <b class="easy-only">Cách Linux chia CPU công bằng</b>
+    <b class="en-only" lang="en">The Linux Completely Fair Scheduler</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="ve-so" aria-labelledby="ve-so-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="ve-so-title">
+      <span class="standard-copy">Vé biểu diễn phần chia của bạn — lập lịch xổ số</span>
+      <span class="easy-only">Phiếu cho biết bạn được bao nhiêu — và trò bốc thăm</span>
+      <span class="en-only" lang="en">Tickets represent your share — lottery scheduling</span>
+    </h2>
+    <p class="standard-copy">"Mấu chốt" (<span lang="en">crux</span>) của chương: làm sao thiết kế một bộ lập lịch chia CPU theo tỷ lệ, cơ chế then chốt là gì, và chúng hiệu quả đến đâu?<span class="cite"><a href="#ref-1">1</a></span> Câu trả lời đầu tiên giản dị đến bất ngờ: cứ mỗi khoảng thời gian lại tổ chức một cuộc xổ số để chọn tiến trình chạy kế tiếp; tiến trình nào nên chạy nhiều hơn thì được nhiều cơ hội trúng hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi chương trình cầm một số phiếu. Cứ mỗi lượt, máy bốc thăm một phiếu; phiếu của ai thì người đó được chạy. Ai có nhiều phiếu hơn thì hay trúng hơn. <b>Nhớ nhé: nhiều phiếu = nhiều cơ hội, không phải chắc chắn.</b></p>
+    <p class="en-only" lang="en">The chapter's crux: how can we design a scheduler to share the CPU proportionally, what are the key mechanisms, and how effective are they?<span class="cite"><a href="#ref-1">1</a></span> The first answer is surprisingly simple: every so often, hold a lottery to decide which process runs next; processes that should run more often get more chances to win.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một <b>vé</b> (<span lang="en">ticket</span>) biểu diễn phần tài nguyên mà một tiến trình (hay người dùng, hay bất cứ thực thể nào) nên nhận; <i>tỷ lệ phần trăm</i> số vé nó giữ chính là phần chia của nó. <b>Lập lịch xổ số</b> đạt tỷ lệ ấy một cách <i>xác suất</i>, không tất định, bằng cách bốc một vé thắng mỗi lát thời gian.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Phiếu là "phần bánh được hứa". Bạn giữ 3 trên 4 phiếu thì về lâu dài được khoảng 3 trên 4 miếng. <b>Nhớ nhé: tỷ lệ phiếu = tỷ lệ CPU mong muốn.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>ticket</b> represents the share of a resource that a process (or user, or whatever) should receive; the <i>percentage</i> of tickets it holds is its share. <b>Lottery scheduling</b> achieves that share <i>probabilistically</i>, not deterministically, by drawing a winning ticket every time slice.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">phần CPU(A) ≈ vé(A) / tổng số vé<br>A: 75 vé, B: 25 vé → 75% / 25%<br>vé thắng ∈ [0, 99]: 0–74 → A, 75–99 → B</p>
+      <p class="easy-only">nhiều phiếu → hay trúng<br>chơi lâu → chia đúng tỷ lệ</p>
+      <p class="en-only" lang="en">share(A) ≈ tickets(A) / total tickets<br>A: 75 tickets, B: 25 → 75% / 25%<br>winner ∈ [0, 99]: 0–74 → A, 75–99 → B</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">tickets · the lottery</span>
+      <h3>
+        <span class="standard-copy">Vé và cuộc bốc thăm — đúng theo xác suất, không bảo đảm</span>
+        <span class="easy-only">Bốc thăm: thường đúng, nhưng không lần nào cũng đúng</span>
+        <span class="en-only" lang="en">Tickets and the draw — probabilistically right, not guaranteed</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: A giữ 75 vé, B giữ 25, tổng là 100. Bộ lập lịch bốc một số từ 0 đến 99; A giữ các vé 0–74, B giữ 75–99, nên vé thắng quyết định ai chạy, rồi bộ lập lịch nạp trạng thái của tiến trình thắng và cho nó chạy. Trong chuỗi 20 lát mẫu mà sách in ra, B chỉ chạy 4 lát (20%) thay vì 25% mong muốn — ngẫu nhiên cho "độ đúng xác suất" chứ không bảo đảm, nhưng hai việc tranh nhau càng lâu thì tỷ lệ càng sát mục tiêu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một hũ có 75 phiếu đỏ (của A) và 25 phiếu xanh (của B). Mỗi lượt bốc một phiếu rồi bỏ lại vào hũ. Bốc 20 lần, có khi xanh ra ít hơn 5 lần; nhưng bốc hàng nghìn lần thì xanh ra gần đúng một phần tư. <b>Nhớ nhé: xổ số chỉ đúng tỷ lệ khi chơi đủ lâu.</b></p>
+      <p class="en-only" lang="en">The book's example: A holds 75 tickets and B 25, for 100 in total. The scheduler draws a number from 0 to 99; A holds tickets 0–74 and B 75–99, so the winning ticket decides who runs, and the scheduler loads the winner's state and runs it. In the sample run of 20 slices the book prints, B runs only 4 of them (20%) instead of the desired 25% — randomness gives probabilistic correctness, not a guarantee, but the longer the two jobs compete, the closer they get to the desired proportions.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chú thích của sách nhắc vì sao vé đánh số từ 0: nhà khoa học máy tính luôn đếm từ 0 — điều kỳ lạ đến mức Dijkstra từng viết hẳn một ghi chú giải thích.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Bất cứ khi nào bạn thấy "rút thăm có trọng số" — ví dụ vòng quay may mắn có ô to ô nhỏ — đó là cùng một ý tưởng.</span>
+        <span class="en-only" lang="en">A footnote explains why tickets are numbered from 0: computer scientists always start counting at 0 — odd enough that Dijkstra wrote a note explaining why.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">use randomness</span>
+      <h3>
+        <span class="standard-copy">Dùng ngẫu nhiên — ba lợi thế</span>
+        <span class="easy-only">Vì sao "tung đồng xu" lại là cách hay</span>
+        <span class="en-only" lang="en">Use randomness — three advantages</span>
+      </h3>
+      <p class="standard-copy">Hộp "<span lang="en">Tip: Use Randomness</span>" gọi việc dùng ngẫu nhiên là một trong những điểm đẹp nhất của lập lịch xổ số và nêu ba lợi thế. Thứ nhất, ngẫu nhiên tránh được các trường hợp góc kỳ quặc — ví dụ chính sách thay trang LRU rơi vào hiệu năng tệ nhất với một số tải tuần tự lặp vòng, còn chọn ngẫu nhiên không có trường hợp tệ nhất như thế. Thứ hai, nó nhẹ: chỉ cần trạng thái tối thiểu cho mỗi tiến trình (số vé), thay vì kế toán CPU đã dùng phải cập nhật sau mỗi lần chạy. Thứ ba, nó nhanh — miễn là sinh số ngẫu nhiên nhanh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi phải chọn mà không muốn ghi chép nhiều, cứ bốc thăm: không cần sổ sách, chọn rất nhanh, và khó bị "bẫy" bởi những tình huống lạ. <b>Nhớ nhé: ngẫu nhiên thường đơn giản, nhẹ và bền.</b></p>
+      <p class="en-only" lang="en">The "Tip: Use Randomness" box calls randomness one of the most beautiful aspects of lottery scheduling and lists three advantages. First, random avoids strange corner cases — e.g. the LRU replacement policy hits worst-case performance on some cyclic-sequential workloads, while random has no such worst case. Second, it is lightweight: only minimal per-process state (the ticket count) is needed, rather than per-process CPU accounting updated after every run. Third, it is fast — as long as generating a random number is.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">LRU và tải tuần tự lặp vòng sẽ quay lại ở các chương về bộ nhớ ảo; sách cũng lưu ý nhu cầu tốc độ càng gắt thì "ngẫu nhiên" càng ngả về giả ngẫu nhiên.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn chơi game và quái vật "đôi khi" rơi đồ hiếm, đó cũng là ngẫu nhiên có trọng số.</span>
+        <span class="en-only" lang="en">LRU and cyclic-sequential workloads return in the virtual-memory chapters; the book also notes that the faster the need, the more random tends towards pseudo-random.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">implementation</span>
+      <h3>
+        <span class="standard-copy">Hiện thực — một danh sách, một bộ đếm, một số ngẫu nhiên</span>
+        <span class="easy-only">Đếm dần cho tới khi vượt số trúng</span>
+        <span class="en-only" lang="en">Implementation — a list, a counter, one random number</span>
+      </h3>
+      <p class="standard-copy">Theo tác giả, điều đáng kinh ngạc nhất của lập lịch xổ số là sự giản dị khi hiện thực: chỉ cần một bộ sinh số ngẫu nhiên tốt, một cấu trúc theo dõi tiến trình (ví dụ danh sách) và tổng số vé. Ví dụ: A có 100 vé, B 50, C 250 — tổng 400. Giả sử vé thắng là 300; mã ở Hình 9.1 duyệt danh sách và cộng dồn vào <code>counter</code>: 100 (chưa vượt 300), 150 (chưa), 400 (vượt) — dừng lại, C thắng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ba bạn đứng thành hàng, cầm 100, 50 và 250 phiếu. Số trúng là 300. Ta đếm dần: bạn thứ nhất tới 100, bạn thứ hai tới 150, bạn thứ ba tới 400 — vượt 300 rồi, vậy bạn thứ ba thắng. <b>Nhớ nhé: cộng dồn số phiếu, ai làm tổng vượt số trúng thì người đó thắng.</b></p>
+      <p class="en-only" lang="en">According to the authors, the most amazing thing about lottery scheduling is how simple it is to implement: a good random number generator, a data structure to track processes (e.g. a list), and the total ticket count. Example: A has 100 tickets, B 50, C 250 — 400 in total. Say the winner is 300; the code in Figure 9.1 walks the list adding to <code>counter</code>: 100 (not above 300), 150 (not yet), 400 (above) — stop, C wins.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sắp danh sách theo số vé giảm dần không đổi tính đúng nhưng nói chung giảm số bước duyệt, nhất là khi vài tiến trình giữ phần lớn số vé.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Cho người cầm nhiều phiếu nhất đứng đầu hàng, ta thường đếm xong sớm hơn.</span>
+        <span class="en-only" lang="en">Sorting the list from most to fewest tickets does not change correctness but generally reduces iterations, especially when a few processes hold most tickets.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bốc số "đúng" khó hơn tưởng</span><span class="en-only" lang="en">Drawing "correctly" is harder than it looks</span></h4>
+          <p><span class="vi-only">Chú thích của sách (ghi công Björn Lindberg) cảnh báo rằng sinh một số ngẫu nhiên đều trong một khoảng cho trước là việc khó làm cho đúng, và dẫn tới một thảo luận trên Stack Overflow. Lưu ý thêm: trong mã Hình 9.1 điều kiện là <code>counter &gt; winner</code>, nên vé thắng phải nằm trong 0 … tổng−1 — bản PDF trực tuyến v1.20 sửa lời chú thích của dòng sinh số cho khớp khoảng này.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">A footnote (crediting Björn Lindberg) warns that generating a uniformly random number within a range is hard to do correctly, pointing to a Stack Overflow discussion. Note also that Figure 9.1 tests <code>counter &gt; winner</code>, so the winner must lie in 0 … total−1 — the online v1.20 PDF rewords the comment on the draw line to match that range.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Chi phí duyệt danh sách</span><span class="en-only" lang="en">The cost of the list walk</span></h4>
+          <p><span class="vi-only">Duyệt danh sách là tuyến tính theo số tiến trình. Với vài tiến trình, điều đó không đáng kể; nhưng chính câu hỏi "cấu trúc dữ liệu nào cho hàng nghìn tiến trình" sẽ quay lại ở phần CFS, nơi danh sách nhường chỗ cho cây đỏ-đen.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The list walk is linear in the number of processes. With a handful of processes that hardly matters; but the very question "which data structure for thousands of processes" returns in the CFS section, where the list gives way to a red-black tree.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">unfairness metric</span>
+      <h3>
+        <span class="standard-copy">Thước đo bất công U — xổ số cần thời gian để công bằng</span>
+        <span class="easy-only">Việc ngắn thì bốc thăm dễ "lệch"</span>
+        <span class="en-only" lang="en">The unfairness metric U — the lottery needs time to be fair</span>
+      </h3>
+      <p class="standard-copy">Để đo động học của xổ số, sách cho hai việc cùng 100 vé và cùng thời gian chạy R. Thước đo U là thời điểm việc thứ nhất xong chia cho thời điểm việc thứ hai xong: với R = 10, nếu việc đầu xong ở 10 và việc sau ở 20 thì U = 10/20 = 0,5; bộ lập lịch công bằng hoàn hảo cho U = 1. Hình 9.2 vẽ U trung bình khi R chạy từ 1 tới 1000 qua ba mươi lần thử: khi việc ngắn, mức bất công có thể rất nặng; chỉ khi việc chạy qua nhiều lát thì xổ số mới tiến gần kết quả mong muốn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai bạn có số phiếu bằng nhau, mỗi bạn cần 10 lượt. Bốc thăm có thể cho một bạn xong ở lượt 10 trong khi bạn kia phải tới lượt 20. Nếu mỗi bạn cần 1000 lượt, hai bạn sẽ xong gần như cùng lúc. <b>Nhớ nhé: với việc ngắn, xổ số có thể khá bất công.</b></p>
+      <p class="en-only" lang="en">To show the lottery's dynamics, the book runs two jobs with 100 tickets each and the same run time R. The metric U is the time the first job completes divided by the time the second completes: with R = 10, if the first finishes at 10 and the second at 20, U = 10/20 = 0.5; a perfectly fair scheduler achieves U = 1. Figure 9.2 plots average U as R varies from 1 to 1000 over thirty trials: for short jobs average unfairness can be quite severe; only when jobs run for many time slices does the lottery approach the desired outcome.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bộ mô phỏng <code>lottery.py</code> đi kèm chương cho bạn tự dựng lại đồ thị này; bài tập 3 hỏi hai việc dài 100 với 100 vé mỗi bên thì bất công tới đâu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Tung đồng xu 4 lần có thể ra 3 ngửa 1 sấp; tung 1000 lần thì gần nửa nửa.</span>
+        <span class="en-only" lang="en">The chapter's <code>lottery.py</code> simulator lets you rebuild this graph; homework question 3 asks how unfair two length-100 jobs with 100 tickets each turn out.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Tên gọi khác giữa các phiên bản</span><span class="en-only" lang="en">The name differs between versions</span></h4>
+          <p><span class="vi-only">Trang này theo bản v1.00, nơi thước đo được gọi là "bất công" U dù giá trị 1 nghĩa là công bằng. Bản PDF trực tuyến v1.20 đổi tên thành thước đo <i>công bằng</i> F (cùng công thức), trục đồ thị thành "Fairness (Average)", và câu kết luận thành "độ công bằng trung bình có thể khá thấp" — cùng một nhận xét, chỉ đổi chiều gọi tên.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">This page follows v1.00, where the metric is called "unfairness" U even though a value of 1 means fair. The online v1.20 PDF renames it the <i>fairness</i> metric F (same formula), relabels the axis "Fairness (Average)", and says average fairness "can be quite low" — the same finding, with the name pointing the right way.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao càng dài càng công bằng</span><span class="en-only" lang="en">Why longer means fairer</span></h4>
+          <p><span class="vi-only">Đây là diễn giải của trang này: mỗi lần bốc là một phép thử độc lập, nên độ lệch tương đối giữa số lát hai việc nhận được co lại khi số lần bốc tăng — đúng hình dạng Hình 9.2 cho thấy. Xổ số "đúng trung bình", và trung bình chỉ hiện ra khi có đủ mẫu.</span><span class="en-only" lang="en">This page's interpretation: each draw is an independent trial, so the relative gap between the slices the two jobs receive shrinks as the number of draws grows — exactly the shape Figure 9.2 shows. The lottery is "right on average", and the average only shows up with enough samples.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Vé hoá ra là một khái niệm rộng hơn CPU: hộp "<span lang="en">Tip: Use Tickets To Represent Shares</span>" nhắc rằng Waldspurger về sau dùng vé để biểu diễn phần bộ nhớ của hệ điều hành khách trong bộ ảo hoá — hễ cần biểu diễn một tỷ lệ sở hữu, hãy nghĩ tới vé.<span class="cite"><a href="#ref-1">1</a></span> Câu hỏi tiếp theo: ta có thể <i>thao tác</i> vé thế nào?</p>
+    <p class="easy-only">Phiếu không chỉ dùng để chia CPU — có thể dùng để chia bất cứ thứ gì, như bộ nhớ. Giờ ta xem có thể đổi, cho mượn, hay tự in thêm phiếu không. <b>Nhớ nhé: phiếu là cách viết ra "ai sở hữu bao nhiêu phần".</b></p>
+    <p class="en-only" lang="en">Tickets turn out to be broader than the CPU: the "Tip: Use Tickets To Represent Shares" box notes that Waldspurger later used tickets to represent a guest OS's share of memory in a hypervisor — whenever you need to represent a proportion of ownership, think of the ticket.<span class="cite"><a href="#ref-1">1</a></span> Next question: how can tickets be <i>manipulated</i>?</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="co-che-ve" aria-labelledby="co-che-ve-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="co-che-ve-title">
+      <span class="standard-copy">Cơ chế vé — và vì sao không làm tất định: lập lịch bước sải</span>
+      <span class="easy-only">Đổi phiếu, cho mượn phiếu — và cách chia không cần bốc thăm</span>
+      <span class="en-only" lang="en">Ticket mechanisms — and why not deterministic: stride scheduling</span>
+    </h2>
+    <p class="standard-copy">Lập lịch xổ số kèm theo vài cơ chế để thao tác vé theo những cách đôi khi rất hữu ích: <i>tiền tệ vé</i>, <i>chuyển vé</i> và <i>lạm phát vé</i>.<span class="cite"><a href="#ref-1">1</a></span> Sau đó chương hỏi thẳng: nếu ngẫu nhiên đôi khi cho tỷ lệ sai, nhất là trong khoảng thời gian ngắn, sao không dùng một bộ lập lịch tất định? Câu trả lời là <span lang="en">stride scheduling</span> — và một lý do bất ngờ để vẫn giữ xổ số.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phiếu có thể được "đổi tiền", cho mượn, hay in thêm. Rồi ta hỏi: sao không chia lượt theo một quy tắc cố định thay vì bốc thăm? <b>Nhớ nhé: có cách chia chính xác, nhưng nó có cái giá riêng.</b></p>
+    <p class="en-only" lang="en">Lottery scheduling comes with several mechanisms for manipulating tickets in different and sometimes useful ways: <i>ticket currency</i>, <i>ticket transfer</i> and <i>ticket inflation</i>.<span class="cite"><a href="#ref-1">1</a></span> The chapter then asks outright: if randomness occasionally delivers the wrong proportions, especially over short time scales, why not a deterministic scheduler? The answer is stride scheduling — plus a surprising reason to keep the lottery anyway.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Trong <b>lập lịch bước sải</b>, mỗi việc có một <i>stride</i> tỷ lệ nghịch với số vé của nó (một số lớn chia cho số vé), và một bộ đếm <i>pass</i> theo dõi tiến độ toàn cục. Mỗi lần ra quyết định, chạy việc có pass nhỏ nhất, rồi cộng stride vào pass của nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Người nhiều phiếu bước những bước ngắn, người ít phiếu bước những bước dài. Ai đang đứng "sau cùng" thì được bước tiếp. Người bước ngắn sẽ được bước nhiều lần hơn. <b>Nhớ nhé: stride nhỏ = được chạy thường xuyên.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> In <b>stride scheduling</b>, each job has a <i>stride</i> inversely proportional to its tickets (some large number divided by its ticket count), and a <i>pass</i> counter tracking its global progress. At each decision, run the job with the lowest pass, then add its stride to its pass.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">stride = 10.000 / số vé<br>A 100 vé → 100 · B 50 → 200 · C 250 → 40<br>curr = remove_min(queue)<br>curr→pass += curr→stride</p>
+      <p class="easy-only">nhiều phiếu → bước ngắn → được đi nhiều<br>ai đứng sau nhất → đi tiếp</p>
+      <p class="en-only" lang="en">stride = 10,000 / tickets<br>A 100 tix → 100 · B 50 → 200 · C 250 → 40<br>curr = remove_min(queue)<br>curr→pass += curr→stride</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">ticket currency</span>
+      <h3>
+        <span class="standard-copy">Tiền tệ vé — mỗi người dùng chia vé bằng "đồng tiền" riêng</span>
+        <span class="easy-only">Đổi phiếu nhà mình sang phiếu chung</span>
+        <span class="en-only" lang="en">Ticket currency — each user allocates in their own "currency"</span>
+      </h3>
+      <p class="standard-copy">Tiền tệ cho phép người dùng chia vé giữa các việc của mình bằng bất kỳ đơn vị nào họ thích; hệ thống tự quy đổi sang giá trị toàn cục. Ví dụ: hai người dùng A và B mỗi người có 100 vé. A chạy A1, A2 và cho mỗi việc 500 vé (trên tổng 1000) theo tiền của A; B chạy một việc B1 với 10 vé (trên tổng 10). Hệ thống quy đổi A1, A2 thành 50 vé toàn cục mỗi việc, B1 thành 100; cuộc xổ số được tổ chức trên tổng 200 vé toàn cục.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai anh em mỗi người được mẹ cho 100 điểm. Anh tự đặt "đơn vị riêng": chia 500 cho mỗi việc trong 1000 của mình. Em cho cả 10/10 vào một việc. Mẹ quy đổi lại: mỗi việc của anh 50 điểm, việc của em 100 điểm. <b>Nhớ nhé: chia nội bộ kiểu gì cũng được, quy đổi ra vẫn đúng phần của mỗi người.</b></p>
+      <p class="en-only" lang="en">Currency lets a user allocate tickets among their own jobs in whatever units they like; the system converts to the correct global value. Example: users A and B each have 100 tickets. A runs A1 and A2, giving each 500 tickets (out of 1000) in A's currency; B runs a single job B1 with 10 tickets (out of 10). The system converts A1 and A2 to 50 global tickets each and B1 to 100; the lottery is held over the 200 global tickets.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đây là chia sẻ theo <i>người dùng</i> trước, theo <i>việc</i> sau: chạy thêm việc không làm A lấn phần của B. Bản tóm tắt bài OSDI '94 cũng nêu khái niệm tiền tệ để đặt tên, chia sẻ và bảo vệ quyền dùng tài nguyên.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Giống ngân sách gia đình: mỗi người có phần của mình, tự chia tiêu thế nào là chuyện riêng.</span>
+        <span class="en-only" lang="en">This is sharing by <i>user</i> first, by <i>job</i> second: running more jobs does not let A eat into B's share. The OSDI '94 abstract likewise introduces a currency abstraction to name, share and protect resource rights.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">ticket transfer · inflation</span>
+      <h3>
+        <span class="standard-copy">Chuyển vé và lạm phát vé</span>
+        <span class="easy-only">Cho mượn phiếu, và tự in thêm phiếu</span>
+        <span class="en-only" lang="en">Ticket transfer and ticket inflation</span>
+      </h3>
+      <p class="standard-copy">Với <b>chuyển vé</b>, một tiến trình tạm trao vé cho tiến trình khác — đặc biệt hữu ích khi máy khách nhờ máy chủ làm việc thay mình: khách chuyển vé sang để máy chủ chạy nhanh hơn trong lúc xử lý yêu cầu, xong việc thì trả lại. Với <b>lạm phát vé</b>, một tiến trình tạm tăng hay giảm số vé mình có; điều này vô nghĩa giữa các tiến trình không tin nhau (một tiến trình tham lam có thể tự cho mình cả núi vé và chiếm máy), nhưng hữu ích trong một nhóm tin cậy nhau: ai cần thêm CPU có thể tự báo nhu cầu đó mà không phải liên lạc với ai.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhờ bạn khác làm hộ việc thì đưa luôn phiếu của mình cho bạn ấy để làm nhanh, xong thì lấy lại. Còn "tự in thêm phiếu" chỉ ổn khi cả nhóm tin nhau — nếu không, ai cũng in thật nhiều và chẳng còn công bằng. <b>Nhớ nhé: lạm phát vé chỉ dùng được giữa những người tin nhau.</b></p>
+      <p class="en-only" lang="en">With <b>ticket transfer</b>, a process temporarily hands its tickets to another — especially useful when a client asks a server to work on its behalf: the client passes tickets to speed up the server while it handles the request, and the server hands them back when done. With <b>ticket inflation</b>, a process temporarily raises or lowers its own ticket count; that makes little sense among mutually distrustful processes (a greedy one could give itself a vast number and take over the machine), but in a trusting group a process that needs more CPU can signal that need without communicating with anyone.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mô hình khách–chủ: máy chủ làm việc "thay mặt" khách, nên phần CPU hợp lý là phần của khách chứ không phải của máy chủ.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như nhờ thợ sửa xe: bạn trả phí ưu tiên thì thợ làm xe bạn trước.</span>
+        <span class="en-only" lang="en">The client/server pattern: the server works "on behalf of" the client, so the sensible CPU share is the client's, not the server's.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bài toán gán vé vẫn bỏ ngỏ</span><span class="en-only" lang="en">The ticket-assignment problem remains open</span></h4>
+          <p><span class="vi-only">Mục 9.5 thừa nhận một vấn đề chưa giải: gán vé cho việc thế nào? Hành vi của hệ thống phụ thuộc mạnh vào cách phân vé. Cách "người dùng biết rõ nhất" — phát vé cho người dùng rồi để họ tự chia — bị chính tác giả gọi là "phi giải pháp" vì nó không nói phải làm gì; "bài toán gán vé" vẫn mở.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Section 9.5 admits an unsolved problem: how should tickets be assigned to jobs? System behaviour depends strongly on the allocation. The "users know best" approach — hand users tickets and let them split them — is called a "non-solution" by the authors themselves because it does not tell you what to do; the "ticket-assignment problem" remains open.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cơ chế, không phải chính sách</span><span class="en-only" lang="en">Mechanism, not policy</span></h4>
+          <p><span class="vi-only">Diễn giải của trang này: tiền tệ, chuyển và lạm phát vé đều là <i>cơ chế</i> để biểu đạt và dịch chuyển phần chia; chúng không trả lời câu hỏi <i>chính sách</i> "ai nên được bao nhiêu". Đó cũng chính là điểm yếu mà bản tóm tắt chương nhắc lại ở cuối.</span><span class="en-only" lang="en">This page's interpretation: currency, transfer and inflation are all <i>mechanisms</i> for expressing and moving shares; none answers the <i>policy</i> question "who should get how much". That is exactly the weakness the chapter summary returns to at the end.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">stride · pass</span>
+      <h3>
+        <span class="standard-copy">Lập lịch bước sải — chính xác sau mỗi chu kỳ</span>
+        <span class="easy-only">Đi theo bước: ai đứng sau nhất thì đi</span>
+        <span class="en-only" lang="en">Stride scheduling — exact at the end of every cycle</span>
+      </h3>
+      <p class="standard-copy">Vì ngẫu nhiên đôi khi không cho đúng tỷ lệ trong khoảng ngắn, Waldspurger đề xuất <span lang="en">stride scheduling</span>, một bộ lập lịch chia sẻ công bằng tất định. Với A, B, C có 100, 50, 250 vé, chia 10.000 cho số vé được stride 100, 200, 40. Hình 9.3 lần theo các bước: mọi pass bắt đầu từ 0; A chạy (pass 100), B chạy (200), C chạy (40), rồi C chạy tiếp (80, 120), A chạy (200), C chạy hai lần nữa (160, 200) — tới đó mọi pass lại bằng nhau. Trong một chu kỳ, C chạy năm lần, A hai lần, B một lần, đúng tỷ lệ 250 : 100 : 50.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ba bạn đi trên một con đường: A bước 100, B bước 200, C bước 40. Luật: ai đang đứng gần vạch xuất phát nhất thì được bước. C bước ngắn nên được bước 5 lần, A 2 lần, B 1 lần, rồi cả ba lại đứng ngang nhau. <b>Nhớ nhé: stride cho đúng tỷ lệ tuyệt đối sau mỗi vòng.</b></p>
+      <p class="en-only" lang="en">Because randomness occasionally misses the exact proportions over short time scales, Waldspurger invented stride scheduling, a deterministic fair-share scheduler. With A, B, C holding 100, 50 and 250 tickets, dividing 10,000 by each gives strides of 100, 200 and 40. Figure 9.3 traces it: all passes start at 0; A runs (pass 100), B runs (200), C runs (40), then C runs again (80, 120), A runs (200), and C runs twice more (160, 200) — at which point all passes are equal again. Within one cycle C ran five times, A twice and B once, exactly in proportion to 250 : 100 : 50.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mã giả bốn dòng của sách (lấy từ luận án của Waldspurger) — <code>remove_min</code>, <code>schedule</code>, cộng stride, <code>insert</code> — là khuôn mẫu của mọi bộ lập lịch "chọn ai tụt lại nhất".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Giống chia lượt trực nhật có ghi sổ: ai trực ít nhất thì trực tiếp.</span>
+        <span class="en-only" lang="en">The book's four-line pseudocode (taken from Waldspurger's thesis) — <code>remove_min</code>, <code>schedule</code>, add stride, <code>insert</code> — is the template for every "pick whoever is furthest behind" scheduler.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">no global state</span>
+      <h3>
+        <span class="standard-copy">Vì sao vẫn giữ xổ số — không có trạng thái toàn cục</span>
+        <span class="easy-only">Người mới đến thì đứng ở đâu?</span>
+        <span class="en-only" lang="en">Why keep the lottery — no global state</span>
+      </h3>
+      <p class="standard-copy">Nếu stride chính xác như thế, xổ số còn để làm gì? Xổ số có một tính chất stride không có: không có trạng thái toàn cục. Hãy tưởng tượng một việc mới vào giữa ví dụ stride ở trên — pass của nó nên là bao nhiêu? Nếu đặt là 0, nó sẽ độc chiếm CPU. Với xổ số, chỉ cần thêm tiến trình mới với số vé của nó và cập nhật một biến toàn cục duy nhất là tổng số vé.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong trò đi theo bước, ba bạn đã đi xa rồi. Một bạn mới tới: nếu cho bạn ấy đứng ở vạch xuất phát, bạn ấy sẽ được bước liên tục cho tới khi đuổi kịp — người khác phải chờ rất lâu. Với bốc thăm, chỉ cần bỏ phiếu của bạn mới vào hũ là xong. <b>Nhớ nhé: xổ số dễ đón người mới hơn.</b></p>
+      <p class="en-only" lang="en">If stride is that precise, why use the lottery at all? The lottery has one nice property stride lacks: no global state. Imagine a new job entering in the middle of the stride example — what should its pass be? If it is set to 0, it will monopolise the CPU. With the lottery, you simply add the new process with its tickets and update the single global variable holding the total ticket count.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Cùng câu hỏi "việc mới hay việc vừa thức dậy nên đứng ở đâu" sẽ quay lại ngay ở CFS, với lời giải là đặt nó ở giá trị nhỏ nhất đang có.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi lớp có học sinh mới chuyển tới giữa năm, cô giáo phải quyết định bạn ấy bắt đầu từ đâu — cùng một bài toán.</span>
+        <span class="en-only" lang="en">The same "where should a new or just-woken job start" question returns right away in CFS, solved by placing it at the current minimum.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Xổ số đạt tỷ lệ theo xác suất qua thời gian; stride đạt đúng tỷ lệ ở cuối mỗi chu kỳ lập lịch.<span class="cite"><a href="#ref-1">1</a></span> Cả hai vẫn là ý tưởng nghiên cứu. Phần tiếp theo chuyển sang một bộ lập lịch thật — chạy trên vô số máy Linux — đạt mục tiêu tương tự theo một cách khác.</p>
+    <p class="easy-only">Bốc thăm thì đúng dần dần, đi theo bước thì đúng sau mỗi vòng. Giờ ta xem Linux thật sự làm thế nào. <b>Nhớ nhé: hai ý tưởng trên dọn đường cho CFS.</b></p>
+    <p class="en-only" lang="en">The lottery achieves proportions probabilistically over time; stride gets them exactly right at the end of each scheduling cycle.<span class="cite"><a href="#ref-1">1</a></span> Both remain research ideas. The next part turns to a real scheduler — running on countless Linux machines — that reaches a similar goal in a different way.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="cfs" aria-labelledby="cfs-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="cfs-title">
+      <span class="standard-copy">Completely Fair Scheduler của Linux — công bằng, nhưng phải nhanh</span>
+      <span class="easy-only">Linux chia CPU: ai chạy ít nhất thì chạy tiếp</span>
+      <span class="en-only" lang="en">The Linux Completely Fair Scheduler — fair, but fast</span>
+    </h2>
+    <p class="standard-copy">CFS hiện thực chia sẻ công bằng nhưng hướng tới hiệu quả và khả năng co giãn: tốn rất ít thời gian cho mỗi quyết định lập lịch, nhờ cả thiết kế lẫn cấu trúc dữ liệu phù hợp. Lý do: hiệu quả của bộ lập lịch quan trọng đến bất ngờ — sách dẫn nghiên cứu của Kanev và cộng sự về trung tâm dữ liệu của Google cho thấy ngay cả sau khi tối ưu mạnh, lập lịch vẫn tiêu khoảng 5% tổng thời gian CPU của trung tâm dữ liệu.<span class="cite"><a href="#ref-1">1</a></span> Theo tài liệu nhân Linux, CFS do Ingo Molnar viết và được đưa vào Linux 2.6.23.<span class="cite"><a href="#ref-4">4</a></span></p>
+    <p class="easy-only">Linux không bốc thăm. Nó ghi sổ xem mỗi chương trình đã chạy "bao lâu" và luôn cho chương trình chạy ít nhất được chạy tiếp. Việc chọn phải thật nhanh, vì máy chủ lớn tốn không ít CPU chỉ để quyết định ai chạy. <b>Nhớ nhé: công bằng thôi chưa đủ, chọn còn phải nhanh.</b></p>
+    <p class="en-only" lang="en">CFS implements fair-share scheduling but in a highly efficient and scalable manner: it spends very little time on each scheduling decision, through both its design and well-suited data structures. Why it matters: scheduler efficiency is surprisingly important — the book cites Kanev et al.'s study of Google datacenters showing that even after aggressive optimisation, scheduling uses about 5% of overall datacenter CPU time.<span class="cite"><a href="#ref-1">1</a></span> According to the Linux kernel documentation, CFS was written by Ingo Molnar and merged in Linux 2.6.23.<span class="cite"><a href="#ref-4">4</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Thời gian chạy ảo</b> (<span lang="en">virtual runtime</span>, <code>vruntime</code>) là bộ đếm mà mỗi tiến trình tích luỹ khi chạy; trong trường hợp cơ bản, nó tăng cùng tốc độ với thời gian thực. Khi cần quyết định, CFS chọn tiến trình có <code>vruntime</code> nhỏ nhất. Trọng số (từ giá trị <code>nice</code>) làm <code>vruntime</code> tăng chậm hơn với tiến trình quan trọng hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi chương trình có một "đồng hồ" riêng đếm thời gian nó đã chạy. Ai có đồng hồ chỉ ít nhất thì được chạy. Chương trình quan trọng có đồng hồ chạy chậm hơn, nên được chạy lâu hơn. <b>Nhớ nhé: vruntime là sổ ghi "ai đã được bao nhiêu".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Virtual runtime</b> (<code>vruntime</code>) is a counter each process accumulates as it runs; in the basic case it grows at the same rate as physical time. At a decision point, CFS picks the process with the lowest <code>vruntime</code>. Weights (from the <code>nice</code> value) make <code>vruntime</code> grow more slowly for more important processes.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">time_slice<sub>k</sub> = weight<sub>k</sub> / Σ weight<sub>i</sub> · sched_latency<br>vruntime<sub>i</sub> += (weight<sub>0</sub> / weight<sub>i</sub>) · runtime<sub>i</sub><br>sched_latency = 48 ms · min_granularity = 6 ms</p>
+      <p class="easy-only">chạy ít nhất → chạy tiếp<br>quan trọng hơn → đồng hồ chậm hơn</p>
+      <p class="en-only" lang="en">time_slice<sub>k</sub> = weight<sub>k</sub> / Σ weight<sub>i</sub> · sched_latency<br>vruntime<sub>i</sub> += (weight<sub>0</sub> / weight<sub>i</sub>) · runtime<sub>i</sub><br>sched_latency = 48 ms · min_granularity = 6 ms</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">vruntime · sched_latency · min_granularity</span>
+      <h3>
+        <span class="standard-copy">Lát thời gian động — <code>sched_latency</code> và <code>min_granularity</code></span>
+        <span class="easy-only">Chia một khoảng thời gian cho mọi người, nhưng không chia quá vụn</span>
+        <span class="en-only" lang="en">Dynamic time slices — <code>sched_latency</code> and <code>min_granularity</code></span>
+      </h3>
+      <p class="standard-copy">Khác hầu hết bộ lập lịch dựa trên lát thời gian cố định, CFS phải cân bằng: đổi việc thường xuyên thì công bằng hơn nhưng tốn chuyển ngữ cảnh; đổi ít thì nhanh hơn nhưng kém công bằng trước mắt. Nó dùng <code>sched_latency</code>, điển hình 48 ms, chia cho số tiến trình n: với n = 4 thì mỗi tiến trình được 12 ms. Hình 9.4 cho bốn việc A–D chạy hai lát mỗi việc; C và D xong, còn A và B mỗi việc chạy 24 ms luân phiên. Để tránh lát quá nhỏ khi có "quá nhiều" tiến trình, <code>min_granularity</code> (thường khoảng 6 ms) là sàn: mười tiến trình lẽ ra được 4,8 ms nhưng sẽ nhận 6 ms.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cứ mỗi 48 ms, CFS cố cho mọi người một phần. Bốn người thì mỗi người 12 ms; còn hai người thì mỗi người 24 ms. Nhưng nếu đông quá, mỗi phần sẽ bé xíu và máy mất công đổi qua đổi lại — nên CFS không bao giờ cho phần nhỏ hơn 6 ms. <b>Nhớ nhé: lát thời gian của CFS co giãn theo số người, có sàn tối thiểu.</b></p>
+      <p class="en-only" lang="en">Unlike most schedulers built around a fixed time slice, CFS must balance a tension: switching often increases fairness but costs context switches; switching rarely boosts performance but hurts near-term fairness. It uses <code>sched_latency</code>, typically 48 ms, divided by the number of processes n: with n = 4 each gets 12 ms. Figure 9.4 shows four jobs A–D each running two slices; C and D complete, leaving A and B to run 24 ms each in round-robin fashion. To avoid tiny slices when there are "too many" processes, <code>min_granularity</code> (usually about 6 ms) sets a floor: ten processes would get 4.8 ms but receive 6 ms instead.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">CFS dựa vào ngắt định thời tuần hoàn (ví dụ mỗi 1 ms) nên chỉ quyết định ở các mốc cố định; lát không chia hết cho chu kỳ ngắt cũng không sao, vì <code>vruntime</code> được theo dõi chính xác và về lâu dài vẫn xấp xỉ chia sẻ lý tưởng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như chuông báo mỗi phút trong lớp: cô chỉ đổi người nói khi chuông reo, nhưng vẫn ghi đúng ai đã nói bao lâu.</span>
+        <span class="en-only" lang="en">CFS relies on a periodic timer interrupt (e.g. every 1 ms), so it decides only at fixed intervals; a slice that is not a multiple of the tick is fine, since <code>vruntime</code> is tracked precisely and over the long haul approximates ideal sharing.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"CPU đa nhiệm lý tưởng"</span><span class="en-only" lang="en">The "ideal multi-tasking CPU"</span></h4>
+          <p><span class="vi-only">Tài liệu thiết kế CFS trong nhân Linux tóm phần lớn thiết kế vào một hình ảnh: một CPU giả định chạy mọi tác vụ song song, mỗi tác vụ ở tốc độ 1/nr_running; phần cứng thật chỉ chạy một tác vụ mỗi lúc, nên CFS xấp xỉ lý tưởng ấy bằng <code>vruntime</code>.<span class="cite"><a href="#ref-4">4</a></span> Đây là cùng ý tưởng mà sách diễn đạt bằng "chia đều CPU cho mọi tiến trình đang cạnh tranh".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The kernel's CFS design document sums up most of the design in one image: a hypothetical CPU that runs every task in parallel, each at 1/nr_running speed; real hardware runs one task at a time, so CFS approximates that ideal via <code>vruntime</code>.<span class="cite"><a href="#ref-4">4</a></span> It is the same idea the book phrases as "fairly divide a CPU evenly among all competing processes".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Gần công bằng, không hoàn hảo</span><span class="en-only" lang="en">Close to fair, not perfect</span></h4>
+          <p><span class="vi-only">Khi <code>min_granularity</code> có hiệu lực, CFS không còn hoàn toàn công bằng trong khoảng <code>sched_latency</code> 48 ms — nhưng gần như vậy, đổi lại hiệu suất CPU cao. Đây là một ví dụ nhỏ của đánh đổi công bằng–hiệu năng xuyên suốt chương.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Once <code>min_granularity</code> kicks in, CFS is no longer quite perfectly fair over the 48 ms <code>sched_latency</code> window — but it is close, while keeping CPU efficiency high. A small instance of the fairness–performance trade-off that runs through the chapter.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">weighting · niceness</span>
+      <h3>
+        <span class="standard-copy">Trọng số qua <code>nice</code> — không dùng vé mà dùng bảng trọng số</span>
+        <span class="easy-only">"Hiền" quá thì được ít CPU</span>
+        <span class="en-only" lang="en">Weighting via <code>nice</code> — a weight table instead of tickets</span>
+      </h3>
+      <p class="standard-copy">CFS điều khiển độ ưu tiên không bằng vé mà bằng cơ chế UNIX kinh điển: mức <code>nice</code>, từ −20 tới +19, mặc định 0; nice dương là ưu tiên thấp, âm là ưu tiên cao — "hiền quá thì chẳng được mấy chú ý", tác giả đùa. CFS ánh xạ mỗi mức nice sang một trọng số (bảng <code>prio_to_weight</code>: nice 0 → 1024, nice −5 → 3121). Ví dụ: A có nice −5, B nice 0; lát của A khoảng 3/4 <code>sched_latency</code> (36 ms), của B khoảng 1/4 (12 ms), và <code>vruntime</code> của A tích luỹ với tốc độ bằng một phần ba của B.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi chương trình có một "độ hiền" từ −20 tới 19. Càng hiền (số càng lớn) thì càng nhường người khác. Chương trình A ít hiền hơn B nên được khoảng 36 ms trong khi B chỉ được 12 ms. <b>Nhớ nhé: nice thấp = trọng số cao = phần CPU lớn.</b></p>
+      <p class="en-only" lang="en">CFS controls priority not with tickets but with a classic UNIX mechanism: the <code>nice</code> level, from −20 to +19, default 0; positive nice means lower priority, negative means higher — "when you're too nice, you just don't get as much (scheduling) attention", the authors quip. CFS maps each nice level to a weight (the <code>prio_to_weight</code> table: nice 0 → 1024, nice −5 → 3121). Example: A has nice −5 and B nice 0; A's slice is about 3/4 of <code>sched_latency</code> (36 ms), B's about 1/4 (12 ms), and A's <code>vruntime</code> accumulates at one-third the rate of B's.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Một điểm khéo của bảng: nó giữ nguyên tỷ lệ CPU khi <i>hiệu</i> các mức nice không đổi — A ở nice 5 và B ở nice 10 sẽ được lập lịch y hệt như cặp −5 và 0; sách mời bạn tự tính để thấy vì sao.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn chạy một việc nặng bằng lệnh <code>nice</code>, bạn đang chỉnh chính trọng số này.</span>
+        <span class="en-only" lang="en">A clever property of the table: it preserves CPU ratios when the <i>difference</i> in nice values is constant — A at nice 5 and B at nice 10 are scheduled exactly like the −5/0 pair; the book invites you to work out why.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Kiểm lại phép tính</span><span class="en-only" lang="en">Checking the arithmetic</span></h4>
+          <p><span class="vi-only">3121 / (3121 + 1024) ≈ 0,75, nhân 48 ms ≈ 36 ms; 1024 / 4145 ≈ 0,25 → 12 ms. Với công thức (9.2), <code>vruntime</code> của A tăng 1024/3121 ≈ 0,33 lần thời gian thực — khớp với "một phần ba" của sách (B ở nice 0 tăng đúng 1 lần).<span class="cite"><a href="#ref-1">1</a></span> Bản v1.20 trực tuyến bổ sung một câu giải thích rằng thời gian chạy được co giãn bằng cách chia trọng số mặc định 1024 (weight<sub>0</sub>) cho trọng số của tiến trình.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">3121 / (3121 + 1024) ≈ 0.75, times 48 ms ≈ 36 ms; 1024 / 4145 ≈ 0.25 → 12 ms. By formula (9.2), A's <code>vruntime</code> grows at 1024/3121 ≈ 0.33 times real time — matching the book's "one-third" (B at nice 0 grows at exactly 1×).<span class="cite"><a href="#ref-1">1</a></span> The online v1.20 adds a sentence explaining that runtime is scaled by dividing the default weight of 1024 (weight<sub>0</sub>) by the process's weight.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao tỷ lệ được giữ</span><span class="en-only" lang="en">Why the ratio is preserved</span></h4>
+          <p><span class="vi-only">Diễn giải của trang này cho câu hỏi tác giả bỏ ngỏ: các giá trị trong bảng xấp xỉ một cấp số nhân (mỗi bước nice nhân trọng số với gần cùng một hệ số), nên tỷ số trọng số của hai mức nice chỉ phụ thuộc <i>khoảng cách</i> giữa chúng — ví dụ 1024/335 ≈ 3121/1024 ≈ 3,05.</span><span class="en-only" lang="en">This page's take on the question the authors leave open: the table's values form an approximately geometric sequence (each nice step multiplies the weight by nearly the same factor), so the weight ratio of two nice levels depends only on the <i>distance</i> between them — e.g. 1024/335 ≈ 3121/1024 ≈ 3.05.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">red-black tree</span>
+      <h3>
+        <span class="standard-copy">Cây đỏ-đen — tìm việc kế tiếp trong O(log n)</span>
+        <span class="easy-only">Sắp sổ sách gọn để tìm nhanh</span>
+        <span class="en-only" lang="en">Red-black trees — finding the next job in O(log n)</span>
+      </h3>
+      <p class="standard-copy">Một khía cạnh hiệu quả rất giản dị: tìm việc kế tiếp phải thật nhanh. Danh sách không co giãn được khi hệ thống hiện đại có hàng nghìn tiến trình. CFS giữ các tiến trình trong một cây đỏ-đen — một loại cây cân bằng, làm thêm chút việc để giữ độ sâu thấp, nhờ đó các thao tác là logarit chứ không tuyến tính. Chỉ tiến trình đang chạy hoặc sẵn sàng chạy mới nằm trong cây; tiến trình ngủ (chờ I/O, chờ gói tin) bị gỡ ra và theo dõi ở nơi khác. Với mười giá trị <code>vruntime</code> 1, 5, 9, 10, 14, 18, 17, 21, 22, 24, danh sách có thứ tự cho lấy phần tử đầu dễ dàng nhưng chèn lại tốn O(n); cây ở Hình 9.5 cho chèn và xoá O(log n).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu tên mọi người viết lộn xộn trên một tờ giấy dài, tìm và chèn tên mất nhiều thời gian. Sắp thành một cây phân nhánh gọn gàng thì chỉ cần vài bước là tới. <b>Nhớ nhé: nhiều tiến trình thì cần cấu trúc dữ liệu tốt.</b></p>
+      <p class="en-only" lang="en">One facet of efficiency is plain: finding the next job must be fast. Lists do not scale when modern systems have thousands of processes. CFS keeps processes in a red-black tree — a balanced tree that does a little extra work to keep depth low, so operations are logarithmic rather than linear. Only running or runnable processes live in the tree; a sleeping process (waiting on I/O or a network packet) is removed and tracked elsewhere. With ten <code>vruntime</code> values 1, 5, 9, 10, 14, 18, 17, 21, 22, 24, an ordered list makes taking the first element easy but reinsertion O(n); the tree in Figure 9.5 makes insertion and deletion O(log n).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hộp "<span lang="en">Tip: Use Efficient Data Structures When Appropriate</span>": chọn cấu trúc dữ liệu theo mẫu truy cập và tần suất dùng — nhiều lúc danh sách là đủ, nhiều lúc không.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu nhân xác nhận cây được sắp theo khoá <code>vruntime</code> và CFS chọn nút trái nhất.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Danh bạ điện thoại sắp theo vần giúp bạn tìm tên trong chớp mắt — cùng ý tưởng.</span>
+        <span class="en-only" lang="en">The "Tip: Use Efficient Data Structures When Appropriate": choose a structure by its access pattern and frequency of use — in many cases a list will do, in many it will not.<span class="cite"><a href="#ref-1">1</a></span> The kernel documentation confirms the tree is keyed on <code>vruntime</code> and CFS picks the leftmost node.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">I/O and sleeping processes</span>
+      <h3>
+        <span class="standard-copy">Tiến trình ngủ dậy — đặt <code>vruntime</code> về mức nhỏ nhất</span>
+        <span class="easy-only">Ngủ lâu dậy không được "đòi nợ" hết một lúc</span>
+        <span class="en-only" lang="en">Waking sleepers — reset <code>vruntime</code> to the minimum</span>
+      </h3>
+      <p class="standard-copy">Luôn chọn <code>vruntime</code> nhỏ nhất gây rắc rối với việc ngủ lâu. Giả sử A chạy liên tục còn B ngủ 10 giây; khi B dậy, <code>vruntime</code> của nó chậm hơn A 10 giây, nên nếu không cẩn thận B sẽ độc chiếm CPU suốt 10 giây để đuổi kịp, bỏ đói A. CFS xử lý bằng cách đặt <code>vruntime</code> của việc vừa thức dậy bằng giá trị nhỏ nhất trong cây (vốn chỉ chứa việc đang chạy). Cái giá: những việc ngủ ngắn mà thường xuyên có thể không bao giờ nhận đủ phần CPU công bằng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một bạn ngủ gật 10 phút trong giờ chơi. Tỉnh dậy, nếu cho bạn ấy "bù" hết 10 phút thì các bạn khác phải đứng chờ. Nên cô giáo cho bạn ấy xếp ngang với người đang ít lượt nhất. <b>Nhớ nhé: ngủ dậy được xếp ngang hàng, không được bù toàn bộ.</b></p>
+      <p class="en-only" lang="en">Always picking the lowest <code>vruntime</code> causes trouble with long sleepers. Say A runs continuously while B sleeps for 10 seconds; when B wakes, its <code>vruntime</code> is 10 seconds behind A's, so if we are not careful B monopolises the CPU for 10 seconds while catching up, starving A. CFS handles this by setting a waking job's <code>vruntime</code> to the minimum value in the tree (which holds only running jobs). The cost: jobs that sleep for short periods frequently may never get their fair share of the CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Tài liệu nhân mô tả <code>min_vruntime</code> là giá trị tăng đơn điệu theo dõi <code>vruntime</code> nhỏ nhất trong hàng đợi, dùng để đặt các thực thể mới kích hoạt về phía trái của cây.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Đây chính là bài toán "người mới đến đứng ở đâu" của stride, nay có lời giải thực tế.</span>
+        <span class="en-only" lang="en">The kernel documentation describes <code>min_vruntime</code> as a monotonically increasing value tracking the smallest <code>vruntime</code> in the runqueue, used to place newly activated entities towards the left of the tree.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tác giả tóm CFS là "hơi giống <span lang="en">round-robin</span> có trọng số với lát thời gian động", nhưng được xây để co giãn và chạy tốt dưới tải. Chương cũng kết thúc thẳng thắn: không bộ lập lịch nào là thuốc chữa bách bệnh — chia sẻ công bằng phối hợp kém với I/O và bỏ ngỏ bài toán gán vé hay gán nice (trình duyệt nên có bao nhiêu vé?), trong khi MLFQ tự xử lý những điều đó; nhưng ở những miền như trung tâm dữ liệu ảo hoá — ví dụ dành một phần tư CPU cho máy ảo Windows — chia theo tỷ lệ vừa đơn giản vừa hiệu quả.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">CFS giống chia lượt xoay vòng, nhưng ai quan trọng hơn thì lượt dài hơn. Chia theo tỷ lệ rất hợp khi bạn đã biết rõ mỗi bên cần bao nhiêu, như chia máy chủ cho các máy ảo. <b>Nhớ nhé: chia theo tỷ lệ mạnh khi phần chia đã rõ.</b></p>
+    <p class="en-only" lang="en">The authors sum up CFS as "a bit like weighted round-robin with dynamic time slices", but built to scale and perform well under load. The chapter also closes frankly: no scheduler is a panacea — fair-share schedulers do not mesh well with I/O and leave open the ticket or nice assignment problem (how many tickets should your browser get?), whereas MLFQ handles these automatically; yet in domains like a virtualised datacenter — say, giving a quarter of the CPU to a Windows VM — proportional sharing is simple and effective.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <div class="mechanics deep-only deep-bilingual">
+    <div class="info-block">
+      <h4><span class="vi-only">Khác biệt phiên bản: v1.00 và bản trực tuyến v1.20</span><span class="en-only" lang="en">Version differences: v1.00 vs the online v1.20</span></h4>
+      <p><span class="vi-only">Trang này theo v1.00 (2018), nơi CFS được giới thiệu là "cách tiếp cận Linux hiện tại" và, "theo hiểu biết của chúng tôi", là bộ lập lịch chia sẻ công bằng được dùng rộng rãi nhất hiện nay.<span class="cite"><a href="#ref-1">1</a></span> Bản PDF trực tuyến v1.20 đổi thành "một cách tiếp cận Linux (cũ hơn)" và "trong nhiều năm, nó <i>đã là</i>" bộ lập lịch được dùng rộng rãi nhất; thêm đoạn kết rằng từ Linux 6.6, bộ lập lịch <span lang="en">Earliest Eligible Virtual Deadline First</span> (EEVDF) — một cách chia sẻ công bằng khác — trở thành mặc định; đổi tiêu đề mục 9.6 từ "Why Not Deterministic?" thành "Stride Scheduling"; và gắn trích dẫn [K+15] trực tiếp vào con số 5%.<span class="cite"><a href="#ref-2">2</a></span> Tài liệu nhân xác nhận nhân Linux bắt đầu chuyển sang EEVDF từ phiên bản 6.6, theo một phiên bản do Peter Zijlstra đề xuất năm 2023, dựa trên một công bố khoa học năm 1995.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">This page follows v1.00 (2018), which introduces CFS as "the current Linux approach" and, "to our knowledge", the most widely used fair-share scheduler in existence today.<span class="cite"><a href="#ref-1">1</a></span> The online v1.20 PDF changes this to "one (older) Linux approach" and "for many years, it <i>was</i>" the most widely used; adds a closing paragraph that as of Linux 6.6 the Earliest Eligible Virtual Deadline First (EEVDF) scheduler — another fair-sharing approach — became the default; retitles Section 9.6 from "Why Not Deterministic?" to "Stride Scheduling"; and attaches the [K+15] citation directly to the 5% figure.<span class="cite"><a href="#ref-2">2</a></span> The kernel documentation confirms Linux began transitioning to EEVDF in version 6.6, using a version proposed by Peter Zijlstra in 2023 and based on a 1995 scientific publication.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+    </div>
+    <div class="info-block">
+      <h4><span class="vi-only">Những gì CFS còn làm</span><span class="en-only" lang="en">What else CFS does</span></h4>
+      <p><span class="vi-only">Sách chỉ phác những tính năng khác của CFS: nhiều heuristic để cải thiện hiệu năng cache, chiến lược cho nhiều CPU (bàn ở chương sau), lập lịch theo nhóm lớn tiến trình thay vì từng tiến trình độc lập — và khuyên đọc nghiên cứu của Bouron và cộng sự (USENIX ATC '18), so sánh CFS với ULE của FreeBSD với kết quả "không phân thắng bại".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book only sketches CFS's other features: numerous heuristics for cache performance, strategies for multiple CPUs (covered in the next chapter), scheduling across large groups of processes rather than each process independently — and recommends Bouron et al. (USENIX ATC '18), a comparison of CFS with FreeBSD's ULE whose result was "inconclusive".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+    </div>
+  </div>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Có 25% số vé là được đúng 25% CPU”</span>
+          <span class="en-only" lang="en">“25% of the tickets means exactly 25% of the CPU”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> xổ số bảo đảm tỷ lệ chính xác ở mọi khoảng thời gian.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> xổ số chỉ đúng theo xác suất; trong ví dụ của sách B có 25% vé nhưng chỉ chạy 4/20 lát (20%), và với việc ngắn độ bất công có thể rất nặng. Muốn chính xác thì dùng stride.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the lottery guarantees exact proportions over any interval.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the lottery is only probabilistically correct; in the book's example B holds 25% of the tickets but runs 4 of 20 slices (20%), and for short jobs unfairness can be severe. For exactness, use stride.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Stride chính xác hơn nên luôn tốt hơn xổ số”</span>
+          <span class="en-only" lang="en">“Stride is more precise, so it always beats the lottery”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> tất định luôn thắng ngẫu nhiên.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> stride cần trạng thái toàn cục (pass); một việc mới vào với pass 0 sẽ độc chiếm CPU. Xổ số chỉ cần cập nhật tổng số vé, nên đón việc mới dễ dàng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> deterministic always beats random.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> stride needs global state (pass values); a new job entering with pass 0 would monopolise the CPU. The lottery just updates the total ticket count, so it absorbs new jobs gracefully.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Ngủ lâu thì khi dậy sẽ được bù phần CPU đã mất”</span>
+          <span class="en-only" lang="en">“A long sleeper is repaid its missed CPU on waking”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> CFS "công bằng hoàn toàn" nên trả lại toàn bộ thời gian một tiến trình đã ngủ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> CFS đặt <code>vruntime</code> của việc vừa dậy về giá trị nhỏ nhất trong cây chính để <i>không</i> bù — tránh bỏ đói việc khác; cái giá là việc ngủ ngắn thường xuyên có thể không bao giờ nhận đủ phần.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> being "completely fair", CFS repays all the time a process spent asleep.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> CFS resets a waking job's <code>vruntime</code> to the tree's minimum precisely so it is <i>not</i> repaid — avoiding starvation of others; the cost is that frequent short sleepers may never get their fair share.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm chia sẻ theo tỷ lệ</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped proportional share</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm khái niệm vé, ba cách hiện thực chia sẻ theo tỷ lệ và những đánh đổi của chúng — nền cho chương kế tiếp, nơi bài toán lập lịch mở rộng sang nhiều CPU.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp the ticket concept, the three ways of implementing proportional share, and their trade-offs — groundwork for the next chapter, where scheduling extends to multiple CPUs.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Mục tiêu của bộ lập lịch chia sẻ theo tỷ lệ khác gì mục tiêu của SJF hay MLFQ? Vé biểu diễn điều gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao bài toán gán vé lại khiến chia sẻ theo tỷ lệ khó triển khai cho máy tính để bàn hơn là cho trung tâm dữ liệu ảo hoá?</p>
+      </li>
+      <li>
+        <p>Với danh sách A 100, B 50, C 250 vé và vé thắng 300, lần theo vòng lặp ở Hình 9.1. Nếu vé thắng là 120 thì ai thắng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao sắp danh sách giảm dần theo số vé không đổi tính đúng mà vẫn giảm số bước?</p>
+      </li>
+      <li>
+        <p>Thước đo U được định nghĩa thế nào, và vì sao U tiến về 1 khi thời gian chạy R tăng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: theo bài tập 4 của sách, lượng tử lớn hơn sẽ làm độ bất công thay đổi ra sao?</p>
+      </li>
+      <li>
+        <p>Tính stride cho ba việc 100, 50, 250 vé (chia 10.000) và lần theo pass cho tới khi chúng bằng nhau. Vì sao xổ số vẫn có lợi thế so với stride?</p>
+        <p class="deep-only">Gợi ý sâu hơn: một việc mới nên nhận pass bằng bao nhiêu để không độc chiếm CPU — và CFS trả lời câu hỏi tương tự thế nào?</p>
+      </li>
+      <li>
+        <p>Với <code>sched_latency</code> 48 ms, mười tiến trình nhận lát bao nhiêu và vì sao? Hai việc nice −5 và 0 chia CPU thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao cặp nice 5 và 10 được lập lịch y hệt cặp −5 và 0?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Phiếu (vé) cho biết điều gì về một chương trình?</p></li>
+      <li><p>Vì sao bốc thăm có thể chia "lệch" khi chương trình chỉ chạy một lúc ngắn?</p></li>
+      <li><p>Cho mượn phiếu giúp ích gì khi nhờ người khác làm hộ việc?</p></li>
+      <li><p>Trong trò "đi theo bước", vì sao người bước ngắn lại được đi nhiều lần hơn?</p></li>
+      <li><p>Khi một chương trình ngủ dậy, vì sao Linux không cho nó chạy bù hết thời gian đã ngủ?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>How does a proportional-share scheduler's goal differ from SJF's or MLFQ's? What does a ticket represent?</p></li>
+      <li><p>With A 100, B 50, C 250 tickets and winner 300, trace the loop in Figure 9.1. Who wins if the winner is 120?</p></li>
+      <li><p>How is the metric U defined, and why does U approach 1 as the run time R grows?</p></li>
+      <li><p>Compute strides for jobs with 100, 50 and 250 tickets (dividing 10,000) and trace pass values until they are equal. Why does the lottery still have an advantage over stride?</p></li>
+      <li><p>With <code>sched_latency</code> at 48 ms, what slice do ten processes get, and why? How do two jobs at nice −5 and 0 split the CPU?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Chia sẻ theo tỷ lệ bắt đầu từ một ý đơn giản: <span class="closing-accent">vé biểu diễn phần chia</span>. Xổ số dùng ngẫu nhiên một cách khéo léo để đạt tỷ lệ ấy, stride đạt nó <span class="closing-accent">một cách tất định</span>, còn CFS — bộ lập lịch "thật" duy nhất trong chương — giống <span class="closing-accent">round-robin có trọng số với lát thời gian động</span>, được xây để co giãn dưới tải. Không bộ lập lịch nào là thuốc chữa bách bệnh.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Phát phiếu cho mỗi chương trình, rồi chia CPU theo phiếu: <span class="closing-accent">bốc thăm</span>, <span class="closing-accent">đi theo bước</span>, hoặc <span class="closing-accent">ghi sổ ai chạy ít nhất</span> như Linux. <b>Nhớ nhé: phiếu nói "bao nhiêu", còn bộ lập lịch lo "bằng cách nào".</b></p>
+    <p class="en-only" lang="en">Proportional share starts from one simple idea: <span class="closing-accent">tickets represent your share</span>. The lottery uses randomness cleverly to reach that share, stride reaches it <span class="closing-accent">deterministically</span>, and CFS — the only "real" scheduler in the chapter — is <span class="closing-accent">a bit like weighted round-robin with dynamic time slices</span>, built to scale under load. No scheduler is a panacea.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-8-scheduling-the-multi-level-feedback-queue.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 8 · Lập lịch: Hàng đợi phản hồi đa mức (MLFQ)</span>
+    <span class="nav-title en-only" lang="en">Chapter 8 · Scheduling: The Multi-Level Feedback Queue</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-10-multiprocessor-scheduling-advanced.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 10 · Lập lịch đa bộ xử lý (nâng cao)</span>
+    <span class="nav-title en-only" lang="en">Chapter 10 · Multiprocessor Scheduling (Advanced)</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 9, “Scheduling: Proportional Share”; bản PDF từng chương được tác giả phát hành miễn phí.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 9, “Scheduling: Proportional Share”; the authors publish each chapter as a free PDF.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này — kể cả việc gom chương thành ba cụm khái niệm; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own — including the grouping of the chapter into three concept clusters; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (2018), ch. 9 “Scheduling: Proportional Share” (14 pp.). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-lottery.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-lottery.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Same chapter, online PDF Version 1.20 (© 2008–26) — source of the version differences noted in deep-only blocks (fairness metric F, “Stride Scheduling” heading, EEVDF paragraph, “for many years, it was”). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-lottery.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-lottery.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Carl A. Waldspurger &amp; William E. Weihl, “Lottery Scheduling: Flexible Proportional-Share Resource Management”, OSDI ’94 (USENIX), November 1994 — abstract page. — <a href="https://www.usenix.org/conference/osdi-94/lottery-scheduling-flexible-proportional-share-resource-management" target="_blank" rel="noopener noreferrer">usenix.org/conference/osdi-94/lottery-scheduling-…</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“CFS Scheduler”, The Linux Kernel documentation (ideal multi-tasking CPU, vruntime-keyed rbtree, min_vruntime; merged in Linux 2.6.23). — <a href="https://docs.kernel.org/scheduler/sched-design-CFS.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/scheduler/sched-design-CFS.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“EEVDF Scheduler”, The Linux Kernel documentation (transition to EEVDF beginning in Linux 6.6). — <a href="https://docs.kernel.org/scheduler/sched-eevdf.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/scheduler/sched-eevdf.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“Operating Systems: Three Easy Pieces” — the authors' official book page with free per-chapter PDFs. — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-8-scheduling-the-multi-level-feedback-queue.html">chapter 8</a>
+      <a href="chapter-10-multiprocessor-scheduling-advanced.html">chapter 10</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

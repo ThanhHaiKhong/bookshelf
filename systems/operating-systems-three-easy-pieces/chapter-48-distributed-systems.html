@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 48 · Hệ phân tán — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 48 “Distributed Systems” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): lỗi là chuyện thường ngày, mạng không đáng tin, UDP và checksum, ack và timeout/retry, bộ đếm thứ tự, vì sao DSM thất bại, RPC với stub và runtime, và lập luận đầu-cuối. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.48";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 48 · Distributed Systems</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 48 · Hệ phân tán</span>
+      <span class="en-only" lang="en">Chapter 48 · Distributed Systems</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Hệ phân tán: dựng một hệ thống chạy tốt từ những bộ phận thỉnh thoảng hỏng</span>
+      <span class="easy-only">Nhiều máy hay hỏng ghép lại thành một dịch vụ gần như không bao giờ hỏng</span>
+      <span class="en-only" lang="en">Distributed systems: building a working whole out of parts that fail</span>
+    </h1>
+
+    <p class="standard-copy">Chương này mở phần "phân tán" ở cuối mảng lưu trữ bền vững của <i>Operating Systems: Three Easy Pieces</i>. Hai tác giả nhắc rằng mỗi lần ta vào Google hay Facebook, phía sau là một tập hợp lớn (hàng nghìn) máy cùng phối hợp. Thách thức chính mà chương chọn để tập trung là <b>lỗi</b> (<span lang="en">failure</span>): máy, đĩa, mạng và phần mềm đều thỉnh thoảng hỏng, vậy mà người dùng muốn dịch vụ trông như không bao giờ hỏng.<span class="cite"><a href="#ref-1">1</a></span> Để bước vào bài toán ấy, chương chỉ bàn một chủ đề nền tảng nhất: <b>giao tiếp</b> giữa các máy, từ thông điệp thô tới lời gọi thủ tục từ xa (<span lang="en">RPC</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một đội giao hàng có cả nghìn người. Mỗi ngày luôn có vài người ốm, vài chiếc xe hỏng, vài cuộc gọi bị rớt. Vậy mà khách hàng vẫn nhận được hàng đều đặn, vì cả đội biết cách bù cho nhau. Hệ phân tán cũng thế: nhiều máy, máy nào cũng có lúc hỏng, nhưng cả hệ thống vẫn chạy. Muốn bù cho nhau thì trước hết các máy phải nói chuyện được với nhau, dù đường dây không đáng tin. <b>Nhớ nhé: chương này học cách các máy nhắn tin cho nhau khi tin nhắn có thể bị thất lạc.</b></p>
+    <p class="en-only" lang="en">This chapter opens the "distribution" chapters at the end of the persistence part of <i>Operating Systems: Three Easy Pieces</i>. The authors point out that whenever you use Google or Facebook, behind the scenes a large collection (thousands) of machines cooperate. The challenge the chapter chooses to focus on is <b>failure</b>: machines, disks, networks, and software all fail from time to time, yet we want the service to appear to clients as if it never fails.<span class="cite"><a href="#ref-1">1</a></span> To enter that problem, the chapter covers only its most basic new ingredient: <b>communication</b> between machines, from raw messages up to the remote procedure call (RPC).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Ghi chú phiên bản: trang này đi theo bản in v1.00 (2018). Bản PDF từng chương hiện trên trang tác giả là v1.10 và có vài chỗ sửa nhỏ không đổi nội dung: "underly" thành "underlie"; chú thích hình 48.1 và 48.2 ghi thêm tên tệp mã (<code>client.c</code>, <code>server.c</code>, <code>udp.c</code>); ví dụ tên máy đổi từ <code>machine.cs.wisc.edu</code> thành <code>cs.wisc.edu</code>; tên biến trong thư viện UDP chuyển sang kiểu <code>host_entry</code>, <code>in_addr</code>; và câu "bài báo RPC xuất sắc của Birrell và Nelson" rút gọn thành "bài báo của Birrell và Nelson".<span class="cite"><a href="#ref-1">1</a></span> Không có lập luận hay con số nào khác giữa hai bản.</span><span class="en-only" lang="en">Version note: this page follows the v1.00 print edition (2018). The per-chapter PDF now on the authors' site is v1.10, with small edits that change no substance: "underly" becomes "underlie"; the captions of Figures 48.1 and 48.2 add the code file names (<code>client.c</code>, <code>server.c</code>, <code>udp.c</code>); the sample host changes from <code>machine.cs.wisc.edu</code> to <code>cs.wisc.edu</code>; the UDP library's variables switch to names like <code>host_entry</code> and <code>in_addr</code>; and "Birrell and Nelson's excellent RPC paper" is shortened to "Birrell and Nelson's paper".<span class="cite"><a href="#ref-1">1</a></span> No argument or figure differs between the two.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> lỗi trong hệ phân tán là chuyện thường ngày, nhưng cũng là cơ hội. Một máy hỏng không có nghĩa cả hệ thống phải hỏng, và bằng cách gom nhiều máy lại ta có thể dựng một hệ thống hiếm khi hỏng dù từng bộ phận hỏng đều đặn.<span class="cite"><a href="#ref-1">1</a></span> Nền móng của nó là giao tiếp: coi mạng là <b>không đáng tin</b>, rồi dựng độ tin cậy lên trên bằng xác nhận, hết giờ và đánh số, và gói tất cả sau một trừu tượng quen thuộc là <b>RPC</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> máy nào cũng có lúc hỏng, đường truyền nào cũng có lúc rớt tin. Nhưng nếu các máy biết hỏi lại "nhận được chưa?", biết gửi lại khi không ai trả lời, và biết đánh số từng tin nhắn, thì cả hệ thống vẫn đáng tin. <b>Nhớ nhé: từ những mảnh không hoàn hảo vẫn ghép được một tổng thể đáng tin.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> failure in a distributed system is routine, but it is also an opportunity. One machine failing does not mean the whole system must fail; by collecting many machines we can build a system that rarely fails even though its components fail regularly.<span class="cite"><a href="#ref-1">1</a></span> Its foundation is communication: treat the network as <b>unreliable</b>, build reliability on top with acknowledgments, timeouts and sequence numbers, and package it all behind a familiar abstraction, <b>RPC</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: ở giữa là bài toán dựng hệ thống chạy được khi bộ phận hỏng; ba nút quanh nó là mạng không tin cậy (UDP, mất gói), lớp tin cậy (ack, timeout/retry, số thứ tự) và trừu tượng RPC (stub, thư viện runtime). Diagram: at the centre, building systems that work when components fail; three nodes around it are the unreliable network (UDP, packet loss), the reliable layer (ack, timeout/retry, sequence numbers), and the RPC abstraction (stubs, run-time library).">
+    <div class="core">
+      <b>failure → reliable whole</b>
+      <small class="standard-copy">Dựng hệ thống chạy được khi các bộ phận hỏng</small>
+      <small class="easy-only">Nhiều mảnh hay hỏng, ghép thành một khối đáng tin</small>
+      <small class="en-only" lang="en">Build systems that work when components fail</small>
+    </div>
+
+    <div class="node">
+      <b>unreliable network</b>
+      <small class="standard-copy">Gói tin bị mất hoặc hỏng; UDP để ứng dụng tự lo</small>
+      <small class="easy-only">Tin nhắn có thể thất lạc dọc đường</small>
+      <small class="en-only" lang="en">Packets get lost or corrupted; UDP leaves it to the app</small>
+    </div>
+
+    <div class="node">
+      <b>ack · timeout · seq</b>
+      <small class="standard-copy">Xác nhận, hết giờ thì gửi lại, đánh số để bỏ bản trùng</small>
+      <small class="easy-only">Hỏi "nhận chưa?", gửi lại, đánh số từng tin</small>
+      <small class="en-only" lang="en">Acknowledge, retry on timeout, number to drop duplicates</small>
+    </div>
+
+    <div class="node">
+      <b>RPC</b>
+      <small class="standard-copy">Gọi hàm trên máy khác như gọi hàm cục bộ: stub + runtime</small>
+      <small class="easy-only">Nhờ máy khác làm việc như gọi một hàm bình thường</small>
+      <small class="en-only" lang="en">Call a function on another machine like a local one: stubs + runtime</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#mang-khong-tin-cay">
+    <span>01</span>
+    <b class="standard-copy">Mạng vốn không đáng tin: mất gói, UDP và checksum</b>
+    <b class="easy-only">Vì sao tin nhắn có thể thất lạc</b>
+    <b class="en-only" lang="en">The network is unreliable: packet loss, UDP, and checksums</b>
+  </a>
+  <a href="#lop-tin-cay">
+    <span>02</span>
+    <b class="standard-copy">Dựng độ tin cậy: ack, timeout/retry, bộ đếm thứ tự</b>
+    <b class="easy-only">Hỏi lại, gửi lại, đánh số</b>
+    <b class="en-only" lang="en">Building reliability: acks, timeout/retry, sequence counters</b>
+  </a>
+  <a href="#rpc">
+    <span>03</span>
+    <b class="standard-copy">Trừu tượng giao tiếp: vì sao DSM thất bại và RPC thắng</b>
+    <b class="easy-only">Gọi hàm trên máy khác</b>
+    <b class="en-only" lang="en">Communication abstractions: why DSM failed and RPC won</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="mang-khong-tin-cay" aria-labelledby="mang-khong-tin-cay-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="mang-khong-tin-cay-title">
+      <span class="standard-copy">Mạng vốn không đáng tin: mất gói là chuyện nền tảng, không phải sự cố</span>
+      <span class="easy-only">Tin nhắn giữa các máy có thể bị rơi mất dọc đường</span>
+      <span class="en-only" lang="en">The network is unreliable: packet loss is fundamental, not an accident</span>
+    </h2>
+    <p class="standard-copy">Sách đặt nguyên lý lên trước tiên: giao tiếp, về bản chất, là không đáng tin. Dù trên Internet diện rộng hay một mạng cục bộ tốc độ cao như <span lang="en">Infiniband</span>, gói tin vẫn thường xuyên bị mất, bị hỏng, hoặc không tới nơi.<span class="cite"><a href="#ref-1">1</a></span> Bên cạnh lỗi, chương cũng điểm qua hai mối lo khác của hệ phân tán: <b>hiệu năng</b> (giảm số thông điệp, giữ độ trễ thấp và băng thông cao) và <b>bảo mật</b> (bên kia có đúng là người nó nói không, và bên thứ ba có nghe lén hay sửa được không), nhưng chỉ đi sâu vào giao tiếp và lỗi.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Gửi tin giữa hai máy giống như gửi thư qua một bưu điện bận rộn. Thường thì thư tới nơi, nhưng thỉnh thoảng thư bị rách, bị lạc, hoặc bưu điện quá tải nên vứt bớt. Đừng coi đó là chuyện hiếm: hãy thiết kế như thể nó sẽ xảy ra. <b>Nhớ nhé: cứ coi đường truyền là không đáng tin.</b></p>
+    <p class="en-only" lang="en">The book puts the principle first: communication is fundamentally unreliable. Whether in the wide-area Internet or a high-speed local network such as Infiniband, packets are regularly lost, corrupted, or otherwise fail to arrive.<span class="cite"><a href="#ref-1">1</a></span> Besides failure, the chapter briefly names two other concerns of distributed systems, <b>performance</b> (fewer messages, low latency, high bandwidth) and <b>security</b> (is the remote party who it claims to be, and can third parties monitor or alter the exchange?), but goes deep only on communication and failure.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Mất gói</b> (<span lang="en">packet loss</span>): một gói tin không tới được đích, vì bit bị lật trên đường truyền, vì một liên kết, bộ định tuyến hay máy đích hỏng, hoặc (cơ bản nhất) vì không còn bộ đệm để chứa nó. <b>Lớp giao tiếp không tin cậy</b>: một lớp chỉ cố gắng gửi, không bảo đảm gói tới nơi và không báo cho bên gửi khi gói bị mất; UDP là ví dụ điển hình.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> "Mất gói" là tin nhắn rơi mất giữa đường. "Không tin cậy" là kiểu gửi "gửi rồi thì thôi": không ai báo lại cho bạn nếu tin nhắn không tới. <b>Nhớ nhé: gửi đi không có nghĩa là tới nơi.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Packet loss</b>: a packet fails to reach its destination, because bits flip in transit, because a link, router or the remote host is broken, or (most fundamentally) because there is no buffer space to hold it. <b>Unreliable communication layer</b>: a layer that only tries to send, guarantees no delivery, and does not tell the sender when a packet is lost; UDP is the canonical example.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">nguyên nhân mất gói<br>&nbsp;&nbsp;· bit bị lật (điện, nhiễu)<br>&nbsp;&nbsp;· liên kết / router / máy hỏng<br>&nbsp;&nbsp;· <b>hết bộ đệm</b> ← cơ bản nhất<br>&nbsp;&nbsp;&nbsp;&nbsp;(kể cả khi mọi thứ đều chạy)<br><br>⇒ mất gói là <b>nền tảng</b><br>⇒ hỏi: xử lý nó thế nào?</p>
+      <p class="easy-only">thư rách · bưu cục đóng cửa<br>· bưu cục quá đầy, vứt bớt<br><br>⇒ thư có thể không tới<br>⇒ phải tính trước</p>
+      <p class="en-only" lang="en">causes of packet loss<br>&nbsp;&nbsp;· bits flipped (electrical, noise)<br>&nbsp;&nbsp;· link / router / host broken<br>&nbsp;&nbsp;· <b>no buffer space</b> ← most basic<br>&nbsp;&nbsp;&nbsp;&nbsp;(even when all is working)<br><br>⇒ loss is <b>fundamental</b><br>⇒ question: how to deal with it?</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">packet loss</span>
+      <h3>
+        <span class="standard-copy">Mất gói: kể cả khi không có gì hỏng</span>
+        <span class="easy-only">Bưu cục quá đầy thì phải vứt bớt thư</span>
+        <span class="en-only" lang="en">Packet loss: even when nothing is broken</span>
+      </h3>
+      <p class="standard-copy">Điểm tinh tế của sách là nguyên nhân <i>cơ bản nhất</i> không phải phần cứng hỏng. Giả sử mọi liên kết đều tốt và mọi bộ chuyển mạch, bộ định tuyến, máy đầu cuối đều chạy đúng, gói vẫn có thể mất. Một gói tới bộ định tuyến phải được đặt vào bộ nhớ trong đó; nếu quá nhiều gói tới cùng lúc, bộ nhớ không chứa hết, và lựa chọn duy nhất là bỏ đi một số gói. Máy đầu cuối cũng vậy: gửi dồn dập nhiều thông điệp tới một máy thì tài nguyên của nó dễ bị quá tải.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một quầy bưu điện chỉ có một cái giỏ đựng thư. Nếu cùng lúc có quá nhiều thư đổ tới, giỏ đầy, thư mới tới chỉ còn cách bị bỏ ra ngoài. Không ai làm sai cả, chỉ là quá đông. <b>Nhớ nhé: mạng tốt đến đâu thì quá tải vẫn làm rơi gói.</b></p>
+      <p class="en-only" lang="en">The book's subtle point is that the <i>most fundamental</i> cause is not broken hardware. Suppose every link works and every switch, router and end host is up; packets can still be lost. A packet arriving at a router must be placed in memory there; if too many arrive at once, memory cannot hold them all, and the only choice is to drop some. End hosts behave the same way: send a flood of messages to one machine and its resources are easily overwhelmed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Cuộc gọi video bị giật hay méo hình trong giờ cao điểm: không phải đường truyền đứt, mà là các gói tin bị dồn ứ và rơi rớt ở đâu đó trên đường.</span>
+        <span class="easy-only">Khi mạng ở nhà đông người dùng cùng lúc, video bắt đầu giật.</span>
+        <span class="en-only" lang="en">A video call that stutters at peak hours: the line is not cut; packets are piling up and being dropped somewhere along the path.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">UDP/IP</span>
+      <h3>
+        <span class="standard-copy">UDP: lớp không tin cậy, và có lúc đó là lựa chọn đúng</span>
+        <span class="easy-only">UDP: gửi rồi thì thôi</span>
+        <span class="en-only" lang="en">UDP: an unreliable layer, and sometimes the right choice</span>
+      </h3>
+      <p class="standard-copy">Cách xử lý đơn giản nhất là: không xử lý. Vì có những ứng dụng tự biết cách đối phó với mất gói, đôi khi nên để chúng dùng một lớp nhắn tin không tin cậy; sách gọi đây là một ví dụ của lập luận đầu-cuối (<span lang="en">end-to-end argument</span>).<span class="cite"><a href="#ref-1">1</a></span> UDP là ví dụ tiêu biểu: tiến trình dùng <span lang="en">sockets API</span> để mở một điểm giao tiếp, rồi các tiến trình khác gửi <span lang="en">datagram</span> (thông điệp kích thước cố định, có giới hạn tối đa) tới đó. Hình 48.1 và 48.2 của sách cho một <span lang="en">client</span> gửi "hello world" và một <span lang="en">server</span> đáp "goodbye world", chỉ với vài chục dòng C.<span class="cite"><a href="#ref-1">1</a></span> Nếu gói bị mất, bên gửi không bao giờ được báo.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">UDP giống thả một tấm bưu thiếp vào hòm thư: nhanh, rẻ, nhưng không có biên nhận. Nếu bưu thiếp lạc, bạn sẽ không biết. Với vài việc (như gọi video, chậm một chút còn tệ hơn mất một khung hình) thì vậy là đủ. <b>Nhớ nhé: UDP không hứa sẽ giao tới, và cũng không báo khi giao hỏng.</b></p>
+      <p class="en-only" lang="en">The simplest way to deal with loss is not to deal with it. Because some applications know how to cope with packet loss, it is sometimes useful to let them use a basic unreliable messaging layer; the book calls this an example of the end-to-end argument.<span class="cite"><a href="#ref-1">1</a></span> UDP is the standard example: a process uses the sockets API to create a communication endpoint, and processes elsewhere send it datagrams (fixed-sized messages up to some maximum size). The book's Figures 48.1 and 48.2 give a client that sends "hello world" and a server that replies "goodbye world", in a few dozen lines of C.<span class="cite"><a href="#ref-1">1</a></span> If a packet is lost, the sender is never informed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả UDP (RFC 768) nói thẳng rằng giao thức này hướng giao dịch, và việc giao tới nơi cũng như chống trùng lặp <i>không</i> được bảo đảm.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Nhiều trò chơi trực tuyến và cuộc gọi thoại qua mạng chọn kiểu gửi nhanh, chấp nhận thất lạc, như UDP.</span>
+        <span class="en-only" lang="en">The UDP specification (RFC 768) states outright that the protocol is transaction-oriented and that delivery and duplicate protection are <i>not</i> guaranteed.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bốn hàm trong thư viện UDP của sách</span><span class="en-only" lang="en">The four functions of the book's UDP library</span></h4>
+          <p><span class="vi-only">Hình 48.2 gói <span lang="en">sockets API</span> thành bốn hàm: <code>UDP_Open()</code> tạo socket kiểu <code>SOCK_DGRAM</code> và <code>bind()</code> vào một cổng; <code>UDP_FillSockAddr()</code> tra tên máy bằng <code>gethostbyname()</code> và điền địa chỉ; <code>UDP_Write()</code> gọi <code>sendto()</code>; <code>UDP_Read()</code> gọi <code>recvfrom()</code>.<span class="cite"><a href="#ref-1">1</a></span> Trong ví dụ, server nghe ở cổng 10000 còn client mở cổng 20000. Sách nói chỉ với chừng ấy mã là "bạn đã có đủ để bắt đầu xây hệ phân tán".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Figure 48.2 wraps the sockets API in four functions: <code>UDP_Open()</code> creates a <code>SOCK_DGRAM</code> socket and <code>bind()</code>s it to a port; <code>UDP_FillSockAddr()</code> looks up a host with <code>gethostbyname()</code> and fills in the address; <code>UDP_Write()</code> calls <code>sendto()</code>; <code>UDP_Read()</code> calls <code>recvfrom()</code>.<span class="cite"><a href="#ref-1">1</a></span> In the example the server listens on port 10000 and the client opens port 20000. The book says that with this small amount of code "you have all you need to begin building distributed systems".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Không tin cậy không có nghĩa là không phòng gì</span><span class="en-only" lang="en">Unreliable is not unguarded</span></h4>
+          <p><span class="vi-only">Sách lưu ý UDP vẫn có một checksum để phát hiện một số dạng hỏng gói.<span class="cite"><a href="#ref-1">1</a></span> RFC 768 mô tả checksum ấy là phần bù một của tổng bù một trên một "tiêu đề giả" lấy từ IP, tiêu đề UDP và dữ liệu.<span class="cite"><a href="#ref-4">4</a></span> Tức là UDP <i>phát hiện</i> gói hỏng, nhưng không <i>khôi phục</i> gói mất.</span><span class="en-only" lang="en">The book notes that UDP still carries a checksum to detect some forms of packet corruption.<span class="cite"><a href="#ref-1">1</a></span> RFC 768 defines it as the one's complement of the one's complement sum over a pseudo-header drawn from IP, the UDP header, and the data.<span class="cite"><a href="#ref-4">4</a></span> So UDP <i>detects</i> corruption, but does not <i>recover</i> lost packets.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">checksum</span>
+      <h3>
+        <span class="standard-copy">Checksum: con số tóm tắt để phát hiện dữ liệu bị hỏng</span>
+        <span class="easy-only">Checksum: đếm lại số món trong hộp</span>
+        <span class="en-only" lang="en">Checksum: a summary number that exposes corruption</span>
+      </h3>
+      <p class="standard-copy">Mẹo của sách: trước khi gửi, tính một checksum trên các byte của thông điệp, gửi cả thông điệp lẫn checksum; bên nhận tính lại và so sánh. Khớp thì có thể yên tâm phần nào rằng dữ liệu không hỏng trên đường.<span class="cite"><a href="#ref-1">1</a></span> Checksum đơn giản nhất là cộng các byte lại; phức tạp hơn có CRC, Fletcher và nhiều loại khác. Hai tiêu chí để đánh giá là <b>hiệu quả phát hiện</b> (dữ liệu đổi thì checksum có đổi không) và <b>chi phí tính</b>, và tiếc là hai thứ này thường mâu thuẫn nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn gửi một hộp bánh kèm tờ giấy ghi "trong hộp có 12 cái". Người nhận đếm lại: đủ 12 thì yên tâm, thiếu thì biết hộp đã bị đụng vào. Checksum là "tờ giấy" như vậy cho dữ liệu. <b>Nhớ nhé: checksum giúp phát hiện hỏng, không tự sửa được hỏng.</b></p>
+      <p class="en-only" lang="en">The book's tip: before sending, compute a checksum over the message bytes and send both message and checksum; the receiver recomputes and compares. If they match, it can feel some assurance the data was not corrupted in transit.<span class="cite"><a href="#ref-1">1</a></span> The simplest checksum is addition of the bytes; more sophisticated ones include CRCs, the Fletcher checksum and many others. They are judged on <b>effectiveness</b> (does a change in the data change the checksum?) and <b>cost to compute</b>, and unfortunately the two are often at odds.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một trang tải phần mềm đăng kèm chuỗi băm để bạn tự kiểm tra tệp vừa tải: đó là cùng ý tưởng, được đẩy ra tận người dùng.</span>
+        <span class="easy-only">Khi bạn tải một tệp lớn và trình tải báo "tệp bị hỏng, hãy tải lại".</span>
+        <span class="en-only" lang="en">When a download page publishes a hash so you can verify the file you fetched: the same idea, pushed all the way out to the user.</span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">UDP để ứng dụng tự lo chuyện mất gói. Nhưng sách nhận xét rằng nhiều ứng dụng chỉ muốn gửi dữ liệu tới nơi mà không phải bận tâm. Vì vậy ta cần thêm một thứ nữa: <b>giao tiếp tin cậy</b> dựng trên một mạng không tin cậy.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Gửi bưu thiếp thì nhanh, nhưng nhiều khi ta cần chắc chắn thư đã tới. Vậy phải nghĩ ra cách để "đường truyền hay rơi" trở thành "đường truyền đáng tin". <b>Nhớ nhé: phần tiếp theo là ba mẹo để làm điều đó.</b></p>
+    <p class="en-only" lang="en">UDP leaves loss to the application. But, the book observes, many applications simply want to send data and not worry about loss, so we need more: <b>reliable communication</b> on top of an unreliable network.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="lop-tin-cay" aria-labelledby="lop-tin-cay-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="lop-tin-cay-title">
+      <span class="standard-copy">Dựng độ tin cậy: xác nhận, hết giờ thì gửi lại, và đánh số để giao đúng một lần</span>
+      <span class="easy-only">Hỏi "nhận chưa?", gửi lại khi im lặng, và đánh số từng tin</span>
+      <span class="en-only" lang="en">Building reliability: acknowledge, retry on timeout, and number messages for exactly-once delivery</span>
+    </h2>
+    <p class="standard-copy">Câu hỏi đầu tiên của lớp tin cậy rất mộc mạc: làm sao bên gửi biết bên nhận đã thật sự nhận được thông điệp?<span class="cite"><a href="#ref-1">1</a></span> Sách xây câu trả lời từng bước: thêm <b>xác nhận</b>, rồi thấy nó chưa đủ khi thông điệp mất nên thêm <b>hết giờ/gửi lại</b>, rồi thấy gửi lại gây <b>trùng lặp</b> khi chính lời xác nhận bị mất nên thêm <b>bộ đếm thứ tự</b>. Mỗi mẹo vá lỗ hổng mà mẹo trước để lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Khi bạn nhắn cho bạn mình "mai 7 giờ nhé", làm sao biết bạn ấy đã đọc? Bạn chờ một chữ "ok". Không thấy "ok" thì nhắn lại. Nhưng nếu bạn ấy đã đọc mà chữ "ok" bị lạc, bạn ấy sẽ nhận hai tin giống nhau. Phải có cách nhận ra tin trùng. <b>Nhớ nhé: mỗi mẹo sinh ra để vá lỗ hổng của mẹo trước.</b></p>
+    <p class="en-only" lang="en">The first question of a reliable layer is plain: how does the sender know the receiver actually got the message?<span class="cite"><a href="#ref-1">1</a></span> The book builds the answer step by step: add <b>acknowledgments</b>; see that this is not enough when a message is lost, so add <b>timeout/retry</b>; see that retrying causes <b>duplicates</b> when the ack itself is lost, so add a <b>sequence counter</b>. Each technique patches the hole the previous one left.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Xác nhận</b> (<span lang="en">acknowledgment, ack</span>): thông điệp ngắn bên nhận gửi lại để báo đã nhận. <b>Hết giờ/gửi lại</b> (<span lang="en">timeout/retry</span>): bên gửi giữ một bản sao, đặt đồng hồ, và nếu hết giờ mà chưa có ack thì coi như mất và gửi lại. <b>Ngữ nghĩa đúng một lần</b> (<span lang="en">exactly-once</span>): mỗi thông điệp được bên nhận chuyển lên ứng dụng đúng một lần, dù nó có thể đến nhiều lần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> "Ack" là chữ "ok, nhận rồi". "Timeout/retry" là "chờ một lúc không thấy ok thì gửi lại". "Đúng một lần" là dù tin đến hai lần, người nhận cũng chỉ làm theo một lần. <b>Nhớ nhé: nhận nhiều lần không sao, miễn là chỉ xử lý một lần.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Acknowledgment (ack)</b>: a short message the receiver sends back to confirm receipt. <b>Timeout/retry</b>: the sender keeps a copy, sets a timer, and if no ack arrives in time concludes the message was lost and sends it again. <b>Exactly-once semantics</b>: each message is passed up to the receiving application exactly once, even if it arrives more than once.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">gửi N (giữ bản sao, đặt đồng hồ)<br>&nbsp;&nbsp;├ nhận ack → xoá bản sao, tắt đồng hồ<br>&nbsp;&nbsp;└ hết giờ → gửi lại N<br><br>bên nhận, bộ đếm = c:<br>&nbsp;&nbsp;N = c → ack + chuyển lên + c := c+1<br>&nbsp;&nbsp;N &lt; c → ack, <b>không</b> chuyển lên<br><br>⇒ không mất, không trùng</p>
+      <p class="easy-only">nhắn tin số 5, chờ "ok"<br>không thấy "ok" → nhắn lại số 5<br><br>người nhận:<br>&nbsp;&nbsp;số 5 lần đầu → làm theo<br>&nbsp;&nbsp;số 5 lần nữa → chỉ nói "ok"</p>
+      <p class="en-only" lang="en">send N (keep copy, set timer)<br>&nbsp;&nbsp;├ ack arrives → delete copy, timer off<br>&nbsp;&nbsp;└ timer fires → resend N<br><br>receiver, counter = c:<br>&nbsp;&nbsp;N = c → ack + pass up + c := c+1<br>&nbsp;&nbsp;N &lt; c → ack, do <b>not</b> pass up<br><br>⇒ no loss, no duplicates</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">ack + timeout/retry</span>
+      <h3>
+        <span class="standard-copy">Xác nhận và hết giờ/gửi lại: im lặng được hiểu là mất</span>
+        <span class="easy-only">Không thấy "ok" thì gửi lại</span>
+        <span class="en-only" lang="en">Ack and timeout/retry: silence is read as loss</span>
+      </h3>
+      <p class="standard-copy">Ack trả lời câu "đã nhận chưa?", nhưng chỉ khi nó tới. Nếu bên gửi không nhận được ack thì sao? Sách thêm cơ chế <b>hết giờ</b>: khi gửi, bên gửi đặt một đồng hồ; hết thời gian mà vẫn chưa có ack thì kết luận thông điệp đã mất và <b>gửi lại</b> đúng thông điệp đó. Để làm được, bên gửi phải giữ một bản sao thông điệp cho tới khi được xác nhận (hình 48.4).<span class="cite"><a href="#ref-1">1</a></span> Sách đùa rằng việc ghép hai thứ này lại được gọi là <span lang="en">timeout/retry</span>, "dân mạng đúng là một đám thông minh, phải không?".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn gọi đồ ăn qua điện thoại và chờ cửa hàng nói "đã nhận đơn". Chờ mãi không thấy, bạn gọi lại và đọc lại đúng đơn cũ. Muốn đọc lại được thì bạn phải còn giữ tờ ghi đơn. <b>Nhớ nhé: chưa có xác nhận thì đừng vứt bản sao.</b></p>
+      <p class="en-only" lang="en">An ack answers "did you get it?", but only if it arrives. What if the sender gets no ack? The book adds a <b>timeout</b>: on sending, the sender sets a timer; if it fires before any ack arrives, the sender concludes the message was lost and <b>retries</b> the very same message. For that to work, the sender must keep a copy of the message until it is acknowledged (Figure 48.4).<span class="cite"><a href="#ref-1">1</a></span> The book quips that the combination has led some to call the approach timeout/retry: "pretty clever crowd, those networking types, no?"<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ứng dụng nhắn tin hiện một dấu tích khi máy chủ đã nhận tin, và tự gửi lại khi bạn có sóng trở lại.</span>
+        <span class="easy-only">Tin nhắn hiện chữ "đang gửi…" rồi mới thành "đã gửi".</span>
+        <span class="en-only" lang="en">A messaging app shows a tick once the server has your message, and resends it on its own when your signal comes back.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">sequence counter</span>
+      <h3>
+        <span class="standard-copy">Bộ đếm thứ tự: khi chính lời xác nhận bị mất</span>
+        <span class="easy-only">Đánh số tin nhắn để nhận ra tin trùng</span>
+        <span class="en-only" lang="en">Sequence counter: when the ack itself is lost</span>
+      </h3>
+      <p class="standard-copy">Hình 48.5 cho thấy chỗ yếu của <span lang="en">timeout/retry</span>: nếu thông điệp tới nơi nhưng <i>ack</i> bị mất, bên gửi thấy y hệt trường hợp trước và gửi lại, còn bên nhận thì nhận cùng một thông điệp hai lần. Tưởng tượng một tệp đang tải về mà có gói bị lặp bên trong. Vì thế lớp tin cậy thường còn muốn mỗi thông điệp được nhận <b>đúng một lần</b>.<span class="cite"><a href="#ref-1">1</a></span> Cách hiển nhiên là gắn ID duy nhất cho mỗi thông điệp và nhớ mọi ID đã thấy, nhưng việc đó cần bộ nhớ không giới hạn. Cách rẻ hơn là <b>bộ đếm thứ tự</b>: hai bên thống nhất giá trị đầu (ví dụ 1); bên gửi kèm giá trị đếm N vào thông điệp rồi tăng lên N+1; bên nhận chỉ chuyển thông điệp lên ứng dụng khi ID khớp bộ đếm của mình, còn nếu thấy N trong khi bộ đếm đã là N+1 thì chỉ gửi ack mà không chuyển lên.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi tin nhắn bạn gửi được đánh số: 1, 2, 3… Người nhận nhớ "tin tiếp theo mình chờ là số 4". Nếu lại thấy tin số 3, họ biết là tin cũ gửi lại, nên chỉ trả lời "ok" chứ không làm lại việc lần nữa. <b>Nhớ nhé: chỉ cần nhớ một con số là đủ để chặn tin trùng.</b></p>
+      <p class="en-only" lang="en">Figure 48.5 shows the weakness of timeout/retry: if the message arrives but the <i>ack</i> is lost, the sender sees exactly the same situation and retries, while the receiver gets the same message twice. Imagine a file download with repeated packets inside it. So a reliable layer usually also wants each message received <b>exactly once</b>.<span class="cite"><a href="#ref-1">1</a></span> The obvious fix, a unique ID per message and a record of every ID ever seen, needs unbounded memory. The cheaper fix is a <b>sequence counter</b>: both sides agree on a start value (say 1); the sender attaches the current value N to the message and then increments to N+1; the receiver passes a message up only if its ID matches the receiver's counter, and if it sees N while its counter is already N+1, it acks without passing the message up.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lớp tin cậy được dùng nhiều nhất là TCP. Sách nói TCP tinh vi hơn nhiều so với phần mô tả ở đây: có cơ chế xử lý tắc nghẽn mạng, cho phép nhiều yêu cầu đang bay cùng lúc, và hàng trăm tinh chỉnh khác.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi bạn mở một trang web, TCP đang lặng lẽ đánh số và gửi lại các gói cho bạn.</span>
+        <span class="en-only" lang="en">The most widely used reliable layer is TCP. The book says TCP is far more sophisticated than what is described here, with machinery for network congestion, multiple outstanding requests, and hundreds of other small tweaks.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao một con số là đủ</span><span class="en-only" lang="en">Why one number is enough</span></h4>
+          <p><span class="vi-only">Trong mô hình của sách, bên gửi chỉ gửi thông điệp tiếp theo sau khi thông điệp trước đã được ack. Vì vậy bên nhận chỉ cần phân biệt "thông điệp mới mình đang chờ" (ID = bộ đếm) với "bản cũ được gửi lại" (ID nhỏ hơn bộ đếm). Trạng thái cần nhớ thu gọn từ "mọi ID từng thấy" xuống một số nguyên cho mỗi bên gửi.<span class="cite"><a href="#ref-1">1</a></span> Khi cho phép nhiều thông điệp cùng bay, như TCP, việc đánh số phức tạp hơn; bài tập 6 của chương yêu cầu chính điều này: gửi bất đồng bộ nhưng vẫn giao đúng thứ tự.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the book's model the sender sends the next message only after the previous one is acked. So the receiver need only tell "the new message I expect" (ID equals counter) from "an old copy resent" (ID below counter). The state to remember shrinks from "every ID ever seen" to one integer per sender.<span class="cite"><a href="#ref-1">1</a></span> Allowing many messages in flight, as TCP does, makes numbering harder; the chapter's homework question 6 asks for exactly this: asynchronous sends with in-order delivery.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tắc nghẽn: bài báo của Van Jacobson</span><span class="en-only" lang="en">Congestion: Van Jacobson's paper</span></h4>
+          <p><span class="vi-only">Phần "xử lý tắc nghẽn" của TCP mà sách nhắc tới được dẫn về bài "Congestion Avoidance and Control" của Van Jacobson (SIGCOMM '88), được sách gọi là một trong những mảnh công nghệ then chốt bên dưới Internet.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> Ở đây có một nối kết với thẻ tiếp theo: cùng một hiện tượng (mất gói) có thể là tín hiệu của quá tải, và phản ứng đúng là gửi chậm lại chứ không phải gửi dồn thêm.</span><span class="en-only" lang="en">The congestion machinery the book mentions is credited to Van Jacobson's "Congestion Avoidance and Control" (SIGCOMM '88), which the book calls one of the key pieces of technology underlying the Internet.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span> It links to the next card: the same symptom (loss) can signal overload, and the right response is to send more slowly, not to pile on more sends.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">timeout value · exponential back-off</span>
+      <h3>
+        <span class="standard-copy">Đặt thời gian chờ: quá ngắn thì phí, quá dài thì chậm</span>
+        <span class="easy-only">Chờ bao lâu rồi mới gửi lại?</span>
+        <span class="en-only" lang="en">Setting the timeout: too short wastes, too long is slow</span>
+      </h3>
+      <p class="standard-copy">Một mẹo bên lề của sách nhấn mạnh: đặt giá trị hết giờ cho đúng là chuyện quan trọng. Quá nhỏ thì bên gửi gửi lại vô ích, phí CPU và tài nguyên mạng; quá lớn thì chờ quá lâu mới gửi lại và hiệu năng mà bên gửi cảm nhận bị giảm. Giá trị "đúng", nhìn từ một client và một server, là chờ vừa đủ lâu để phát hiện mất gói chứ không hơn.<span class="cite"><a href="#ref-1">1</a></span> Nhưng khi nhiều client cùng gửi tới một server, mất gói có thể là dấu hiệu server đang quá tải. Khi đó client nên tăng thời gian chờ sau mỗi lần hết giờ, chẳng hạn gấp đôi: đó là <b>lùi theo hàm mũ</b> (<span lang="en">exponential back-off</span>), được khởi xướng trong mạng Aloha và áp dụng trong Ethernet thời đầu.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only">Nếu bạn gọi tổng đài mà máy bận, gọi lại liên tục mỗi giây chỉ làm tổng đài nghẽn thêm. Khôn hơn là đợi 1 phút, rồi 2 phút, rồi 4 phút. Ai cũng làm vậy thì tổng đài có thời gian thở. <b>Nhớ nhé: khi hệ thống quá tải, hãy lùi lại chứ đừng dồn lên.</b></p>
+      <p class="en-only" lang="en">A tip in the book stresses that setting the timeout correctly matters. Too small, and the sender resends needlessly, wasting CPU and network resources; too large, and it waits too long to resend, hurting perceived performance. The "right" value, from one client's and one server's perspective, is to wait just long enough to detect loss and no longer.<span class="cite"><a href="#ref-1">1</a></span> But with many clients sending to one server, loss may indicate the server is overloaded. Then a client should raise its timeout after each expiry, perhaps doubling it: <b>exponential back-off</b>, pioneered in the Aloha network and adopted in early Ethernet.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ứng dụng báo "không kết nối được, thử lại sau 5 giây… 10 giây… 20 giây…": khoảng chờ tăng dần là lùi theo hàm mũ.</span>
+        <span class="easy-only">Một ứng dụng mất mạng thử kết nối lại, mỗi lần chờ lâu hơn lần trước.</span>
+        <span class="en-only" lang="en">An app saying "couldn't connect, retrying in 5s… 10s… 20s…": the growing wait is exponential back-off.</span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Giờ ta đã có một lớp nhắn tin cơ bản, tin cậy được nếu cần. Câu hỏi tiếp theo của chương: khi xây một hệ phân tán, lập trình viên nên <i>nhìn thấy</i> giao tiếp qua trừu tượng nào?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đã gửi tin đáng tin được rồi. Nhưng không ai muốn tự tay đánh số, đặt đồng hồ cho từng tin nhắn. Cần một cách "nói chuyện" dễ hơn. <b>Nhớ nhé: phần sau tìm một lớp vỏ dễ dùng cho tất cả những mẹo này.</b></p>
+    <p class="en-only" lang="en">We now have a basic messaging layer, reliable when needed. The chapter's next question: what abstraction of communication should programmers <i>see</i> when building a distributed system?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="rpc" aria-labelledby="rpc-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="rpc-title">
+      <span class="standard-copy">Trừu tượng giao tiếp: trừu tượng của hệ điều hành thất bại, trừu tượng của ngôn ngữ lập trình thắng</span>
+      <span class="easy-only">Gọi một hàm, nhưng hàm ấy chạy trên máy khác</span>
+      <span class="en-only" lang="en">Communication abstractions: the OS abstraction failed, the programming-language one won</span>
+    </h2>
+    <p class="standard-copy">Sách so sánh hai hướng. Một hướng lấy trừu tượng của hệ điều hành, cụ thể là bộ nhớ ảo, và mở rộng ra nhiều máy: <b>bộ nhớ chia sẻ phân tán</b> (<span lang="en">DSM</span>). Hướng kia lấy trừu tượng của ngôn ngữ lập trình, lời gọi hàm: <b>lời gọi thủ tục từ xa</b> (<span lang="en">RPC</span>). Kết luận của sách rất thẳng: trừu tượng hệ điều hành hoá ra là lựa chọn kém, còn RPC là trừu tượng thống trị.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có hai cách để nhiều máy làm việc chung. Cách một: giả vờ tất cả dùng chung một cuốn sổ (bộ nhớ). Cách hai: máy này nhờ máy kia "làm giúp việc này rồi trả kết quả". Hoá ra cách hai dễ dùng và bền hơn nhiều. <b>Nhớ nhé: nhờ việc rõ ràng tốt hơn giả vờ dùng chung sổ.</b></p>
+    <p class="en-only" lang="en">The book compares two directions. One takes an OS abstraction, virtual memory, and stretches it across machines: <b>distributed shared memory</b> (DSM). The other takes a programming-language abstraction, the procedure call: the <b>remote procedure call</b> (RPC). The book's verdict is blunt: OS abstractions turned out to be a poor choice, and RPC is the dominant abstraction.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>RPC</b>: một gói phần mềm nhằm làm cho việc chạy mã trên máy ở xa đơn giản như gọi một hàm cục bộ. Server khai báo các hàm muốn xuất ra; phần còn lại do hệ RPC lo, gồm hai mảnh: <b>bộ sinh stub</b> (<span lang="en">stub generator</span>, còn gọi là <span lang="en">protocol compiler</span>) và <b>thư viện thời chạy</b> (<span lang="en">run-time library</span>).<span class="cite"><a href="#ref-1">1</a></span> <b>Marshaling</b> (hay <span lang="en">serialization</span>): gói định danh hàm và các đối số vào một bộ đệm liên tục; chiều ngược lại là <span lang="en">unmarshaling</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Bạn gọi <code>tinhTong(3, 4)</code> như thường lệ. Một "người phiên dịch" (stub) gói số 3 và 4 vào phong bì, gửi sang máy kia; máy kia mở phong bì, tính, rồi gửi kết quả về. Bạn chỉ thấy hàm trả về 7. <b>Nhớ nhé: RPC giấu chuyện gửi thư sau một lời gọi hàm.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>RPC</b>: a package whose goal is to make executing code on a remote machine as simple as calling a local function. The server defines the routines it wishes to export; the RPC system handles the rest through two pieces: a <b>stub generator</b> (sometimes called a protocol compiler) and a <b>run-time library</b>.<span class="cite"><a href="#ref-1">1</a></span> <b>Marshaling</b> (or serialization): packing the function identifier and arguments into one contiguous buffer; the reverse is unmarshaling.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">client gọi func1(x)<br>&nbsp;&nbsp;→ client stub: tạo bộ đệm, <b>marshal</b>,<br>&nbsp;&nbsp;&nbsp;&nbsp;gửi, chờ, <b>unmarshal</b>, trả về<br>&nbsp;&nbsp;→ runtime: chọn đường truyền,<br>&nbsp;&nbsp;&nbsp;&nbsp;timeout/retry, ack, số thứ tự<br>&nbsp;&nbsp;→ server stub: unmarshal,<br>&nbsp;&nbsp;&nbsp;&nbsp;gọi hàm thật, marshal, gửi đáp</p>
+      <p class="easy-only">bạn gọi hàm<br>&nbsp;&nbsp;→ phiên dịch gói thư<br>&nbsp;&nbsp;→ bưu tá chở đi (và gửi lại nếu lạc)<br>&nbsp;&nbsp;→ máy kia mở thư, làm, gửi về<br>&nbsp;&nbsp;→ bạn nhận kết quả</p>
+      <p class="en-only" lang="en">client calls func1(x)<br>&nbsp;&nbsp;→ client stub: make buffer, <b>marshal</b>,<br>&nbsp;&nbsp;&nbsp;&nbsp;send, wait, <b>unmarshal</b>, return<br>&nbsp;&nbsp;→ runtime: choose transport,<br>&nbsp;&nbsp;&nbsp;&nbsp;timeout/retry, acks, sequence numbers<br>&nbsp;&nbsp;→ server stub: unmarshal,<br>&nbsp;&nbsp;&nbsp;&nbsp;call real function, marshal, reply</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">distributed shared memory (DSM)</span>
+      <h3>
+        <span class="standard-copy">Bộ nhớ chia sẻ phân tán: một ý tưởng hấp dẫn nhưng không trụ được</span>
+        <span class="easy-only">Giả vờ cả nhóm dùng chung một cuốn sổ</span>
+        <span class="en-only" lang="en">Distributed shared memory: an alluring idea that did not last</span>
+      </h3>
+      <p class="standard-copy">Hệ DSM cho các tiến trình trên nhiều máy chung một không gian địa chỉ ảo lớn, biến một tính toán phân tán thành thứ trông giống ứng dụng đa luồng, chỉ khác là các luồng chạy trên nhiều máy.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> Cơ chế dựa vào bộ nhớ ảo: nếu trang đang ở máy mình thì lấy nhanh; nếu không, lỗi trang xảy ra và trình xử lý lỗi trang gửi thông điệp đi lấy trang về, cài vào bảng trang rồi chạy tiếp.<span class="cite"><a href="#ref-1">1</a></span> Sách nêu hai lý do nó không được dùng rộng rãi. Một là <b>lỗi</b>: máy hỏng thì các trang trên máy đó biến mất, và một danh sách liên kết có con trỏ "next" trỏ vào vùng không còn nữa thì thật khó xử. Hai là <b>hiệu năng</b>: có lần truy cập bộ nhớ rẻ, có lần đắt vì phải lấy từ xa, nên lập trình viên phải tổ chức để gần như không có giao tiếp, đánh mất chính ý nghĩa của cách làm này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cả lớp làm chung một bài, mỗi bạn giữ vài trang của cuốn sổ chung. Khi cần trang nào bạn khác đang giữ, bạn phải chạy sang mượn: lúc nhanh, lúc rất lâu. Tệ hơn, nếu một bạn nghỉ ốm, các trang bạn ấy giữ biến mất, và cả bài làm bị đứt đoạn. <b>Nhớ nhé: giả vờ "dùng chung bộ nhớ" giấu đi đúng những thứ nguy hiểm nhất, là chậm và hỏng.</b></p>
+      <p class="en-only" lang="en">DSM systems let processes on different machines share one large virtual address space, turning a distributed computation into something that looks like a multi-threaded application, except the threads run on different machines.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span> The mechanism rides on virtual memory: if the page is local, it is fetched quickly; if not, a page fault occurs and the handler sends a message to fetch the page, installs it in the page table, and continues.<span class="cite"><a href="#ref-1">1</a></span> The book gives two reasons it is not widely used. First, <b>failure</b>: if a machine dies, its pages vanish, and a linked list whose "next" pointer points into a missing part of the address space is hard to deal with. Second, <b>performance</b>: some memory accesses are cheap and others trigger expensive remote fetches, so programmers had to arrange for almost no communication at all, defeating much of the point.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chủ yếu trong lịch sử nghiên cứu. Sách nhận xét đã có nhiều nghiên cứu nhưng ít tác động thực tế, và ngày nay không ai xây hệ phân tán tin cậy bằng DSM.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hầu như chỉ còn trong sách và bài báo cũ.</span>
+        <span class="en-only" lang="en">Mostly in research history. The book notes that much research was done with little practical impact, and that nobody builds reliable distributed systems using DSM today.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nối lại phần bộ nhớ ảo</span><span class="en-only" lang="en">Tying back to virtual memory</span></h4>
+          <p><span class="vi-only">DSM thú vị vì nó tái dùng đúng cơ chế đã học ở phần ảo hoá bộ nhớ: lỗi trang và trình xử lý lỗi trang. Chỉ khác là "nơi lấy trang" không phải là đĩa mà là một máy khác qua mạng.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc được sách dẫn là của Kai Li và Paul Hudak (ACM TOCS, 1989); sách đánh giá đó là một ý tưởng hấp dẫn nhưng "rốt cuộc không bền và không hay".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">DSM is interesting because it reuses exactly the mechanism from the memory-virtualization part: the page fault and its handler. The only difference is that the page comes not from disk but from another machine over the network.<span class="cite"><a href="#ref-1">1</a></span> The original paper the book cites is by Kai Li and Paul Hudak (ACM TOCS, 1989); the book judges it an intriguing idea, "but not a lasting or good one in the end".<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bài học thiết kế</span><span class="en-only" lang="en">The design lesson</span></h4>
+          <p><span class="vi-only">Diễn giải của trang này: DSM cố làm cho giao tiếp <i>vô hình</i>, trong khi trong hệ phân tán, giao tiếp và lỗi là những thứ chương trình cần nhìn thấy để xử lý. Một lời gọi RPC ít nhất là một điểm rõ ràng nơi lỗi có thể xảy ra và được báo lại.</span><span class="en-only" lang="en">This page's interpretation: DSM tried to make communication <i>invisible</i>, whereas in a distributed system communication and failure are exactly what a program needs to see in order to handle them. An RPC call is at least an explicit point where failure can occur and be reported.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">stub generator</span>
+      <h3>
+        <span class="standard-copy">Bộ sinh stub: tự động hoá việc gói và mở thông điệp</span>
+        <span class="easy-only">Người phiên dịch tự động</span>
+        <span class="en-only" lang="en">Stub generator: automating message packing and unpacking</span>
+      </h3>
+      <p class="standard-copy">Đầu vào chỉ là danh sách các hàm server muốn xuất, ví dụ <code>int func1(int arg1);</code>. Từ đó bộ sinh tạo ra <b>stub phía client</b>: một hàm cùng tên, bên trong tạo bộ đệm, gói định danh hàm và đối số vào (<span lang="en">marshaling</span>), gửi tới server, chờ trả lời (vì lời gọi hàm thường đồng bộ), mở kết quả (<span lang="en">unmarshaling</span>) rồi trả về cho người gọi. Phía server cũng có mã được sinh: mở thông điệp, gọi hàm thật, gói kết quả và gửi đáp.<span class="cite"><a href="#ref-1">1</a></span> Lợi ích: tránh được những lỗi vặt khi viết tay, và trình biên dịch stub còn có thể tối ưu mã ấy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn chỉ cần viết "danh sách món ăn" (các hàm). Máy tự làm ra người phiên dịch cho cả hai bên: bên bạn gói đơn hàng, bên bếp mở đơn, nấu, đóng hộp, gửi lại. Không ai phải tự tay gói từng thứ, nên ít nhầm hơn. <b>Nhớ nhé: stub là mã được sinh tự động để biến lời gọi hàm thành thông điệp và ngược lại.</b></p>
+      <p class="en-only" lang="en">The input is just the list of calls the server exports, e.g. <code>int func1(int arg1);</code>. From it the generator produces a <b>client stub</b>: a function of the same name that creates a buffer, packs the function identifier and arguments into it (marshaling), sends it to the server, waits for the reply (since function calls are usually synchronous), unpacks the result (unmarshaling), and returns to the caller. Code is also generated for the server: unpack the message, call the actual function, package the results, send the reply.<span class="cite"><a href="#ref-1">1</a></span> The benefits: it avoids the simple mistakes of hand-written code, and a stub compiler can perhaps optimize that code too.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách gợi ý thử tự dùng một gói RPC: <code>rpcgen</code> của Sun là hệ cũ, còn gRPC của Google và Apache Thrift là các phiên bản hiện đại.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu gRPC mô tả đúng ý này: client gọi một phương thức trên máy khác như thể đó là một đối tượng cục bộ.<span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Nhiều ứng dụng lớn ngày nay nói chuyện nội bộ bằng gRPC hoặc Thrift.</span>
+        <span class="en-only" lang="en">The book suggests trying an RPC package yourself: Sun's <code>rpcgen</code> is an older one, while Google's gRPC and Apache Thrift are modern takes.<span class="cite"><a href="#ref-1">1</a></span> The gRPC documentation describes exactly this: a client calls a method on a different machine as if it were a local object.<span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đối số phức tạp: con trỏ</span><span class="en-only" lang="en">Complex arguments: pointers</span></h4>
+          <p><span class="vi-only">Lời gọi <code>write()</code> nhận một mô tả tệp, một <i>con trỏ</i> tới bộ đệm và một kích thước. Con trỏ chỉ có nghĩa trong không gian địa chỉ của máy gọi, nên gói RPC phải biết cách diễn giải nó. Sách nêu hai cách: dùng kiểu dữ liệu quen thuộc mà trình biên dịch RPC hiểu (như một kiểu <code>buffer_t</code> để truyền một khúc dữ liệu kèm kích thước), hoặc chú thích cấu trúc dữ liệu để trình biên dịch biết byte nào cần tuần tự hoá.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The <code>write()</code> call takes a file descriptor, a <i>pointer</i> to a buffer, and a size. A pointer means something only in the caller's address space, so the RPC package must know how to interpret it. The book names two approaches: well-known types the RPC compiler understands (such as a <code>buffer_t</code> for passing a chunk of data with its size), or annotating data structures so the compiler knows which bytes to serialize.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Server đồng thời: thread pool</span><span class="en-only" lang="en">Concurrent servers: a thread pool</span></h4>
+          <p><span class="vi-only">Server đơn giản nhất xử lý từng yêu cầu trong một vòng lặp, nhưng nếu một lời gọi bị chặn (ví dụ chờ I/O) thì tài nguyên bị phí. Vì vậy hầu hết server được xây theo kiểu đồng thời, thường là một <b>thread pool</b>: một số luồng hữu hạn được tạo khi server khởi động, luồng chính nhận yêu cầu và chia cho các luồng thợ. Cái giá quen thuộc từ phần đồng thời: phải dùng khoá và các cơ chế đồng bộ khác.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The simplest server handles requests one at a time in a loop, but if one call blocks (say on I/O) resources are wasted. So most servers are built concurrently, commonly with a <b>thread pool</b>: a finite set of threads created at startup, with a main thread receiving requests and dispatching them to workers. The familiar price from the concurrency part follows: locks and other synchronization primitives.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">run-time library</span>
+      <h3>
+        <span class="standard-copy">Thư viện thời chạy: nơi gánh phần nặng về hiệu năng và độ tin cậy</span>
+        <span class="easy-only">Bưu tá thông minh của RPC</span>
+        <span class="en-only" lang="en">Run-time library: where the heavy lifting on performance and reliability happens</span>
+      </h3>
+      <p class="standard-copy">Việc đầu tiên là <b>đặt tên</b>: tìm ra dịch vụ ở xa. Cách đơn giản nhất dựa vào tên máy và số cổng của các giao thức Internet hiện có.<span class="cite"><a href="#ref-1">1</a></span> Việc thứ hai là chọn giao thức vận chuyển. Ngây thơ thì chọn TCP vì nó tin cậy. Nhưng RPC vốn đã là một cặp yêu cầu/đáp; đặt nó lên TCP thì mỗi chiều lại có thêm một ack, tức hai thông điệp "thừa". Vì thế nhiều gói RPC xây trên UDP và tự lo độ tin cậy bằng <span lang="en">timeout/retry</span>, ack và đánh số, để bảo đảm mỗi RPC xảy ra <b>đúng một lần</b> khi không có lỗi, hoặc <b>nhiều nhất một lần</b> khi có lỗi.<span class="cite"><a href="#ref-1">1</a></span> Ngoài ra còn các việc khác: lời gọi chạy lâu có thể bị tưởng là lỗi, nên server gửi một ack riêng và client định kỳ hỏi "còn đang làm không?"; đối số quá lớn cần chia mảnh và ghép lại; máy <span lang="en">big endian</span> và <span lang="en">little endian</span> cần một định dạng chung (ở Sun RPC là lớp XDR); và có thể cho phép gọi <b>bất đồng bộ</b> để client làm việc khác trong lúc chờ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bưu tá của RPC phải biết địa chỉ nhà (tên máy, số cổng), phải biết tự gửi lại khi thư lạc, phải chia gói hàng to thành nhiều thùng, và phải "dịch" khi hai bên viết số theo hai kiểu khác nhau. Nếu bên kia làm việc lâu, bưu tá cứ thỉnh thoảng hỏi "vẫn đang làm chứ?" thay vì tưởng là mất. <b>Nhớ nhé: lời gọi trông đơn giản, nhưng bên dưới có cả một bưu cục đang làm việc.</b></p>
+      <p class="en-only" lang="en">The first job is <b>naming</b>: locating the remote service. The simplest approaches build on existing hostnames and port numbers from internet protocols.<span class="cite"><a href="#ref-1">1</a></span> The second is choosing a transport. Naively you would pick TCP because it is reliable. But RPC is already a request/response pair; on top of TCP each direction gets its own ack, two "extra" messages. So many RPC packages are built on UDP and provide reliability themselves with timeout/retry, acks and sequence numbering, guaranteeing that each RPC takes place <b>exactly once</b> with no failure, or <b>at most once</b> when failure arises.<span class="cite"><a href="#ref-1">1</a></span> Further issues: a long-running call may look like a failure, so the server sends an explicit ack and the client periodically asks whether it is still working; large arguments need fragmentation and reassembly; big- and little-endian machines need a common format (in Sun RPC, the XDR layer); and calls may be made <b>asynchronous</b> so the client can do other work while waiting.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Định dạng trung gian cho dữ liệu vẫn là chuyện thường ngày: Apache Thrift tự giới thiệu là một khung để phát triển dịch vụ đa ngôn ngữ, kết hợp một bộ phần mềm với một bộ máy sinh mã.<span class="cite"><a href="#ref-9">9</a></span></span>
+        <span class="easy-only">Một ứng dụng viết bằng Java vẫn gọi được dịch vụ viết bằng Python, nhờ cùng thống nhất một "ngôn ngữ thư".</span>
+        <span class="en-only" lang="en">Neutral data formats are still everyday fare: Apache Thrift presents itself as a framework for cross-language services, combining a software stack with a code generation engine.<span class="cite"><a href="#ref-9">9</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đúng một lần hay nhiều nhất một lần</span><span class="en-only" lang="en">Exactly once versus at most once</span></h4>
+          <p><span class="vi-only">Sự phân biệt này đáng nhớ: khi không có lỗi, đánh số cho phép RPC chạy đúng một lần; khi có lỗi, điều tốt nhất lớp giao tiếp hứa được là nhiều nhất một lần.<span class="cite"><a href="#ref-1">1</a></span> Diễn giải của trang này: nếu server sập giữa chừng, client không thể biết hàm đã chạy hay chưa. Đây chính là lý do chương sau về NFS sẽ đặc biệt quan tâm tới các thao tác có thể làm lại nhiều lần mà kết quả vẫn thế.</span><span class="en-only" lang="en">The distinction is worth keeping: with no failure, numbering lets an RPC run exactly once; with failure, the best the communication layer can promise is at most once.<span class="cite"><a href="#ref-1">1</a></span> This page's interpretation: if the server crashes midway, the client cannot know whether the function ran. That is why the next chapter, on NFS, will care so much about operations that can safely be repeated with the same result.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Nguồn gốc RPC</span><span class="en-only" lang="en">Where RPC comes from</span></h4>
+          <p><span class="vi-only">Sách dẫn bài "Implementing Remote Procedure Calls" của Birrell và Nelson (ACM TOCS, 1984), gọi đó là hệ RPC nền tảng mà mọi hệ sau dựa vào, và chỉ tới bài này cho chi tiết về chia mảnh và ghép lại.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Trong chú thích, sách đùa rằng ngôn ngữ hiện đại sẽ gọi nó là RMI, "nhưng ai thích mấy ngôn ngữ đó, với đủ thứ đối tượng màu mè?".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book cites Birrell and Nelson's "Implementing Remote Procedure Calls" (ACM TOCS, 1984), calling it the foundational RPC system upon which all others build, and points to it for fragmentation and reassembly details.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> In a footnote it jokes that modern languages would say RMI instead, "but who likes these languages anyhow, with all of their fancy objects?"<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Mục bên lề cuối chương, về <b>lập luận đầu-cuối</b>, khép lại mọi thứ. Saltzer, Reed và Clark lập luận rằng có những chức năng chỉ thật sự làm được ở tầng cao nhất, "đầu cuối". Ví dụ: truyền tệp tin cậy giữa hai máy. Giao thức mạng có tin cậy đến đâu cũng không cứu được nếu byte hỏng trong bộ nhớ bên gửi trước khi gửi, hoặc hỏng khi bên nhận ghi xuống đĩa; phải đọc lại tệp ở bên nhận, tính checksum và so với bên gửi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Hệ quả ngược lại cũng đúng: tính năng ở tầng thấp vẫn có thể giúp hiệu năng, nên đừng loại bỏ, chỉ cần cân nhắc nó có ích thế nào cho mục đích cuối cùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bưu điện có thể hứa giao hộp bánh nguyên vẹn, nhưng nếu bánh đã vỡ từ lúc bạn đóng hộp, hay bị rơi khi người nhận mang vào nhà, thì lời hứa đó vô ích. Muốn chắc chắn, người nhận phải mở ra kiểm tra rồi báo lại bạn. <b>Nhớ nhé: chỉ hai đầu mới kiểm tra được trọn vẹn; tầng giữa chỉ giúp cho nhanh hơn.</b></p>
+    <p class="en-only" lang="en">The chapter's closing aside, on the <b>end-to-end argument</b>, ties it together. Saltzer, Reed and Clark argue that some functionality can truly be implemented only at the highest level, "the end". Their example: reliable file transfer between two machines. No reliable network protocol helps if the bytes are corrupted in sender memory before sending, or when the receiver writes them to disk; you must read the file back at the receiver, compute a checksum, and compare it with the sender's.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The corollary holds too: lower-layer machinery can still improve performance, so don't rule it out; weigh its utility for the eventual use.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“RPC thì cứ đặt lên TCP cho chắc”</span>
+          <span class="en-only" lang="en">“Just run RPC over TCP to be safe”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> giao thức tin cậy bên dưới luôn là lựa chọn tốt nhất cho RPC.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> RPC đã là cặp yêu cầu/đáp; đặt lên TCP sinh thêm hai ack "thừa". Nhiều gói RPC chọn UDP và tự lo độ tin cậy.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a reliable transport underneath is always the best choice for RPC.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> RPC is already a request/response pair; TCP adds two "extra" acks. Many RPC packages use UDP and handle reliability themselves.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Mạng tin cậy thì truyền tệp cũng tin cậy”</span>
+          <span class="en-only" lang="en">“A reliable network means reliable file transfer”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nếu mọi byte qua mạng đều tới đúng thứ tự thì tệp ở đích chắc chắn đúng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> dữ liệu có thể hỏng trong bộ nhớ bên gửi hoặc khi ghi xuống đĩa bên nhận; chỉ một kiểm tra đầu-cuối mới bảo đảm được.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> if every byte crosses the network in order, the file at the destination must be right.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> data can be corrupted in sender memory or when written to the receiver's disk; only an end-to-end check guarantees it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Không có ack nghĩa là thông điệp chưa tới”</span>
+          <span class="en-only" lang="en">“No ack means the message never arrived”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> hết giờ thì chắc chắn bên nhận chưa nhận được gì, cứ gửi lại là an toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> có thể chính ack bị mất, hoặc lời gọi chỉ đang chạy lâu. Gửi lại mà không đánh số sẽ tạo bản trùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> on a timeout the receiver surely got nothing, so resending is always safe.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the ack itself may be lost, or the call may just be slow. Resending without numbering creates duplicates.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm nền móng giao tiếp của hệ phân tán</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped the communication foundations of distributed systems</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã sẵn sàng cho Chương 49 về NFS, nơi RPC và việc xử lý server sập trở thành trung tâm.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you are ready for Chapter 49 on NFS, where RPC and coping with server crashes take centre stage.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao sách nói mất gói là chuyện <i>nền tảng</i> của mạng, kể cả khi mọi liên kết và máy đều chạy đúng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điều gì xảy ra trong bộ nhớ của một bộ định tuyến khi nhiều gói tới cùng lúc?</p>
+      </li>
+      <li>
+        <p>Vẽ lại trường hợp hình 48.5: thông điệp tới nơi nhưng ack bị mất. Bên gửi thấy gì, bên nhận thấy gì, và bộ đếm thứ tự giải quyết thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao cách "nhớ mọi ID" bị loại?</p>
+      </li>
+      <li>
+        <p>Thời gian chờ quá ngắn và quá dài gây hại gì? Khi nào nên dùng lùi theo hàm mũ?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao mất gói ở một server đông client lại có thể là tín hiệu quá tải?</p>
+      </li>
+      <li>
+        <p>Nêu hai lý do sách đưa ra để giải thích vì sao DSM không được dùng rộng rãi, trong khi RPC thì có.</p>
+        <p class="deep-only">Gợi ý sâu hơn: con trỏ "next" của một danh sách liên kết gặp chuyện gì khi một máy chết?</p>
+      </li>
+      <li>
+        <p>Vì sao nhiều gói RPC xây trên UDP thay vì TCP? Phân biệt "đúng một lần" và "nhiều nhất một lần".</p>
+        <p class="deep-only">Gợi ý sâu hơn: lập luận đầu-cuối nói gì về việc đặt độ tin cậy ở tầng nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao tin nhắn giữa các máy có thể rơi mất dù không có gì hỏng?</p></li>
+      <li><p>Nếu chữ "ok" bị lạc, làm sao người nhận biết tin gửi lại là tin cũ?</p></li>
+      <li><p>Khi tổng đài bận, vì sao nên chờ lâu dần rồi mới gọi lại?</p></li>
+      <li><p>Vì sao "giả vờ dùng chung một cuốn sổ" giữa nhiều máy lại không ổn?</p></li>
+      <li><p>RPC giúp lập trình viên điều gì?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why does the book call packet loss <i>fundamental</i> to networking, even when every link and machine works?</p></li>
+      <li><p>Redraw Figure 48.5: the message arrives but the ack is lost. What does the sender see, what does the receiver see, and how does a sequence counter fix it?</p></li>
+      <li><p>What goes wrong with a timeout that is too short, or too long? When should exponential back-off be used?</p></li>
+      <li><p>Give the two reasons the book offers for why DSM is not widely used while RPC is.</p></li>
+      <li><p>Why are many RPC packages built on UDP rather than TCP? Distinguish "exactly once" from "at most once".</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Sách kết bằng một câu người ta hay nói bên trong Google: với một máy để bàn, lỗi là hiếm; trong một trung tâm dữ liệu hàng nghìn máy, <span class="closing-accent">lỗi xảy ra liên tục</span>.<span class="cite"><a href="#ref-1">1</a></span> Vì thế chìa khoá của mọi hệ phân tán là <span class="closing-accent">cách bạn xử lý lỗi</span>, và trái tim của nó là <span class="closing-accent">giao tiếp</span>: mạng không đáng tin, độ tin cậy được dựng lên bằng ack, hết giờ và đánh số, rồi được giấu sau <span class="closing-accent">RPC</span> để một lời gọi từ xa trông gần như một lời gọi cục bộ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một máy thì hiếm khi hỏng, nhưng nghìn máy thì <span class="closing-accent">lúc nào cũng có máy hỏng</span>. Bí quyết là <span class="closing-accent">tính trước chuyện hỏng</span>: hỏi lại, gửi lại, đánh số, và gói tất cả vào <span class="closing-accent">một lời gọi hàm đơn giản</span>. <b>Nhớ nhé: hệ phân tán giỏi không phải là hệ không bao giờ hỏng, mà là hệ biết sống chung với hỏng.</b></p>
+    <p class="en-only" lang="en">The book ends with a saying from inside Google: with just your desktop machine, failure is rare; in a data center with thousands of machines, <span class="closing-accent">failure is happening all the time</span>.<span class="cite"><a href="#ref-1">1</a></span> So the key to any distributed system is <span class="closing-accent">how you deal with failure</span>, and its heart is <span class="closing-accent">communication</span>: an unreliable network, reliability built from acks, timeouts and numbering, then hidden behind <span class="closing-accent">RPC</span> so a remote call closely mirrors a local one.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-47-a-dialogue-on-distribution.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 47 · Một cuộc đối thoại về phân tán</span>
+    <span class="nav-title en-only" lang="en">Chapter 47 · A Dialogue on Distribution</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-49-suns-network-file-system-nfs.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 49 · Hệ thống tệp mạng của Sun (NFS)</span>
+    <span class="nav-title en-only" lang="en">Chapter 49 · Sun's Network File System (NFS)</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 48, “Distributed Systems” (tr. 605–620 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 48, “Distributed Systems” (pp. 605–620 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 48 “Distributed Systems” (per-chapter PDF, online copy v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/dist-intro.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/dist-intro.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">J. H. Saltzer, D. P. Reed &amp; D. D. Clark, “End-to-End Arguments in System Design”, ACM TOCS 2:4, November 1984 (cited by the book as [SRC84]). — <a href="https://web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf" target="_blank" rel="noopener noreferrer">web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Andrew D. Birrell &amp; Bruce Jay Nelson, “Implementing Remote Procedure Calls”, ACM TOCS 2:1, February 1984 (cited by the book as [BN84]). — <a href="https://doi.org/10.1145/2080.357392" target="_blank" rel="noopener noreferrer">doi.org/10.1145/2080.357392</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">J. Postel, “User Datagram Protocol”, RFC 768, August 1980. — <a href="https://www.rfc-editor.org/rfc/rfc768" target="_blank" rel="noopener noreferrer">rfc-editor.org/rfc/rfc768</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Van Jacobson, “Congestion Avoidance and Control”, SIGCOMM '88 (cited by the book as [VJ88]). — <a href="https://ee.lbl.gov/papers/congavoid.pdf" target="_blank" rel="noopener noreferrer">ee.lbl.gov/papers/congavoid.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Norman Abramson, “The ALOHA System — Another Alternative for Computer Communications”, 1970 Fall Joint Computer Conference (cited by the book as [A70]). — <a href="https://doi.org/10.1145/1478462.1478502" target="_blank" rel="noopener noreferrer">doi.org/10.1145/1478462.1478502</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">Kai Li &amp; Paul Hudak, “Memory Coherence in Shared Virtual Memory Systems”, ACM TOCS 7:4, November 1989 (cited by the book as [LH89]). — <a href="https://doi.org/10.1145/75104.75105" target="_blank" rel="noopener noreferrer">doi.org/10.1145/75104.75105</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“Introduction to gRPC”, gRPC documentation. — <a href="https://grpc.io/docs/what-is-grpc/introduction/" target="_blank" rel="noopener noreferrer">grpc.io/docs/what-is-grpc/introduction</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">Apache Thrift, project home page. — <a href="https://thrift.apache.org/" target="_blank" rel="noopener noreferrer">thrift.apache.org</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-47-a-dialogue-on-distribution.html">chapter 47</a>
+      <a href="chapter-49-suns-network-file-system-nfs.html">chapter 49</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

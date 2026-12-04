@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 12 · Đối thoại về ảo hoá bộ nhớ — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 12 “A Dialogue on Memory Virtualization” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau): vì sao bộ nhớ là “con quái vật” khó hơn CPU, lộ trình từ base/bounds tới TLB và bảng trang nhiều cấp, và câu then chốt “mọi địa chỉ của chương trình người dùng đều là ảo” cùng hai lý do: dễ dùng, cô lập và bảo vệ. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.12";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 12 · A Dialogue on Memory Virtualization</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 12 · Đối thoại về ảo hoá bộ nhớ</span>
+      <span class="en-only" lang="en">Chapter 12 · A Dialogue on Memory Virtualization</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Chưa xong đâu: sau CPU, con quái vật thật sự là bộ nhớ</span>
+      <span class="easy-only">Học xong CPU rồi, giờ tới bộ nhớ, và bộ nhớ khó hơn</span>
+      <span class="en-only" lang="en">Not done yet: after the CPU, the real monster is memory</span>
+    </h1>
+
+    <p class="standard-copy">Chương 12 là một đoạn đối thoại ngắn, chỉ hai trang, giữa Giáo sư và Sinh viên, dùng làm cửa ngõ cho phần ảo hoá bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span> Sinh viên hỏi "đã xong phần ảo hoá chưa?", và Giáo sư đáp: chưa. Ta mới thấy cách ảo hoá CPU, còn "một con quái vật lớn đang chờ trong tủ": bộ nhớ. Ảo hoá bộ nhớ phức tạp và đòi hỏi hiểu nhiều chi tiết về cách phần cứng và hệ điều hành phối hợp với nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Tưởng tượng bạn vừa học xong cách chia lượt dùng một chiếc xe đạp cho cả lớp (đó là CPU). Giờ thầy bảo: còn một việc khó hơn, là chia một cái tủ đồ chung sao cho ai cũng tưởng mình có một tủ riêng thật to (đó là bộ nhớ). <b>Nhớ nhé: chia CPU mới là nửa đầu, chia bộ nhớ là nửa khó hơn.</b></p>
+    <p class="en-only" lang="en">Chapter 12 is a short, two-page dialogue between the Professor and the Student that serves as the gateway to the memory-virtualization part.<span class="cite"><a href="#ref-1">1</a></span> The Student asks whether they are done with virtualization; the Professor says no. We have only seen how to virtualize the CPU, and "a big monster waiting in the closet" remains: memory. Virtualizing memory is complicated and requires understanding many intricate details of how the hardware and the OS interact.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Vì là đối thoại, chương này không có định nghĩa hình thức, hình vẽ hay bài tập. Nó làm ba việc: báo rằng phần mới khó hơn, phác lộ trình học, và trao trước một câu "thần chú" để bám vào suốt phần bộ nhớ. Trang này vì vậy được giữ gọn, tương xứng với độ dài của chương; phần lý thuyết đầy đủ bắt đầu ở Chương 13.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">Being a dialogue, this chapter has no formal definitions, figures, or homework. It does three things: it warns that the new part is harder, sketches the learning path, and hands over a "mantra" to hold onto throughout the memory part. This page is therefore kept short, in proportion to the chapter; the full theory starts in Chapter 13.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> mọi địa chỉ mà một chương trình người dùng tạo ra đều là <b>địa chỉ ảo</b>. Hệ điều hành chỉ tạo ra một ảo giác, rằng mỗi tiến trình có một bộ nhớ riêng và lớn, và với sự trợ giúp của phần cứng, nó biến các địa chỉ "giả vờ" ấy thành địa chỉ vật lý thật. Lý do chính là <b>dễ dùng</b>, kèm theo <b>cô lập và bảo vệ</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> chương trình nào cũng tưởng mình có một bộ nhớ riêng thật rộng. Thật ra đó là trò ảo thuật của hệ điều hành: nó lặng lẽ đổi "số nhà giả" mà chương trình dùng thành "số nhà thật". Làm vậy để lập trình cho dễ, và để chương trình này không phá được chương trình kia. <b>Nhớ nhé: mọi địa chỉ chương trình nhìn thấy đều là ảo.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> every address generated by a user program is a <b>virtual address</b>. The OS is only providing an illusion, that each process has its own large and private memory, and with some hardware help it turns those pretend addresses into real physical ones. The main reason is <b>ease of use</b>, together with <b>isolation and protection</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: ở trung tâm là câu chính của chương, mọi địa chỉ của chương trình người dùng đều là ảo; xung quanh là ảo giác về bộ nhớ riêng và lớn, lý do dễ dùng, và lý do cô lập cùng bảo vệ. Diagram: at the centre is the chapter's key line, every user-program address is virtual; around it sit the illusion of a large private memory, the ease-of-use reason, and the isolation-and-protection reason.">
+    <div class="core">
+      <b>virtual address</b>
+      <small class="standard-copy">Mọi địa chỉ do chương trình người dùng tạo ra đều là ảo</small>
+      <small class="easy-only">Số nhà chương trình dùng là số nhà "giả"</small>
+      <small class="en-only" lang="en">Every address a user program generates is virtual</small>
+    </div>
+
+    <div class="node">
+      <b>illusion · ảo giác</b>
+      <small class="standard-copy">Mỗi tiến trình tưởng có một bộ nhớ riêng và lớn</small>
+      <small class="easy-only">Ai cũng tưởng mình có một tủ đồ riêng thật to</small>
+      <small class="en-only" lang="en">Each process believes it has a large, private memory</small>
+    </div>
+
+    <div class="node">
+      <b>ease of use · dễ dùng</b>
+      <small class="standard-copy">Không gian lớn, liền mạch: khỏi lo "cất biến này ở đâu"</small>
+      <small class="easy-only">Khỏi phải lo nhét đồ vào chỗ chật</small>
+      <small class="en-only" lang="en">Large, contiguous space: no worrying where to store a variable</small>
+    </div>
+
+    <div class="node">
+      <b>isolation · bảo vệ</b>
+      <small class="standard-copy">Chương trình lỗi không được đọc hay ghi đè bộ nhớ của chương trình khác</small>
+      <small class="easy-only">Không ai lục được tủ của người khác</small>
+      <small class="en-only" lang="en">An errant program must not read or overwrite another's memory</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#quai-vat-bo-nho">
+    <span>01</span>
+    <b class="standard-copy">Con quái vật trong tủ: vì sao bộ nhớ khó hơn, và lộ trình học</b>
+    <b class="easy-only">Vì sao bộ nhớ khó, và ta sẽ học theo thứ tự nào</b>
+    <b class="en-only" lang="en">The monster in the closet: why memory is harder, and the learning path</b>
+  </a>
+  <a href="#moi-dia-chi-deu-ao">
+    <span>02</span>
+    <b class="standard-copy">Mọi địa chỉ đều là ảo: ảo giác, dễ dùng, cô lập và bảo vệ</b>
+    <b class="easy-only">Câu thần chú: mọi địa chỉ đều là ảo</b>
+    <b class="en-only" lang="en">Every address is virtual: illusion, ease of use, isolation and protection</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>03</span>
+    <b class="standard-copy">Tự kiểm: bốn câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: four questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="quai-vat-bo-nho" aria-labelledby="quai-vat-bo-nho-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm ý 01</span>
+      <span class="en-only" lang="en">Idea cluster 01</span>
+    </p>
+    <h2 id="quai-vat-bo-nho-title">
+      <span class="standard-copy">Con quái vật trong tủ: ảo hoá bộ nhớ khó vì có quá nhiều chi tiết phải giữ cho thẳng hàng</span>
+      <span class="easy-only">Vì sao bộ nhớ là "con quái vật" của môn học</span>
+      <span class="en-only" lang="en">The monster in the closet: memory is hard because there are so many details to keep straight</span>
+    </h2>
+    <p class="standard-copy">Khi Sinh viên hỏi vì sao lại khó, Giáo sư không nói đến một ý tưởng nào đặc biệt cao siêu. Cái khó nằm ở <i>số lượng</i> chi tiết: phải giữ chúng thật rành mạch trong đầu thì mới dựng được một mô hình tư duy (<span lang="en">mental model</span>) về những gì đang diễn ra.<span class="cite"><a href="#ref-1">1</a></span> Vì thế lời hứa của phần này là một con đường từ đơn giản tới phức tạp.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Học bộ nhớ giống lắp một bộ xếp hình nhiều mảnh: từng mảnh không khó, nhưng phải nhớ mảnh nào ghép với mảnh nào. Vì vậy ta sẽ bắt đầu từ vài mảnh to, dễ ghép, rồi mới thêm dần mảnh nhỏ. <b>Nhớ nhé: cái khó là nhiều chi tiết, nên hãy đi từng bước.</b></p>
+    <p class="en-only" lang="en">When the Student asks why it is so hard, the Professor points to no single lofty idea. The difficulty is the sheer <i>number</i> of details: you have to keep them straight in your head to develop a mental model of what is going on.<span class="cite"><a href="#ref-1">1</a></span> Hence the promise of this part: a path from simple to complex.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Ý chính.</b> Phần bộ nhớ sẽ <b>bắt đầu đơn giản</b>, với những kỹ thuật rất cơ bản như <span lang="en">base/bounds</span>, rồi <b>thêm dần độ phức tạp</b> để giải những thách thức mới, gồm cả <span lang="en">TLB</span> và bảng trang nhiều cấp (<span lang="en">multi-level page tables</span>). Đích đến là mô tả được cách một bộ quản lý bộ nhớ ảo hiện đại, hoạt động đầy đủ, vận hành ra sao.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Trước hết học cách đơn giản nhất để "đổi số nhà", rồi mỗi chương thêm một mẹo để nó nhanh hơn, tiết kiệm hơn. Cuối cùng ta sẽ hiểu được cả hệ thống thật. <b>Nhớ nhé: đơn giản trước, phức tạp sau.</b></p>
+      <p class="en-only" lang="en"><b>Key idea.</b> The memory part will <b>start simple</b>, with very basic techniques such as base/bounds, and <b>slowly add complexity</b> to tackle new challenges, including TLBs and multi-level page tables. The goal is to describe the workings of a fully-functional modern virtual memory manager.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">ảo hoá CPU · đã xong<br>&nbsp;&nbsp;&nbsp;↓ "chưa xong đâu!"<br>ảo hoá bộ nhớ<br>&nbsp;&nbsp;&nbsp;↓ bắt đầu đơn giản<br>base/bounds<br>&nbsp;&nbsp;&nbsp;↓ thêm dần độ phức tạp<br>TLB · bảng trang nhiều cấp<br>&nbsp;&nbsp;&nbsp;↓<br>⇒ một bộ quản lý<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bộ nhớ ảo hiện đại</p>
+      <p class="easy-only">chia xe đạp (CPU): xong<br>&nbsp;&nbsp;→ chia tủ đồ (bộ nhớ)<br>&nbsp;&nbsp;→ cách đơn giản trước<br>&nbsp;&nbsp;→ thêm mẹo từng bước<br>&nbsp;&nbsp;→ hiểu cả hệ thống thật</p>
+      <p class="en-only" lang="en">CPU virtualization · done<br>&nbsp;&nbsp;&nbsp;↓ "No!"<br>memory virtualization<br>&nbsp;&nbsp;&nbsp;↓ start simple<br>base/bounds<br>&nbsp;&nbsp;&nbsp;↓ slowly add complexity<br>TLBs · multi-level page tables<br>&nbsp;&nbsp;&nbsp;↓<br>⇒ a modern virtual<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;memory manager</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">the monster in the closet</span>
+      <h3>
+        <span class="standard-copy">Quái vật trong tủ: khó vì phần cứng và hệ điều hành đan vào nhau</span>
+        <span class="easy-only">Con quái vật: hai bên phải phối hợp rất khéo</span>
+        <span class="en-only" lang="en">The monster in the closet: hard because hardware and OS interlock</span>
+      </h3>
+      <p class="standard-copy">Hình ảnh "con quái vật trong tủ" cho thấy bộ nhớ đã luôn ở đó, chỉ là ta chưa mở tủ ra. Giáo sư nói rõ nguồn gốc của cái khó: ảo hoá bộ nhớ đòi hỏi hiểu nhiều chi tiết phức tạp hơn về <b>cách phần cứng và hệ điều hành tương tác</b>.<span class="cite"><a href="#ref-1">1</a></span> Nói cách khác, không thể học riêng phần mềm hay riêng phần cứng; phải học chỗ hai bên bắt tay nhau.</p>
+      <p class="easy-only">Giống một đôi múa: hệ điều hành dẫn, phần cứng theo, và mỗi bước phải khớp nhịp. Muốn hiểu điệu múa, phải nhìn cả hai người cùng lúc chứ không chỉ một. <b>Nhớ nhé: bộ nhớ ảo là việc chung của phần cứng và hệ điều hành.</b></p>
+      <p class="en-only" lang="en">The "monster in the closet" image suggests memory was always there; we just had not opened the closet. The Professor names the source of the difficulty: virtualizing memory requires understanding many more intricate details about <b>how the hardware and the OS interact</b>.<span class="cite"><a href="#ref-1">1</a></span> In other words, you cannot study the software alone or the hardware alone; you study where the two shake hands.</p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ngay từ chương dịch địa chỉ: một cặp thanh ghi <span lang="en">base</span> và <span lang="en">bounds</span> nằm trên chip, còn hệ điều hành là bên đặt giá trị cho chúng.<span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Chương 15: phần cứng giữ hai con số, hệ điều hành là người ghi hai con số ấy.</span>
+        <span class="en-only" lang="en">From the address-translation chapter on: a pair of base and bounds registers lives on the chip, and the OS is the party that sets them.<span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">start simple · add complexity</span>
+      <h3>
+        <span class="standard-copy">Lộ trình: từ base/bounds tới TLB và bảng trang nhiều cấp</span>
+        <span class="easy-only">Học từ cách dễ nhất, thêm dần từng mẹo</span>
+        <span class="en-only" lang="en">The path: from base/bounds to TLBs and multi-level page tables</span>
+      </h3>
+      <p class="standard-copy">Giáo sư hứa một lộ trình tăng dần: bắt đầu với <span lang="en">base/bounds</span>, rồi lần lượt thêm các kỹ thuật để giải bài toán mới, trong đó có <span lang="en">TLB</span> và bảng trang nhiều cấp.<span class="cite"><a href="#ref-1">1</a></span> Mục lục của sách cho thấy lộ trình ấy thành hình ra sao: Chương 15 "Address Translation", Chương 19 "Translation Lookaside Buffers", Chương 20 "Advanced Page Tables".<span class="cite"><a href="#ref-4">4</a></span> Chương 15 đúng là nơi giới thiệu ý tưởng <span lang="en">base and bounds</span>,<span class="cite"><a href="#ref-5">5</a></span> còn Chương 20 là nơi trình bày bảng trang nhiều cấp.<span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only">Như học nấu ăn: món đầu tiên là trứng luộc (base/bounds), dễ mà vẫn ăn được. Sau đó mới học thêm mẹo cho nhanh (TLB) và cách sắp tủ bếp cho gọn (bảng trang nhiều cấp). <b>Nhớ nhé: mỗi chương sau sửa một điểm yếu của cách làm trước.</b></p>
+      <p class="en-only" lang="en">The Professor promises an incremental path: begin with base/bounds, then add techniques to tackle new challenges, among them TLBs and multi-level page tables.<span class="cite"><a href="#ref-1">1</a></span> The book's table of contents shows how that path takes shape: Chapter 15 "Address Translation", Chapter 19 "Translation Lookaside Buffers", Chapter 20 "Advanced Page Tables".<span class="cite"><a href="#ref-4">4</a></span> Chapter 15 is indeed where the base-and-bounds idea is introduced,<span class="cite"><a href="#ref-5">5</a></span> and Chapter 20 is where multi-level page tables are presented.<span class="cite"><a href="#ref-6">6</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong chính trình tự các chương của phần này. Khi một chương mới có vẻ "thừa", hãy hỏi: nó vá điểm yếu nào của chương trước?</span>
+        <span class="easy-only">Khi đọc chương mới, hỏi: "cái này sửa lỗi gì của cách cũ?"</span>
+        <span class="en-only" lang="en">In the very sequence of this part's chapters. When a new chapter feels "extra", ask: which weakness of the previous one does it patch?</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao đi từ dưới lên</span><span class="en-only" lang="en">Why bottom-up</span></h4>
+          <p><span class="vi-only">Lời hứa "bắt đầu đơn giản, thêm dần độ phức tạp" khớp với điều Chương 13 nói ở phần tổng kết: sách sẽ đi từ dưới lên, trước hết là các cơ chế tầng thấp, rồi tới các chính sách then chốt.<span class="cite"><a href="#ref-2">2</a></span> Đối thoại đặt kỳ vọng; Chương 13 biến kỳ vọng ấy thành kế hoạch.</span><span class="en-only" lang="en">The "start simple, slowly add complexity" promise matches what Chapter 13 says in its summary: the book will work bottom-up, low-level mechanisms first, then critical policies.<span class="cite"><a href="#ref-2">2</a></span> The dialogue sets the expectation; Chapter 13 turns it into a plan.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đối thoại không phải mục lục</span><span class="en-only" lang="en">The dialogue is not a table of contents</span></h4>
+          <p><span class="vi-only">Đối thoại chỉ nêu vài mốc làm ví dụ (<span lang="en">base/bounds</span>, <span lang="en">TLB</span>, bảng trang nhiều cấp). Việc gắn các mốc ấy với số chương ở trên là đối chiếu của trang này với mục lục, không phải lời của Giáo sư.<span class="cite"><a href="#ref-4">4</a></span> Phần bộ nhớ trong sách còn có những chương khác, ví dụ phân đoạn, quản lý vùng trống, và cơ chế cùng chính sách hoán đổi.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The dialogue names only a few landmarks as examples (base/bounds, TLBs, multi-level page tables). Mapping them to chapter numbers above is this page's cross-check against the table of contents, not the Professor's words.<span class="cite"><a href="#ref-4">4</a></span> The book's memory part also has other chapters, for example segmentation, free-space management, and swapping mechanisms and policies.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Biết đường đi là một nửa. Nửa kia là một điểm tựa để không lạc giữa rừng chi tiết, và Giáo sư trao luôn điểm tựa đó khi Sinh viên xin "lời khuyên cho sinh viên tội nghiệp, ngập trong thông tin và thiếu ngủ".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có bản đồ đường đi rồi, giờ cần một câu thần chú để khỏi lạc. <b>Nhớ nhé: câu thần chú ở ngay mục sau.</b></p>
+    <p class="en-only" lang="en">Knowing the route is half of it. The other half is an anchor so you don't get lost among the details, and the Professor hands it over when the Student asks for "tips for the poor student, inundated with all of this information and generally sleep-deprived".<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="moi-dia-chi-deu-ao" aria-labelledby="moi-dia-chi-deu-ao-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm ý 02</span>
+      <span class="en-only" lang="en">Idea cluster 02</span>
+    </p>
+    <h2 id="moi-dia-chi-deu-ao-title">
+      <span class="standard-copy">Mọi địa chỉ đều là ảo: một ảo giác, và hai lý do để dựng nó</span>
+      <span class="easy-only">Câu thần chú: mọi địa chỉ chương trình thấy đều là ảo</span>
+      <span class="en-only" lang="en">Every address is virtual: one illusion, and two reasons to build it</span>
+    </h2>
+    <p class="standard-copy">Giáo sư đùa rằng thiếu ngủ thì dễ chữa: ngủ nhiều hơn, tiệc ít đi. Còn để hiểu bộ nhớ ảo, hãy bắt đầu từ một câu duy nhất: mọi địa chỉ do chương trình người dùng tạo ra đều là địa chỉ ảo.<span class="cite"><a href="#ref-1">1</a></span> Sinh viên lẩm nhẩm lặp lại câu ấy như một câu thần chú, rồi hỏi tiếp: <i>vì sao</i> hệ điều hành lại muốn tạo ảo giác này?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có những câu nên học thuộc như bảng cửu chương. Ở phần bộ nhớ, câu đó là: "mọi địa chỉ chương trình dùng đều là ảo". Cậu sinh viên trong truyện còn lẩm nhẩm nó mấy lần cho khỏi quên. <b>Nhớ nhé: thuộc câu này trước, mọi thứ khác sẽ bám vào nó.</b></p>
+    <p class="en-only" lang="en">The Professor jokes that sleep deprivation is easy to fix: sleep more and party less. For virtual memory, start from a single line: every address generated by a user program is a virtual address.<span class="cite"><a href="#ref-1">1</a></span> The Student mumbles it over and over like a mantra, then asks: <i>why</i> does the OS want to provide this illusion?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Ý chính.</b> Hệ điều hành chỉ đang tạo một <b>ảo giác</b> cho từng tiến trình: rằng nó có một bộ nhớ <i>riêng</i> và <i>lớn</i>. Với một chút trợ giúp của phần cứng, hệ điều hành biến các địa chỉ ảo "giả vờ" ấy thành địa chỉ vật lý thật, nhờ đó tìm được thông tin cần thiết.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Chương trình ghi "lấy đồ ở ô số 5". Hệ điều hành, nhờ phần cứng giúp, tra sổ và đi tới ô thật, có thể là ô số 5.005. Chương trình không cần biết. <b>Nhớ nhé: chương trình nói số giả, hệ điều hành tìm chỗ thật.</b></p>
+      <p class="en-only" lang="en"><b>Key idea.</b> The OS is just providing an <b>illusion</b> to each process: that it has its own <i>large</i> and <i>private</i> memory. With some hardware help, the OS turns these pretend virtual addresses into real physical addresses, and so can locate the desired information.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">chương trình người dùng<br>&nbsp;&nbsp;&nbsp;↓ tạo ra<br>địa chỉ ảo ("giả vờ")<br>&nbsp;&nbsp;&nbsp;↓ hệ điều hành + phần cứng<br>địa chỉ vật lý (thật)<br><br>vì sao?<br>&nbsp;&nbsp;① dễ dùng<br>&nbsp;&nbsp;② cô lập &amp; bảo vệ</p>
+      <p class="easy-only">số nhà giả<br>&nbsp;&nbsp;→ hệ điều hành tra sổ<br>&nbsp;&nbsp;→ số nhà thật<br><br>để làm gì?<br>&nbsp;&nbsp;① lập trình cho dễ<br>&nbsp;&nbsp;② không ai phá ai</p>
+      <p class="en-only" lang="en">user program<br>&nbsp;&nbsp;&nbsp;↓ generates<br>virtual address ("pretend")<br>&nbsp;&nbsp;&nbsp;↓ OS + hardware<br>physical address (real)<br><br>why?<br>&nbsp;&nbsp;① ease of use<br>&nbsp;&nbsp;② isolation &amp; protection</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">virtual address</span>
+      <h3>
+        <span class="standard-copy">Địa chỉ ảo: câu thần chú của cả phần bộ nhớ</span>
+        <span class="easy-only">Số nhà giả mà ai cũng dùng</span>
+        <span class="en-only" lang="en">Virtual address: the mantra for the whole memory part</span>
+      </h3>
+      <p class="standard-copy">Lời khuyên đầu tiên của Giáo sư không phải một kỹ thuật mà là một cách nhìn: mọi địa chỉ từ chương trình người dùng đều là ảo.<span class="cite"><a href="#ref-1">1</a></span> Chương 13 nhắc lại ý này thành hẳn một mục riêng: nếu bạn in được một địa chỉ trong chương trình, đó là địa chỉ ảo; chỉ hệ điều hành (và phần cứng) biết sự thật.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <p class="easy-only">Mỗi chương trình như một người khách trong khách sạn, chỉ biết "phòng của tôi số 1". Lễ tân (hệ điều hành) mới biết phòng số 1 của từng khách thật ra ở tầng nào. <b>Nhớ nhé: số chương trình nhìn thấy luôn là số "của khách", không phải số "của lễ tân".</b></p>
+      <p class="en-only" lang="en">The Professor's first tip is not a technique but a way of seeing: every address from a user program is virtual.<span class="cite"><a href="#ref-1">1</a></span> Chapter 13 restates the idea as a whole aside: if you can print an address in a program, it is a virtual one; only the OS (and the hardware) knows the real truth.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi bạn in giá trị một con trỏ trong C: con số hệ thập lục phân hiện ra là một địa chỉ ảo.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Con số dài in ra khi bạn in một con trỏ là "số nhà giả".</span>
+        <span class="en-only" lang="en">When you print a pointer in C: the hexadecimal number you see is a virtual address.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">ease of use</span>
+      <h3>
+        <span class="standard-copy">Dễ dùng: lý do chính, một không gian lớn và liền mạch</span>
+        <span class="easy-only">Dễ dùng: một cái tủ to, khỏi lo hết chỗ</span>
+        <span class="en-only" lang="en">Ease of use: the main reason, a large contiguous space</span>
+      </h3>
+      <p class="standard-copy">Giáo sư nói lý do <b>chủ yếu</b> là dễ dùng. Hệ điều hành cho mỗi chương trình cảm giác có một không gian địa chỉ lớn và liền mạch để đặt mã và dữ liệu. Nhờ vậy lập trình viên không bao giờ phải lo những câu kiểu "nên cất biến này ở đâu?". Ngược lại, nếu phải tính chuyện nhét toàn bộ mã và dữ liệu vào một bộ nhớ nhỏ và chật chội, cuộc sống của lập trình viên sẽ rắc rối hơn nhiều.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thử nghĩ bạn phải tự xếp đồ vào một ngăn tủ chung chật ních, lúc nào cũng sợ đè lên đồ người khác. Mệt lắm! Bộ nhớ ảo đưa bạn một tủ riêng rộng rãi, cứ thế mà cất. <b>Nhớ nhé: lý do số một của bộ nhớ ảo là để lập trình viên đỡ khổ.</b></p>
+      <p class="en-only" lang="en">The Professor says the reason is <b>mostly</b> ease of use. The OS gives each program the view of a large, contiguous address space to put its code and data into, so a programmer never has to worry about things like "where should I store this variable?". Life becomes much trickier if you have to worry about fitting all your code and data into a small, crowded memory.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi bạn khai báo biến hay cấp phát bộ nhớ mà không hề nghĩ tới chuyện những chương trình khác đang dùng phần RAM nào.</span>
+        <span class="easy-only">Khi viết code, bạn tạo biến mà chẳng cần hỏi "còn chỗ trống ở đâu?".</span>
+        <span class="en-only" lang="en">Every time you declare a variable or allocate memory without a thought for which part of RAM other programs are using.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">isolation · protection</span>
+      <h3>
+        <span class="standard-copy">Cô lập và bảo vệ: chương trình lỗi không được phá chương trình khác</span>
+        <span class="easy-only">An toàn: không ai lục được tủ của người khác</span>
+        <span class="en-only" lang="en">Isolation and protection: an errant program must not harm another</span>
+      </h3>
+      <p class="standard-copy">Lý do thứ hai cũng "rất quan trọng": cô lập và bảo vệ. Ta không muốn một chương trình chạy sai (<span lang="en">errant</span>) đọc được, tệ hơn là ghi đè lên, bộ nhớ của một chương trình khác.<span class="cite"><a href="#ref-1">1</a></span> Cuộc đối thoại khép lại bằng một câu đùa của Sinh viên: chính các thầy đã dạy rằng phản ứng đúng của hệ điều hành trước một tiến trình cư xử sai là <i>giết</i> tiến trình đó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ở ký túc xá, mỗi người một tủ có khoá. Nếu ai cố cạy tủ người khác, quản lý sẽ mời người đó ra khỏi ký túc xá. Hệ điều hành cũng vậy: chương trình nào đụng vào bộ nhớ không phải của mình thì bị dừng. <b>Nhớ nhé: bộ nhớ ảo không chỉ cho tiện, mà còn để giữ an toàn.</b></p>
+      <p class="en-only" lang="en">The second reason is also a big deal: isolation and protection. We don't want one errant program to be able to read, or worse, overwrite, some other program's memory.<span class="cite"><a href="#ref-1">1</a></span> The dialogue ends on the Student's joke: it was the teachers themselves who taught that the proper OS response to errant process behaviour is to <i>kill</i> the offending process.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Câu đùa ấy gợi lại phần CPU: ở Chương 6, khi một tiến trình chế độ người dùng làm việc bị cấm như tự gửi yêu cầu I/O, bộ xử lý phát sinh ngoại lệ và hệ điều hành "nhiều khả năng sẽ giết tiến trình".<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Khi một chương trình làm điều bị cấm, hệ điều hành tắt nó đi, các chương trình khác vẫn chạy.</span>
+        <span class="en-only" lang="en">The joke recalls the CPU part: in Chapter 6, when a user-mode process does something forbidden such as issuing I/O itself, the processor raises an exception and the OS "would then likely kill the process".<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Thứ tự ưu tiên trong lời Giáo sư</span><span class="en-only" lang="en">The order of priority in the Professor's words</span></h4>
+          <p><span class="vi-only">Đáng chú ý là Giáo sư xếp hạng: dễ dùng là lý do "chủ yếu", còn cô lập và bảo vệ được đưa ra khi Sinh viên hỏi "còn gì nữa?".<span class="cite"><a href="#ref-1">1</a></span> Chương 13 thì trình bày bảo vệ như một trong ba mục tiêu ngang hàng của bộ nhớ ảo, bên cạnh trong suốt và hiệu quả.<span class="cite"><a href="#ref-2">2</a></span> Hai cách nhấn không mâu thuẫn: đối thoại nói về <i>động lực</i>, Chương 13 nói về <i>yêu cầu thiết kế</i>. Trang này giữ đúng thứ tự của đối thoại.</span><span class="en-only" lang="en">Notice that the Professor ranks the reasons: ease of use is the "mostly" reason, and isolation and protection come when the Student asks "why else?".<span class="cite"><a href="#ref-1">1</a></span> Chapter 13 presents protection as one of three peer goals of virtual memory, alongside transparency and efficiency.<span class="cite"><a href="#ref-2">2</a></span> The two emphases do not conflict: the dialogue speaks of <i>motivation</i>, Chapter 13 of <i>design requirements</i>. This page keeps the dialogue's order.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Câu đùa có một ý nghiêm túc</span><span class="en-only" lang="en">A joke with a serious point</span></h4>
+          <p><span class="vi-only">Sinh viên đùa rằng đọc trộm bộ nhớ cũng được, "trừ khi đó là chương trình của người mình không ưa", và Giáo sư dọa xếp thêm môn đạo đức vào học kỳ sau.<span class="cite"><a href="#ref-1">1</a></span> Đằng sau tiếng cười là một điểm thật: bảo vệ không thể dựa vào thiện chí của chương trình. Nó phải được <i>cưỡng chế</i> bởi hệ điều hành và phần cứng, dù chương trình lỗi vô tình hay cố ý (đây là diễn giải của trang này).</span><span class="en-only" lang="en">The Student jokes that reading another program's memory would be fine "unless it's a program written by someone you don't like", and the Professor threatens to add a class on morals and ethics next semester.<span class="cite"><a href="#ref-1">1</a></span> Behind the laugh is a real point: protection cannot rely on programs' good will. It must be <i>enforced</i> by the OS and hardware, whether a program misbehaves by accident or on purpose (this page's reading).</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đối thoại chỉ đặt câu hỏi và trao câu thần chú. Chương 13 sẽ biến ảo giác ấy thành một trừu tượng có tên, <b>không gian địa chỉ</b>, và nêu các mục tiêu mà mọi kỹ thuật phía sau phải đạt.<span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="easy-only">Chương sau sẽ đặt tên cho "tủ đồ riêng" ấy và vẽ nó ra. <b>Nhớ nhé: tên của nó là "không gian địa chỉ".</b></p>
+    <p class="en-only" lang="en">The dialogue only raises the question and hands over the mantra. Chapter 13 turns the illusion into a named abstraction, the <b>address space</b>, and states the goals every later technique must meet.<span class="cite"><a href="#ref-2">2</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hiểu CPU rồi thì bộ nhớ cũng vậy thôi”</span>
+          <span class="en-only" lang="en">“Once you get the CPU, memory is more of the same”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> ảo hoá CPU xong là phần ảo hoá coi như đã xong.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> Giáo sư đáp thẳng "chưa!": bộ nhớ là con quái vật còn đợi trong tủ, phức tạp hơn và đòi hiểu nhiều chi tiết về cách phần cứng và hệ điều hành tương tác.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> once the CPU is virtualized, virtualization is basically done.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the Professor answers flatly "No!": memory is the monster still waiting in the closet, more complicated and demanding many details of how hardware and OS interact.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chỉ con trỏ mới là địa chỉ ảo”</span>
+          <span class="en-only" lang="en">“Only some addresses are virtual”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> có địa chỉ ảo, có địa chỉ thật, và chương trình người dùng đôi khi thấy được địa chỉ thật.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> <i>mọi</i> địa chỉ do chương trình người dùng tạo ra đều là ảo; chỉ hệ điều hành và phần cứng biết vị trí vật lý.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> some addresses are virtual, some are real, and user programs sometimes see the real ones.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> <i>every</i> address a user program generates is virtual; only the OS and hardware know the physical location.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Bộ nhớ ảo chủ yếu là để bảo mật”</span>
+          <span class="en-only" lang="en">“Virtual memory is mainly about security”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> lý do số một để có địa chỉ ảo là ngăn chương trình phá nhau.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trong đối thoại, lý do "chủ yếu" là dễ dùng (một không gian lớn, liền mạch); cô lập và bảo vệ là lý do thứ hai, cũng rất quan trọng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the number-one reason for virtual addresses is to stop programs harming each other.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in the dialogue the reason is "mostly" ease of use (a large, contiguous space); isolation and protection are the second, also important, reason.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Bốn câu hỏi trước khi bước vào phần bộ nhớ</span>
+      <span class="easy-only">Bốn câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Four questions before entering the memory part</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã mang theo đúng hành trang của đối thoại vào Chương 13.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, bạn đã sẵn sàng cho chương sau.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you carry the dialogue's essentials into Chapter 13.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Theo Giáo sư, vì sao ảo hoá bộ nhớ khó hơn ảo hoá CPU?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cái khó nằm ở một ý tưởng, hay ở sự phối hợp giữa phần cứng và hệ điều hành?</p>
+      </li>
+      <li>
+        <p>Phần bộ nhớ sẽ đi theo lộ trình nào? Kể tên kỹ thuật đơn giản đầu tiên và hai chủ đề phức tạp hơn được nhắc tới.</p>
+        <p class="deep-only">Gợi ý sâu hơn: mỗi bước sau vá điểm yếu nào của bước trước?</p>
+      </li>
+      <li>
+        <p>Phát biểu "câu thần chú" của đối thoại. Ai biến địa chỉ ảo thành địa chỉ vật lý?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao hệ điều hành cần "một chút trợ giúp của phần cứng"?</p>
+      </li>
+      <li>
+        <p>Hai lý do để hệ điều hành tạo ảo giác bộ nhớ là gì, và lý do nào được gọi là chủ yếu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: câu đùa "giết tiến trình" nhắc lại điều gì từ phần CPU?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao thầy nói bộ nhớ là "con quái vật"?</p></li>
+      <li><p>Ta sẽ học bộ nhớ từ dễ tới khó hay từ khó tới dễ?</p></li>
+      <li><p>Câu thần chú của chương là gì?</p></li>
+      <li><p>Bộ nhớ ảo giúp lập trình viên và giữ an toàn như thế nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>According to the Professor, why is virtualizing memory harder than virtualizing the CPU?</p></li>
+      <li><p>What path will the memory part follow? Name the first simple technique and the two more complex topics mentioned.</p></li>
+      <li><p>State the dialogue's "mantra". Who turns virtual addresses into physical ones?</p></li>
+      <li><p>What are the two reasons the OS provides the memory illusion, and which one is called the main reason?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Ảo hoá chưa xong: sau CPU là <span class="closing-accent">con quái vật bộ nhớ</span>, và ta sẽ chinh phục nó từ đơn giản tới phức tạp. Điểm tựa cho cả chặng đường là một câu: <span class="closing-accent">mọi địa chỉ của chương trình người dùng đều là ảo</span>. Hệ điều hành, cùng phần cứng, dựng ảo giác ấy trước hết để <span class="closing-accent">lập trình cho dễ</span>, và sau đó để <span class="closing-accent">không chương trình nào phá được chương trình khác</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Học xong chia CPU, giờ tới <span class="closing-accent">chia bộ nhớ</span>, khó hơn nhưng sẽ đi từng bước. Hãy thuộc lòng: <span class="closing-accent">mọi địa chỉ chương trình thấy đều là ảo</span>. Trò ảo thuật này giúp <span class="closing-accent">lập trình dễ</span> và <span class="closing-accent">giữ an toàn</span>. <b>Nhớ nhé: số nhà giả cho chương trình, số nhà thật do hệ điều hành giữ.</b></p>
+    <p class="en-only" lang="en">Virtualization is not done: after the CPU comes <span class="closing-accent">the memory monster</span>, and we will tame it from simple to complex. The anchor for the whole journey is one line: <span class="closing-accent">every address a user program generates is virtual</span>. The OS, with the hardware, builds that illusion first to <span class="closing-accent">make programming easy</span>, and then so that <span class="closing-accent">no program can harm another</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-11-summary-dialogue-on-cpu-virtualization.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 11 · Đối thoại tổng kết về ảo hoá CPU</span>
+    <span class="nav-title en-only" lang="en">Chapter 11 · Summary Dialogue on CPU Virtualization</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-13-the-abstraction-address-spaces.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 13 · Trừu tượng: Không gian địa chỉ</span>
+    <span class="nav-title en-only" lang="en">Chapter 13 · The Abstraction: Address Spaces</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books (bản PDF từng chương ghi Version 1.10), Chương 12, “A Dialogue on Memory Virtualization” (2 trang), công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Đây là một chương dialogue ngắn, nên trang này được giữ gọn tương xứng; số chương giữ theo sách. Các câu trích ngắn chỉ để minh hoạ, phần còn lại là diễn giải.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books (per-chapter PDF marked Version 1.10), Chapter 12, “A Dialogue on Memory Virtualization” (2 pages), freely available on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This is a short dialogue chapter, so this page is kept proportionately short; chapter numbers follow the book. Short quotations are illustrative only; the rest is interpretation.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, ch. 12 “A Dialogue on Memory Virtualization” (per-chapter PDF, Version 1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/dialogue-vm.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/dialogue-vm.pdf</a> (accessed 2026-12-04)</li>
+      <li id="ref-2">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 13 “The Abstraction: Address Spaces” (aside “Every Address You See Is Virtual”; goals; summary). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-intro.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-intro.pdf</a> (accessed 2026-12-04)</li>
+      <li id="ref-3">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 6 “Mechanism: Limited Direct Execution” (user mode; the OS would likely kill the process). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-mechanisms.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-mechanisms.pdf</a> (accessed 2026-12-04)</li>
+      <li id="ref-4"><i>Operating Systems: Three Easy Pieces</i>, official book page and table of contents (ch. 12 Dialogue; ch. 15 Address Translation; ch. 19 Translation Lookaside Buffers; ch. 20 Advanced Page Tables). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-04)</li>
+      <li id="ref-5">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 15 “Mechanism: Address Translation” (base and bounds). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-mechanism.pdf</a> (accessed 2026-12-04)</li>
+      <li id="ref-6">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, ch. 20 “Paging: Smaller Tables” (multi-level page tables). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-smalltables.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-smalltables.pdf</a> (accessed 2026-12-04)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-11-summary-dialogue-on-cpu-virtualization.html">chapter 11</a>
+      <a href="chapter-13-the-abstraction-address-spaces.html">chapter 13</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

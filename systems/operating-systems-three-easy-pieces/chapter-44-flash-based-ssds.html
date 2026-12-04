@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 44 · SSD dựa trên flash — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 44 “Flash-based SSDs” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): chip flash với trang, khối, đọc–xoá–lập trình và độ mòn; lớp dịch flash (FTL) cấu trúc nhật ký; dọn rác, kích thước bảng ánh xạ, san đều độ mòn; hiệu năng và giá thành SSD so với ổ cứng. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.44";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 44 · Flash-based SSDs</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 44 · SSD dựa trên flash</span>
+      <span class="en-only" lang="en">Chapter 44 · Flash-based SSDs</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">SSD: biến những con chip "phải xoá trước khi ghi" thành một chiếc đĩa bình thường</span>
+      <span class="easy-only">SSD: chiếc ổ không có bộ phận chuyển động, nhưng có những luật ghi rất kỳ quặc</span>
+      <span class="en-only" lang="en">SSDs: turning chips that must erase before they write into an ordinary-looking disk</span>
+    </h1>
+
+    <p class="standard-copy">Sau nhiều thập kỷ ổ đĩa cứng thống trị, một dạng lưu trữ bền vững mới xuất hiện: lưu trữ thể rắn (<span lang="en">solid-state storage</span>). Nó không có bộ phận cơ khí nào, chỉ có transistor như bộ nhớ và bộ xử lý, nhưng khác DRAM ở chỗ vẫn giữ dữ liệu khi mất điện.<span class="cite"><a href="#ref-1">1</a></span> Công nghệ mà chương tập trung vào là <b>flash</b>, cụ thể là NAND flash, do Fujio Masuoka tạo ra vào thập niên 1980.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Hai tác giả chỉ ra hai tính chất làm flash khó dùng: muốn ghi một mảnh nhỏ (một <i>trang</i> flash) thì phải xoá trước một mảnh lớn hơn (một <i>khối</i> flash), và ghi quá nhiều lần thì trang sẽ <b>mòn</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thử tưởng tượng một cuốn sổ đặc biệt: mỗi dòng chỉ viết được một lần bằng bút mực, và muốn viết lại một dòng thì phải tẩy trắng cả trang, mà tẩy nhiều quá thì giấy rách. SSD được làm từ những "cuốn sổ" như vậy, nhưng nhờ một bộ điều khiển khéo léo, máy tính vẫn tưởng mình đang dùng một chiếc ổ đĩa bình thường. <b>Nhớ nhé: flash nhanh và bền điện, nhưng phải xoá cả mảng lớn trước khi ghi, và mỗi lần xoá làm nó mòn đi một chút.</b></p>
+    <p class="en-only" lang="en">After decades of hard-drive dominance, a new form of persistent storage has gained ground: solid-state storage. It has no mechanical parts, only transistors like memory and processors, yet unlike DRAM it keeps its data when power is lost.<span class="cite"><a href="#ref-1">1</a></span> The technology the chapter focuses on is <b>flash</b>, specifically NAND flash, created by Fujio Masuoka in the 1980s.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The authors single out two properties that make flash hard to use: to write a small chunk (a flash <i>page</i>) you must first erase a bigger chunk (a flash <i>block</i>), and writing a page too often makes it <b>wear out</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">"Cái nút" (<span lang="en">crux</span>) của chương gồm ba câu hỏi: làm sao xây một SSD từ flash, làm sao xử lý chi phí đắt đỏ của thao tác xoá, và làm sao làm ra một thiết bị sống lâu khi việc ghi đè lặp lại sẽ làm nó mòn.<span class="cite"><a href="#ref-1">1</a></span> Chương này nằm ngay sau Chương 43 về hệ thống tệp cấu trúc nhật ký, và không phải ngẫu nhiên: lời giải chính bên trong SSD cũng là một "nhật ký", chỉ có điều nó được hiện thực trong phần sụn của thiết bị chứ không phải trong hệ điều hành (đây là cách đọc của trang này).</span><span class="en-only" lang="en">The chapter's crux has three questions: how to build a flash-based SSD, how to handle the expensive nature of erasing, and how to build a device that lasts when repeated overwrites wear it out.<span class="cite"><a href="#ref-1">1</a></span> The chapter sits right after Chapter 43 on log-structured file systems, and not by accident: the main answer inside an SSD is also a log, only implemented in the device's firmware rather than in the OS (this page's reading).</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> chip flash đọc nhanh nhưng ghi phải theo nhịp "xoá cả khối, rồi lập trình từng trang", và mòn dần theo số lần xoá. Một SSD che các giới hạn đó sau giao diện khối quen thuộc nhờ <b>lớp dịch flash</b> (<span lang="en">FTL</span>) có <b>cấu trúc nhật ký</b>; cái giá phải trả là dọn rác, bảng ánh xạ lớn và việc san đều độ mòn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> bên trong SSD có một "thủ thư" luôn ghi dữ liệu mới vào trang trống kế tiếp, giữ một cuốn sổ ghi chỗ của mọi thứ, thỉnh thoảng dọn các trang cũ bỏ đi, và chia đều việc ghi để không trang nào mòn trước. <b>Nhớ nhé: SSD nhanh nhờ một thủ thư khéo, không phải vì flash dễ ghi.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> flash chips read fast but must write in an "erase a whole block, then program pages" rhythm, and they wear out with every erase. An SSD hides those limits behind the familiar block interface through a <b>log-structured</b> <b>flash translation layer</b> (FTL); the price is garbage collection, large mapping tables, and the work of leveling wear.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: ở giữa là lớp dịch flash (FTL) nhận lệnh đọc/ghi khối logic; ba việc xoay quanh nó: ghi kiểu nhật ký cùng bảng ánh xạ, dọn rác, và san đều độ mòn. Diagram: at the centre the flash translation layer (FTL) takes logical block reads and writes; around it sit three jobs: log-structured writing with a mapping table, garbage collection, and wear leveling.">
+    <div class="core">
+      <b>FTL · flash translation layer</b>
+      <small class="standard-copy">Biến đọc/ghi trên khối logic thành đọc, xoá, lập trình trên chip flash</small>
+      <small class="easy-only">Người thủ thư biến "ghi ô số 100" thành việc thật trên chip</small>
+      <small class="en-only" lang="en">Turns logical block reads/writes into reads, erases, and programs on flash chips</small>
+    </div>
+
+    <div class="node">
+      <b>log + mapping table</b>
+      <small class="standard-copy">Ghi vào trang trống kế tiếp, nhớ vị trí trong bảng ánh xạ</small>
+      <small class="easy-only">Luôn viết vào dòng trống tiếp theo và ghi lại chỗ</small>
+      <small class="en-only" lang="en">Write to the next free page; record its location in the map</small>
+    </div>
+
+    <div class="node">
+      <b>garbage collection</b>
+      <small class="standard-copy">Chép trang còn sống đi nơi khác rồi xoá khối cũ</small>
+      <small class="easy-only">Dọn các trang cũ không ai cần nữa</small>
+      <small class="en-only" lang="en">Copy live pages elsewhere, then erase the old block</small>
+    </div>
+
+    <div class="node">
+      <b>wear leveling</b>
+      <small class="standard-copy">Rải đều số lần xoá/lập trình lên mọi khối</small>
+      <small class="easy-only">Chia đều việc ghi để không trang nào mòn trước</small>
+      <small class="en-only" lang="en">Spread erase/program cycles evenly across all blocks</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#chip-flash">
+    <span>01</span>
+    <b class="standard-copy">Chip flash thô: trang, khối, đọc–xoá–lập trình, độ mòn</b>
+    <b class="easy-only">Cuốn sổ chỉ viết được một lần mỗi dòng</b>
+    <b class="en-only" lang="en">Raw flash: pages, blocks, read–erase–program, wear</b>
+  </a>
+  <a href="#ftl-nhat-ky">
+    <span>02</span>
+    <b class="standard-copy">Lớp dịch flash: từ ánh xạ trực tiếp đến FTL cấu trúc nhật ký</b>
+    <b class="easy-only">Người thủ thư bên trong SSD</b>
+    <b class="en-only" lang="en">The FTL: from direct mapping to a log-structured FTL</b>
+  </a>
+  <a href="#cai-gia-nhat-ky">
+    <span>03</span>
+    <b class="standard-copy">Cái giá của nhật ký: dọn rác, bảng ánh xạ, san đều độ mòn, giá thành</b>
+    <b class="easy-only">Dọn dẹp, sổ ghi chỗ, và chia đều việc</b>
+    <b class="en-only" lang="en">The cost of the log: garbage collection, mapping tables, wear leveling, cost</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="chip-flash" aria-labelledby="chip-flash-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="chip-flash-title">
+      <span class="standard-copy">Chip flash thô: đọc thì dễ, ghi thì phải xoá cả khối trước</span>
+      <span class="easy-only">Cuốn sổ đặc biệt: đọc nhanh, nhưng viết lại thì phải tẩy cả trang</span>
+      <span class="en-only" lang="en">Raw flash: reading is easy, writing means erasing a whole block first</span>
+    </h2>
+    <p class="standard-copy">Mỗi transistor flash lưu một hoặc vài bit dưới dạng mức điện tích bị giữ lại bên trong. Chip SLC lưu 1 bit mỗi ô, MLC lưu 2 bit (bốn mức điện tích: thấp, hơi thấp, hơi cao, cao), TLC lưu 3 bit; SLC nhanh hơn và đắt hơn.<span class="cite"><a href="#ref-1">1</a></span> Các ô được gom thành <i>bank</i> hay <i>plane</i>, và mỗi bank được truy cập theo hai đơn vị: <b>khối</b> (<span lang="en">erase block</span>), thường 128 KB hoặc 256 KB, và <b>trang</b>, cỡ vài KB (ví dụ 4 KB).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một chip flash giống một chồng sổ. Mỗi cuốn sổ (khối) có nhiều trang. Bạn đọc được bất kỳ trang nào rất nhanh. Nhưng muốn viết lại, bạn phải tẩy trắng nguyên cuốn sổ trước. <b>Nhớ nhé: đọc theo trang, xoá theo khối, và khối thì lớn hơn trang rất nhiều.</b></p>
+    <p class="en-only" lang="en">Each flash transistor stores one or a few bits as a level of trapped charge. SLC chips store 1 bit per cell, MLC 2 bits (four charge levels: low, somewhat low, somewhat high, high), TLC 3 bits; SLC is faster and more expensive.<span class="cite"><a href="#ref-1">1</a></span> Cells are grouped into banks or planes, and a bank is accessed in two units: <b>blocks</b> (erase blocks), typically 128 KB or 256 KB, and <b>pages</b> of a few KB (e.g., 4 KB).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Sách cảnh báo về thuật ngữ: "khối" và "trang" ở đây không phải khối của đĩa và RAID, cũng không phải trang của bộ nhớ ảo. Lý do, theo lời các tác giả, là không có một cơ quan trung ương nào quyết định thuật ngữ, nên việc của người học là nhớ nghĩa của từ trong từng lĩnh vực.<span class="cite"><a href="#ref-1">1</a></span> Hộp tổng kết cuối chương nêu khoảng rộng hơn phần thân: khối 128 KB–2 MB, trang 1 KB–8 KB.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book warns about terminology: "block" and "page" here are neither the blocks of disks and RAIDs nor the pages of virtual memory. The reason, the authors say, is that there is no central authority deciding terms, so the learner's job is to remember what a word means in each domain.<span class="cite"><a href="#ref-1">1</a></span> The end-of-chapter summary box gives wider ranges than the body: blocks of 128 KB–2 MB, pages of 1 KB–8 KB.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Chip flash có ba thao tác. <b>Đọc</b> một trang: nhanh, cỡ hàng chục micro giây, gần như không phụ thuộc vị trí, nên flash là thiết bị truy cập ngẫu nhiên. <b>Xoá</b> một khối: đặt mọi bit thành 1, huỷ toàn bộ nội dung của khối, mất vài mili giây. <b>Lập trình</b> một trang: đổi một số bit 1 thành 0 để ghi nội dung, cỡ hàng trăm micro giây.<span class="cite"><a href="#ref-1">1</a></span> Trang đi qua các trạng thái INVALID → ERASED (sau khi xoá khối) → VALID (sau khi lập trình); muốn đổi một trang VALID thì chỉ còn cách xoá cả khối.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Đọc là liếc qua một trang. Xoá là tẩy trắng cả cuốn sổ, lâu và mệt. Lập trình là viết lên một trang đã trắng, và chỉ viết được một lần. <b>Nhớ nhé: trang đã viết rồi thì không viết đè được, phải tẩy cả cuốn.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A flash chip has three operations. <b>Read</b> a page: fast, tens of microseconds, largely independent of location, so flash is a random-access device. <b>Erase</b> a block: sets every bit to 1, destroying the block's contents, taking a few milliseconds. <b>Program</b> a page: changes some 1s to 0s to write the contents, taking hundreds of microseconds.<span class="cite"><a href="#ref-1">1</a></span> A page moves through the states INVALID → ERASED (after its block is erased) → VALID (after programming); the only way to change a VALID page is to erase its whole block.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Read (trang) · ~10 µs<br>Program (trang) · ~100 µs<br>Erase (khối) · ~1 ms<br>&nbsp;&nbsp;&nbsp;↓<br>iiii → Erase → EEEE<br>→ Program(0) → VEEE<br>→ Program(0) → <b>lỗi</b><br>⇒ ghi = <b>xoá khối + lập trình trang</b></p>
+      <p class="easy-only">đọc · nhanh<br>viết · chậm hơn<br>tẩy cả cuốn · rất chậm<br>&nbsp;&nbsp;→ viết rồi thì phải tẩy mới viết lại</p>
+      <p class="en-only" lang="en">Read (page) · ~10 µs<br>Program (page) · ~100 µs<br>Erase (block) · ~1 ms<br>&nbsp;&nbsp;&nbsp;↓<br>iiii → Erase → EEEE<br>→ Program(0) → VEEE<br>→ Program(0) → <b>error</b><br>⇒ write = <b>erase block + program page</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">erase before program</span>
+      <h3>
+        <span class="standard-copy">Xoá trước khi ghi: ghi một trang có thể xoá sạch ba trang hàng xóm</span>
+        <span class="easy-only">Tẩy cả cuốn để sửa một trang</span>
+        <span class="en-only" lang="en">Erase before program: writing one page can wipe out its neighbours</span>
+      </h3>
+      <p class="standard-copy">Ví dụ chi tiết của sách dùng một khối bốn trang, mỗi trang 8 bit, đều VALID. Muốn ghi lại trang 0, phải xoá cả khối, mọi trang thành <code>11111111</code>; sau khi lập trình trang 0 với nội dung mới, nội dung cũ của trang 1, 2, 3 đã mất. Vì vậy trước khi ghi đè bất kỳ trang nào, phải chuyển dữ liệu còn cần sang chỗ khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn muốn sửa một dòng ở trang đầu cuốn sổ. Nhưng luật là phải tẩy cả cuốn. Nếu không chép ba trang còn lại ra giấy nháp trước, bạn sẽ mất chúng. <b>Nhớ nhé: trước khi xoá một khối, phải cứu những trang còn cần.</b></p>
+      <p class="en-only" lang="en">The book's detailed example uses a four-page block of 8-bit pages, all VALID. To rewrite page 0 the whole block must be erased, turning every page into <code>11111111</code>; after page 0 is programmed with new contents, the old contents of pages 1, 2, and 3 are gone. So before overwriting any page, the data still needed must be moved elsewhere.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mọi thiết kế ở phần sau của chương: ánh xạ trực tiếp, nhật ký, dọn rác đều là những cách khác nhau để sống chung với quy tắc "xoá cả khối".</span>
+        <span class="easy-only">Mọi mánh khoé bên trong SSD đều sinh ra từ luật "tẩy cả cuốn" này.</span>
+        <span class="en-only" lang="en">In every design later in the chapter: direct mapping, logging, garbage collection are all different ways of living with the "erase the whole block" rule.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">wear out · P/E cycles</span>
+      <h3>
+        <span class="standard-copy">Mòn: mỗi chu kỳ xoá/lập trình để lại một chút điện tích thừa</span>
+        <span class="easy-only">Tẩy nhiều thì giấy rách</span>
+        <span class="en-only" lang="en">Wear out: each erase/program cycle leaves a little extra charge</span>
+      </h3>
+      <p class="standard-copy">Chip flash là silicon thuần nên ít kiểu hỏng hơn đĩa cơ (không có chuyện đầu từ chạm mặt đĩa). Mối lo chính là <b>mòn</b>: mỗi lần xoá và lập trình, khối tích thêm một chút điện tích, đến lúc không còn phân biệt được 0 và 1 thì khối hết dùng được.<span class="cite"><a href="#ref-1">1</a></span> Nhà sản xuất đánh giá khối MLC chịu khoảng 10.000 chu kỳ P/E (<span lang="en">Program/Erase</span>), SLC khoảng 100.000; nhưng sách nói tuổi thọ thật còn chưa rõ và nghiên cứu cho thấy nó dài hơn nhiều so với dự kiến.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi lần tẩy, giấy mỏng đi một chút. Tẩy đủ nhiều thì chữ mới viết lên không còn đọc rõ. Nhà sản xuất ghi trên hộp "tẩy được khoảng mười nghìn lần", nhưng thử nghiệm cho thấy thường được nhiều hơn. <b>Nhớ nhé: flash mòn theo số lần xoá, nên đừng để một chỗ bị xoá mãi.</b></p>
+      <p class="en-only" lang="en">Flash chips are pure silicon and so have fewer failure modes than mechanical disks (no head crash). The main concern is <b>wear out</b>: each erase and program leaves a block with a little extra charge, and once 0 and 1 can no longer be told apart the block becomes unusable.<span class="cite"><a href="#ref-1">1</a></span> Manufacturers rate MLC blocks at about 10,000 P/E (Program/Erase) cycles and SLC at about 100,000; but the book says real lifetimes are not well known and research shows they are much longer than expected.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi thông số SSD ghi độ bền theo lượng dữ liệu ghi tối đa: đó là cách nhà sản xuất quy chu kỳ P/E của chip ra con số người dùng hiểu được (diễn giải của trang này).</span>
+        <span class="easy-only">Khi hộp SSD ghi "độ bền: ghi được bao nhiêu TB".</span>
+        <span class="en-only" lang="en">When an SSD's spec sheet states endurance as a maximum amount of data written: that is the chip's P/E rating translated into user terms (this page's reading).</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Dài hơn dự kiến" là bao nhiêu?</span><span class="en-only" lang="en">How much "longer than expected"?</span></h4>
+          <p><span class="vi-only">Sách dẫn nghiên cứu của Boboila và Desnoyers (FAST 2010), và ở mục tham khảo ghi rằng độ bền đôi khi vượt dự đoán của nhà sản xuất tới 100 lần.<span class="cite"><a href="#ref-1">1</a></span> Tóm tắt của chính bài báo nói các phép đo ở mức chip cho độ bền vượt xa giá trị danh định "tới khoảng 100 lần", và các tác giả còn suy ngược cấu trúc FTL của vài thiết bị USB để giải thích độ bền toàn thiết bị.<span class="cite"><a href="#ref-4">4</a></span> Vì vậy các con số 10.000 / 100.000 nên đọc là mức danh định, không phải giới hạn vật lý cứng.</span><span class="en-only" lang="en">The book cites Boboila and Desnoyers (FAST 2010), and its reference note says endurance sometimes exceeds manufacturer predictions by up to 100×.<span class="cite"><a href="#ref-1">1</a></span> The paper's own abstract reports chip-level endurance far in excess of nominal values "by a factor of as much as 100", and the authors reverse-engineer the FTLs of several USB devices to explain whole-device endurance.<span class="cite"><a href="#ref-4">4</a></span> So the 10,000 / 100,000 figures are best read as ratings, not hard physical limits.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bảng tốc độ của chip thô</span><span class="en-only" lang="en">The raw-chip latency table</span></h4>
+          <p><span class="vi-only">Hình 44.2, lấy từ báo chí công nghệ (bài của Vatto trên AnandTech), cho độ trễ: SLC đọc 25 µs, lập trình 200–300 µs, xoá 1500–2000 µs; MLC 50 / 600–900 / ~3000 µs; TLC ~75 / ~900–1350 / ~4500 µs.<span class="cite"><a href="#ref-1">1</a></span> Càng nhồi nhiều bit vào một ô, ghi càng chậm; vì thế muốn ghi nhanh phải dùng nhiều chip song song.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Figure 44.2, drawn from the popular press (Vatto in AnandTech), gives latencies: SLC read 25 µs, program 200–300 µs, erase 1500–2000 µs; MLC 50 / 600–900 / ~3000 µs; TLC ~75 / ~900–1350 / ~4500 µs.<span class="cite"><a href="#ref-1">1</a></span> The more bits per cell, the slower the write; good write performance therefore requires many chips in parallel.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">read / program disturbance</span>
+      <h3>
+        <span class="standard-copy">Nhiễu: chạm vào một trang có thể lật bit ở trang bên cạnh</span>
+        <span class="easy-only">Viết mạnh tay làm lem sang trang bên</span>
+        <span class="en-only" lang="en">Disturbance: touching one page can flip bits next door</span>
+      </h3>
+      <p class="standard-copy">Vấn đề tin cậy thứ hai của chip flash là <b>nhiễu</b>: khi truy cập một trang, một số bit ở các trang lân cận có thể bị lật. Tuỳ việc đang đọc hay đang lập trình mà gọi là <span lang="en">read disturb</span> hay <span lang="en">program disturb</span>.<span class="cite"><a href="#ref-1">1</a></span> Để giảm nhiễu khi lập trình, FTL thường ghi các trang trong một khối đã xoá theo thứ tự từ trang thấp đến trang cao.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi bạn viết mạnh tay lên một trang, mực có thể thấm sang trang bên. Để đỡ lem, người ta viết lần lượt từ trang đầu xuống trang cuối, không nhảy lung tung. <b>Nhớ nhé: SSD ghi các trang trong khối theo thứ tự để giảm nhiễu.</b></p>
+      <p class="en-only" lang="en">Flash's second reliability problem is <b>disturbance</b>: accessing one page can flip some bits in neighbouring pages, called read disturbs or program disturbs depending on whether the page is being read or programmed.<span class="cite"><a href="#ref-1">1</a></span> To reduce program disturbance, FTLs commonly program the pages of an erased block in order, from low page to high.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong ví dụ FTL nhật ký của sách: thiết bị luôn ghi vào trang trống kế tiếp, từ trang 0 trở đi, đúng theo quy tắc ghi tuần tự này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">SSD luôn viết vào "dòng trống tiếp theo", không bao giờ nhảy cóc.</span>
+        <span class="en-only" lang="en">In the book's log-structured FTL example: the device always writes to the next free page, from page 0 onward, following exactly this sequential rule.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tóm lại phần chip thô: đọc thì xuất sắc, vượt xa khả năng đọc ngẫu nhiên của đĩa cơ; ghi thì rắc rối và tốn kém, và chính chu kỳ xoá/lập trình lặp lại gây ra vấn đề tin cậy lớn nhất là mòn. Khi thiết kế lưu trữ trên flash, hiệu năng và độ tin cậy của việc <i>ghi</i> là trọng tâm.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cuốn sổ flash đọc rất nhanh, nhưng viết thì khó và mỗi lần tẩy làm nó cũ đi. Vậy phải có người quản lý việc viết thật khéo. <b>Nhớ nhé: mọi rắc rối của SSD nằm ở việc ghi, không phải việc đọc.</b></p>
+    <p class="en-only" lang="en">To sum up raw flash: reading is excellent, far beyond a mechanical disk's random reads; writing is tricky and expensive, and the repeated erase/program cycle causes the biggest reliability problem, wear out. When designing storage on flash, the performance and reliability of <i>writing</i> is the central focus.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="ftl-nhat-ky" aria-labelledby="ftl-nhat-ky-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="ftl-nhat-ky-title">
+      <span class="standard-copy">Lớp dịch flash: vì sao ánh xạ trực tiếp thất bại và nhật ký thắng</span>
+      <span class="easy-only">Người thủ thư bên trong SSD: đừng viết đè, hãy viết tiếp</span>
+      <span class="en-only" lang="en">The flash translation layer: why direct mapping fails and logging wins</span>
+    </h2>
+    <p class="standard-copy">Giao diện lưu trữ chuẩn là giao diện khối: đọc hay ghi các khối (sector) 512 byte trở lên theo một địa chỉ khối. Nhiệm vụ của SSD là dựng giao diện ấy trên các chip flash thô. Bên trong, SSD gồm một số chip flash, một ít bộ nhớ khả biến (ví dụ SRAM) để đệm dữ liệu và giữ bảng ánh xạ, và logic điều khiển.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Máy tính chỉ biết nói "đọc ô số 100", "ghi ô số 101". Bên trong SSD có một bộ điều khiển nhỏ, một ít bộ nhớ nháp, và nhiều chip flash. Bộ điều khiển phải biến những câu lệnh đơn giản đó thành các thao tác đọc, xoá, viết trên chip. <b>Nhớ nhé: SSD giả làm một chiếc đĩa bình thường, còn bên trong nó làm việc rất khác.</b></p>
+    <p class="en-only" lang="en">The standard storage interface is block-based: read or write blocks (sectors) of 512 bytes or more at a block address. The SSD's task is to provide that interface atop raw flash chips. Internally it holds some flash chips, some volatile memory (e.g., SRAM) for buffering data and holding mapping tables, and control logic.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Lớp dịch flash</b> (<span lang="en">flash translation layer</span>, FTL) nhận yêu cầu đọc/ghi trên <i>khối logic</i> và biến chúng thành lệnh đọc, xoá, lập trình trên <i>khối và trang vật lý</i>, với mục tiêu hiệu năng cao và độ tin cậy cao.<span class="cite"><a href="#ref-1">1</a></span> <b>Khuếch đại ghi</b> (<span lang="en">write amplification</span>) là tổng lưu lượng ghi (tính bằng byte) mà FTL đẩy xuống chip flash chia cho tổng lưu lượng ghi mà máy khách gửi cho SSD.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> FTL là người thủ thư. Bạn bảo "cất cuốn này vào ô 100", thủ thư tự chọn kệ thật và ghi vào sổ. "Khuếch đại ghi" là: bạn nhờ cất một cuốn, nhưng thủ thư phải bê tới năm cuốn mới xong việc. <b>Nhớ nhé: khuếch đại ghi càng gần 1 càng tốt.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>flash translation layer</b> (FTL) takes read and write requests on <i>logical blocks</i> and turns them into read, erase, and program commands on <i>physical blocks and pages</i>, aiming for excellent performance and high reliability.<span class="cite"><a href="#ref-1">1</a></span> <b>Write amplification</b> is the total write traffic (in bytes) the FTL issues to the flash chips divided by the total write traffic (in bytes) the client issues to the SSD.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">khuếch đại ghi =<br>&nbsp;&nbsp;byte FTL ghi xuống flash<br>&nbsp;&nbsp;÷ byte máy khách ghi vào SSD<br>&nbsp;&nbsp;&nbsp;↓<br>hiệu năng: chip song song + khuếch đại ghi thấp<br>tin cậy: san đều độ mòn + ghi trang tuần tự</p>
+      <p class="easy-only">việc thủ thư làm<br>&nbsp;&nbsp;÷ việc bạn nhờ<br>&nbsp;&nbsp;→ càng gần 1 càng tốt</p>
+      <p class="en-only" lang="en">write amplification =<br>&nbsp;&nbsp;bytes FTL writes to flash<br>&nbsp;&nbsp;÷ bytes client writes to SSD<br>&nbsp;&nbsp;&nbsp;↓<br>performance: parallel chips + low amplification<br>reliability: wear leveling + in-order page writes</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">direct-mapped FTL</span>
+      <h3>
+        <span class="standard-copy">FTL ánh xạ trực tiếp: trang logic N là trang vật lý N, và đó là ý tồi</span>
+        <span class="easy-only">Mỗi ô một chỗ cố định: nghe gọn, nhưng tệ</span>
+        <span class="en-only" lang="en">Direct-mapped FTL: logical page N is physical page N, and that is a bad idea</span>
+      </h3>
+      <p class="standard-copy">Cách đơn giản nhất: đọc trang logic N thì đọc trang vật lý N. Ghi trang logic N thì phải đọc cả khối chứa nó, xoá khối, rồi lập trình lại các trang cũ cùng trang mới. Mỗi lần ghi vì thế tốn một lần đọc khối, một lần xoá và nhiều lần lập trình; khuếch đại ghi tỉ lệ với số trang trong khối, và hiệu năng ghi còn tệ hơn cả ổ cứng cơ.<span class="cite"><a href="#ref-1">1</a></span> Về tin cậy còn tệ hơn: dữ liệu bị ghi đè liên tục (như siêu dữ liệu hệ thống tệp) khiến cùng một khối bị xoá đi xoá lại và mòn nhanh, vì cách làm này trao quyền quyết định độ mòn cho chính khối lượng công việc.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thủ thư cố định: sách số 100 luôn nằm ở kệ 100. Muốn thay sách số 100, phải bê cả kệ xuống, lau sạch, rồi xếp lại từng cuốn. Chậm khủng khiếp, mà kệ nào hay bị thay sách thì nhanh hỏng. <b>Nhớ nhé: ánh xạ cố định vừa chậm vừa làm flash mòn không đều.</b></p>
+      <p class="en-only" lang="en">The simplest approach: a read of logical page N reads physical page N. A write of logical page N must read the entire containing block, erase it, then program the old pages plus the new one. Every write thus costs a block read, an erase, and many programs; write amplification is proportional to the pages per block, and write performance is worse even than a mechanical hard drive.<span class="cite"><a href="#ref-1">1</a></span> Reliability is worse still: data that is overwritten repeatedly (such as file-system metadata) erases the same block over and over and wears it out quickly, because the scheme hands control of wear to the client workload.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài tập mô phỏng <code>ssd.py</code> của chương, chế độ <code>-T direct</code> được dùng làm mốc "rất tệ" để so với FTL nhật ký.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong phần bài tập, kiểu thủ thư cố định này là "ví dụ xấu" để so sánh.</span>
+        <span class="en-only" lang="en">In the chapter's <code>ssd.py</code> simulation homework, <code>-T direct</code> serves as the "very bad" baseline against the log-structured FTL.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">log-structured FTL</span>
+      <h3>
+        <span class="standard-copy">FTL cấu trúc nhật ký: luôn ghi vào chỗ trống kế tiếp, nhớ vị trí trong bảng ánh xạ</span>
+        <span class="easy-only">Đừng viết đè, cứ viết tiếp vào dòng trống</span>
+        <span class="en-only" lang="en">Log-structured FTL: always write to the next free spot, remember it in a map</span>
+      </h3>
+      <p class="standard-copy">Phần lớn FTL ngày nay có cấu trúc nhật ký. Khi ghi khối logic N, thiết bị nối bản ghi vào chỗ trống kế tiếp trong khối đang được ghi, và lưu trong một <b>bảng ánh xạ</b> địa chỉ vật lý của từng khối logic.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: các khối 16 KB, mỗi khối bốn trang 4 KB; máy khách ghi các khối logic 100, 101, 2000, 2001. FTL xoá khối vật lý 0, rồi đặt chúng lần lượt vào trang 0, 1, 2, 3, và bảng ánh xạ ghi 100→0, 101→1, 2000→2, 2001→3.<span class="cite"><a href="#ref-1">1</a></span> Việc xoá chỉ thỉnh thoảng mới cần, chuỗi đọc–sửa–ghi tốn kém biến mất, và việc ghi được rải khắp các trang.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thủ thư mới thông minh hơn: sách mới cứ xếp vào chỗ trống tiếp theo trên kệ, rồi ghi vào sổ "sách 100 ở chỗ số 0". Khi bạn hỏi sách 100, thủ thư tra sổ là ra. Không cần bê cả kệ xuống nữa. <b>Nhớ nhé: nhật ký + sổ ghi chỗ = ghi nhanh và mòn đều hơn.</b></p>
+      <p class="en-only" lang="en">Most FTLs today are log structured. On a write to logical block N the device appends it to the next free spot in the block currently being written, and a <b>mapping table</b> stores the physical address of each logical block.<span class="cite"><a href="#ref-1">1</a></span> The book's example: 16 KB blocks of four 4 KB pages; the client writes logical blocks 100, 101, 2000, 2001. The FTL erases physical block 0, places them in pages 0, 1, 2, 3, and the map records 100→0, 101→1, 2000→2, 2001→3.<span class="cite"><a href="#ref-1">1</a></span> Erases are needed only once in a while, the costly read-modify-write disappears, and writes spread across all pages.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bảng hiệu năng cuối chương: SSD ghi ngẫu nhiên nhanh hơn đọc ngẫu nhiên, và sách giải thích đó là nhờ thiết kế nhật ký biến ghi ngẫu nhiên thành ghi tuần tự.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi SSD ghi những mẩu nhỏ rải rác nhanh một cách bất ngờ.</span>
+        <span class="en-only" lang="en">In the end-of-chapter performance table: SSD random writes beat random reads, which the book attributes to the log-structured design turning random writes into sequential ones.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Mất điện thì bảng ánh xạ ra sao?</span><span class="en-only" lang="en">What happens to the map on power loss?</span></h4>
+          <p><span class="vi-only">Bảng ánh xạ nằm trong bộ nhớ khả biến, nhưng không thể để mất nó. Cách đơn giản nhất là lưu kèm thông tin ánh xạ với mỗi trang trong vùng <b>ngoài băng</b> (<span lang="en">out-of-band</span>, OOB); khi khởi động lại, thiết bị quét các vùng OOB để dựng lại bảng. Quét cả một SSD lớn thì chậm, nên các thiết bị cao cấp dùng kỹ thuật ghi nhật ký và checkpoint phức tạp hơn.<span class="cite"><a href="#ref-1">1</a></span> Đây đúng là ý tưởng của Chương 42 (journaling) và Chương 43 (LFS), giờ chạy bên trong thiết bị.</span><span class="en-only" lang="en">The map lives in volatile memory, yet it cannot be lost. The simplest fix is to store some mapping information with each page in an <b>out-of-band</b> (OOB) area; on restart the device scans the OOB areas to rebuild the map. Scanning a large SSD is slow, so higher-end devices use more complex logging and checkpointing.<span class="cite"><a href="#ref-1">1</a></span> These are exactly the ideas of Chapter 42 (journaling) and Chapter 43 (LFS), now running inside the device.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Giao diện ổn định, bên dưới đổi tuỳ ý</span><span class="en-only" lang="en">A stable interface, anything below it</span></h4>
+          <p><span class="vi-only">Mục "Mẹo" của chương nói về tương thích ngược: một giao diện ổn định giữa hai tầng cho phép mỗi bên đổi mới mà vẫn liên thông, như ổ đĩa luôn cung cấp cùng giao diện khối cho hệ thống tệp. Nhưng giao diện của thế hệ trước có thể không hợp với thế hệ sau; sách lấy ZFS làm ví dụ về việc thiết kế lại hệ thống tệp và RAID thành một khối thống nhất.<span class="cite"><a href="#ref-1">1</a></span> SSD là trường hợp điển hình: FTL tồn tại chính là để giữ giao diện khối cũ trên một phương tiện hoàn toàn khác.</span><span class="en-only" lang="en">The chapter's Tip is about backwards compatibility: a stable interface between two layers lets each side innovate while staying interoperable, as disks give file systems the same block interface. But interfaces from one generation may not suit the next; the book cites ZFS as an example of rethinking file systems and RAID as an integrated whole.<span class="cite"><a href="#ref-1">1</a></span> SSDs are the textbook case: the FTL exists precisely to keep the old block interface atop a completely different medium.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">parallelism · overprovisioning</span>
+      <h3>
+        <span class="standard-copy">Song song và dự phòng dung lượng: hai đòn bẩy hiệu năng</span>
+        <span class="easy-only">Nhiều thủ thư cùng làm, và có thêm kệ trống</span>
+        <span class="en-only" lang="en">Parallelism and overprovisioning: two performance levers</span>
+      </h3>
+      <p class="standard-copy">Sách chỉ lướt qua nhưng khẳng định mọi SSD hiện đại đều dùng nhiều chip song song bên trong để đạt hiệu năng cao.<span class="cite"><a href="#ref-1">1</a></span> Một đòn bẩy khác là <b>dự phòng dung lượng</b> (<span lang="en">overprovisioning</span>): thêm flash vượt dung lượng công bố, để việc dọn dẹp có thể hoãn lại và đẩy ra nền lúc thiết bị rảnh; dung lượng thêm cũng tăng băng thông nội bộ dành cho dọn dẹp.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Một thư viện có nhiều thủ thư làm cùng lúc thì nhanh hơn. Và nếu có thêm vài kệ trống mà khách không thấy, thủ thư có thể để dành việc dọn dẹp tới lúc vắng khách. <b>Nhớ nhé: SSD giấu bớt dung lượng để có chỗ xoay xở.</b></p>
+      <p class="en-only" lang="en">The book only touches on it but states that all modern SSDs use multiple chips internally for performance.<span class="cite"><a href="#ref-1">1</a></span> Another lever is <b>overprovisioning</b>: adding flash beyond the advertised capacity so cleaning can be delayed and pushed to the background when the device is less busy; the extra capacity also adds internal bandwidth for cleaning.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài của Agrawal và cộng sự (USENIX 2008), được sách giới thiệu là tổng quan xuất sắc về thiết kế SSD, phân tích chính các đánh đổi này: song song giữa các chip, dự phòng dung lượng, dọn dẹp và san đều độ mòn.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Khi dung lượng thật của SSD hơi ít hơn con số trên vỏ hộp.</span>
+        <span class="en-only" lang="en">The Agrawal et al. paper (USENIX 2008), which the book calls an excellent overview of SSD design, analyses exactly these trade-offs: parallelism across chips, overprovisioning, cleaning, and wear leveling.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">FTL nhật ký giải được bài toán ghi tại chỗ, nhưng sách nói ngay nó có hai mặt trái: ghi đè sinh ra <b>rác</b>, tức các phiên bản cũ nằm rải rác trên thiết bị và phải dọn; và bảng ánh xạ trong bộ nhớ càng lớn khi thiết bị càng lớn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Viết tiếp thay vì viết đè thì nhanh, nhưng các bản cũ vẫn nằm trên kệ, và cuốn sổ ghi chỗ ngày càng dày. <b>Nhớ nhé: nhật ký đổi rắc rối cũ lấy hai rắc rối mới.</b></p>
+    <p class="en-only" lang="en">The log-structured FTL solves in-place writing, but the book immediately names two downsides: overwrites create <b>garbage</b>, old versions of data scattered around the device that must be reclaimed; and the in-memory mapping table grows with the device.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="cai-gia-nhat-ky" aria-labelledby="cai-gia-nhat-ky-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="cai-gia-nhat-ky-title">
+      <span class="standard-copy">Cái giá của nhật ký: dọn rác, bảng ánh xạ và san đều độ mòn</span>
+      <span class="easy-only">Ba việc nhà của người thủ thư</span>
+      <span class="en-only" lang="en">The cost of the log: garbage collection, mapping tables, and wear leveling</span>
+    </h2>
+    <p class="standard-copy">Nửa sau của chương đi qua từng cái giá mà thiết kế nhật ký phải trả, rồi khép lại bằng phép so sánh hiệu năng và giá thành giữa SSD và ổ cứng. Điểm chung: mỗi giải pháp đều tốn thêm I/O nội bộ, tức đều đẩy khuếch đại ghi lên, nên thiết kế FTL là nghệ thuật giữ phần chi phí thêm ấy ở mức nhỏ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thủ thư phải làm ba việc nhà: dọn các bản sách cũ, giữ cuốn sổ ghi chỗ không quá dày, và chia đều việc cho các kệ. Việc nhà nào cũng tốn thêm công. <b>Nhớ nhé: SSD tốt là SSD làm việc nhà ít mà khéo.</b></p>
+    <p class="en-only" lang="en">The second half of the chapter walks through each cost the log design pays, then closes with a performance and cost comparison between SSDs and hard drives. The common thread: every remedy costs extra internal I/O and so raises write amplification, so FTL design is the art of keeping that overhead small.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Dọn rác</b> (<span lang="en">garbage collection</span>): tìm một khối chứa trang chết, đọc các trang còn sống trong khối đó, ghi chúng vào cuối nhật ký, rồi xoá cả khối để dùng lại.<span class="cite"><a href="#ref-1">1</a></span> <b>San đều độ mòn</b> (<span lang="en">wear leveling</span>): rải công việc xoá/lập trình đều lên mọi khối, để chúng mòn gần như cùng lúc thay vì vài khối "được ưa chuộng" hỏng sớm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Dọn rác: lấy những cuốn còn dùng ra khỏi kệ cũ, xếp sang chỗ mới, rồi lau sạch kệ cũ. San đều: thỉnh thoảng chuyển sách ít ai đụng tới sang chỗ khác, để kệ của chúng cũng được dùng. <b>Nhớ nhé: dọn rác lấy lại chỗ, san đều kéo dài tuổi thọ.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Garbage collection</b>: find a block containing dead pages, read the live pages from it, write them to the end of the log, and erase the whole block for reuse.<span class="cite"><a href="#ref-1">1</a></span> <b>Wear leveling</b>: spread erase/program work evenly across all blocks so they wear out at roughly the same time instead of a few "popular" blocks failing early.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">ghi đè → trang cũ thành <b>rác</b><br>&nbsp;&nbsp;↓ dọn rác<br>đọc trang sống → ghi cuối log → xoá khối<br>&nbsp;&nbsp;↓<br>1 TB ÷ 4 KB × 4 byte ≈ <b>1 GB</b> bảng ánh xạ<br>&nbsp;&nbsp;↓<br>khối / lai / cache ánh xạ<br>mọi cách đều ⇒ thêm I/O ⇒ khuếch đại ghi ↑</p>
+      <p class="easy-only">viết tiếp → bản cũ thành rác<br>&nbsp;&nbsp;→ dọn rác: cứu bản còn dùng, lau kệ<br>&nbsp;&nbsp;→ sổ ghi chỗ quá dày: ghi gọn lại<br>&nbsp;&nbsp;→ kệ ít dùng: chuyển sách đi</p>
+      <p class="en-only" lang="en">overwrite → old page becomes <b>garbage</b><br>&nbsp;&nbsp;↓ garbage collection<br>read live pages → append to log → erase block<br>&nbsp;&nbsp;↓<br>1 TB ÷ 4 KB × 4 bytes ≈ <b>1 GB</b> of map<br>&nbsp;&nbsp;↓<br>block / hybrid / cached mapping<br>every remedy ⇒ extra I/O ⇒ write amplification ↑</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">garbage collection · trim</span>
+      <h3>
+        <span class="standard-copy">Dọn rác: chép phần còn sống, xoá phần còn lại</span>
+        <span class="easy-only">Dọn kệ: cứu sách còn dùng, lau phần còn lại</span>
+        <span class="en-only" lang="en">Garbage collection: copy what lives, erase the rest</span>
+      </h3>
+      <p class="standard-copy">Tiếp ví dụ: máy khách ghi lại khối 100 và 101 với nội dung c1, c2. Chúng được ghi vào trang 4 và 5 (sau khi xoá khối vật lý 1), bảng ánh xạ đổi thành 100→4, 101→5. Trang 0 và 1 vẫn mang trạng thái VALID nhưng chứa rác.<span class="cite"><a href="#ref-1">1</a></span> Để thu hồi khối 0, thiết bị đọc hai trang sống (2 và 3, chứa 2000 và 2001), ghi chúng vào cuối nhật ký (trang 6 và 7), rồi xoá khối 0. Muốn biết trang nào sống, mỗi khối lưu thông tin về khối logic nằm trong từng trang, rồi đối chiếu với bảng ánh xạ.<span class="cite"><a href="#ref-1">1</a></span> Ứng viên lý tưởng là một khối toàn trang chết: xoá ngay được mà không phải chép gì.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn thay sách 100 và 101 bằng bản mới. Bản cũ vẫn nằm trên kệ đầu tiên nhưng không ai cần nữa. Thủ thư muốn dùng lại kệ đó, nên chuyển hai cuốn còn dùng (2000 và 2001) sang kệ khác, rồi lau sạch kệ. Kệ toàn sách bỏ đi là dễ nhất: lau luôn, không phải chuyển gì. <b>Nhớ nhé: dọn rác tốn công vì phải chép những trang còn sống.</b></p>
+      <p class="en-only" lang="en">Continuing the example: the client rewrites blocks 100 and 101 with c1, c2. They go to pages 4 and 5 (after physical block 1 is erased), and the map becomes 100→4, 101→5. Pages 0 and 1 are still marked VALID but hold garbage.<span class="cite"><a href="#ref-1">1</a></span> To reclaim block 0, the device reads its two live pages (2 and 3, holding 2000 and 2001), writes them to the end of the log (pages 6 and 7), and erases block 0. To tell live from dead, each block records which logical block each page holds, checked against the map.<span class="cite"><a href="#ref-1">1</a></span> The ideal candidate is a block of only dead pages: it can be erased at once with no data migration.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lệnh <b>trim</b>: hệ điều hành báo cho thiết bị rằng một dải địa chỉ đã bị xoá. Với ổ cứng, ánh xạ là tĩnh nên trim gần như vô ích; với SSD nhật ký, nó cho phép bỏ thông tin khỏi FTL và thu hồi chỗ khi dọn rác.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+        <span class="easy-only">Khi máy tính bảo SSD "những ô này tôi xoá rồi, khỏi giữ", gọi là lệnh trim.</span>
+        <span class="en-only" lang="en">The <b>trim</b> command: the OS tells the device that an address range has been deleted. For a hard drive, whose mapping is static, trim is of little use; for a log-structured SSD it lets the FTL drop that information and reclaim the space during garbage collection.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hiện thực định hình giao diện</span><span class="en-only" lang="en">Implementation shapes the interface</span></h4>
+          <p><span class="vi-only">Bài học mà sách rút ra từ trim: ta hay coi giao diện và hiện thực là hai thứ tách biệt, nhưng ở đây chính hiện thực (ánh xạ linh hoạt) đòi hỏi một giao diện mới. Biết khối nào không còn cần là điều kiện để hiện thực hiệu quả hơn.<span class="cite"><a href="#ref-1">1</a></span> Đây là bản đối xứng với mục "Mẹo" về tương thích ngược ở cụm 02: giao diện cũ giữ được, nhưng đôi khi phải nới ra một chút.</span><span class="en-only" lang="en">The lesson the book draws from trim: we often treat interface and implementation as separate, but here the implementation (a flexible mapping) calls for a new interface; knowing which blocks are no longer needed makes for a more effective implementation.<span class="cite"><a href="#ref-1">1</a></span> It mirrors the backwards-compatibility Tip in cluster 02: the old interface survives, but sometimes it must stretch a little.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản ở ví dụ này</span><span class="en-only" lang="en">A version difference in this example</span></h4>
+          <p><span class="vi-only">Bản v1.00 (bản sách mà trang này theo; đầu trang của chương này trong bản sách in nhãn "Version 1.01") viết vụng ở chỗ này: "hai khối chết (trang 0 và 1) và hai khối sống" và đối chiếu "2000 và 2001" với bảng ánh xạ. Bản PDF trực tuyến v1.10 sửa thành "trang" và nói rõ trang 2, 3 còn được trỏ tới, trang 0, 1 thì không.<span class="cite"><a href="#ref-1">1</a></span> Nội dung kỹ thuật không đổi.</span><span class="en-only" lang="en">The v1.00 text (the edition this page follows; this chapter's running heads in it read "Version 1.01") is loose here: "two dead blocks (pages 0 and 1) and two lives blocks", checking "2000 and 2001" against the map. The online v1.10 PDF corrects this to "pages" and says pages 2 and 3 are still pointed to while pages 0 and 1 are not.<span class="cite"><a href="#ref-1">1</a></span> The technical content is unchanged.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">mapping table size · hybrid mapping</span>
+      <h3>
+        <span class="standard-copy">Bảng ánh xạ: 1 GB cho 1 TB, và ba cách để nó gọn lại</span>
+        <span class="easy-only">Cuốn sổ ghi chỗ quá dày</span>
+        <span class="en-only" lang="en">The mapping table: 1 GB for 1 TB, and three ways to shrink it</span>
+      </h3>
+      <p class="standard-copy">Ánh xạ theo trang cần một mục cho mỗi trang 4 KB: với SSD 1 TB và mục 4 byte, riêng bảng ánh xạ đã chiếm 1 GB bộ nhớ, nên sách gọi cách này là không thực tế.<span class="cite"><a href="#ref-1">1</a></span> <b>Ánh xạ theo khối</b> chỉ giữ một con trỏ cho mỗi khối, giống dùng trang lớn trong bộ nhớ ảo; nhưng mỗi lần "ghi nhỏ" (nhỏ hơn một khối vật lý) phải chép cả các trang sống cùng khối sang chỗ mới, ví dụ ghi khối logic 2002 buộc FTL đọc 2000, 2001, 2003 rồi ghi lại cả bốn.<span class="cite"><a href="#ref-1">1</a></span> <b>Ánh xạ lai</b> giữ vài <i>khối log</i> ánh xạ theo trang cùng một <i>bảng dữ liệu</i> ánh xạ theo khối, và định kỳ gộp khối log về dạng một con trỏ.<span class="cite"><a href="#ref-1">1</a></span> Cách thứ ba chỉ <b>cache</b> phần đang dùng của bảng ánh xạ trong bộ nhớ, dựa vào tính cục bộ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only">Nếu sổ ghi chỗ có một dòng cho mỗi cuốn sách, nó sẽ dày cả nghìn trang. Có ba cách: ghi theo cả kệ (gọn nhưng mỗi lần đổi một cuốn phải chuyển cả kệ); vừa ghi theo kệ vừa có vài trang ghi riêng từng cuốn mới (lai); hoặc chỉ mang theo những trang sổ hay dùng. <b>Nhớ nhé: sổ càng gọn thì việc ghi càng dễ tốn công, phải cân bằng.</b></p>
+      <p class="en-only" lang="en">Page mapping needs one entry per 4 KB page: for a 1 TB SSD with 4-byte entries, the map alone needs 1 GB of memory, so the book calls this scheme impractical.<span class="cite"><a href="#ref-1">1</a></span> <b>Block-based mapping</b> keeps one pointer per block, like using bigger pages in virtual memory; but every "small write" (less than a physical block) must copy the block's other live pages to a new place: writing logical block 2002 forces the FTL to read 2000, 2001, 2003 and rewrite all four.<span class="cite"><a href="#ref-1">1</a></span> <b>Hybrid mapping</b> keeps a few page-mapped <i>log blocks</i> plus a block-mapped <i>data table</i>, periodically merging log blocks back to single-pointer form.<span class="cite"><a href="#ref-1">1</a></span> A third approach simply <b>caches</b> the active part of the map in memory, relying on locality.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">DFTL của Gupta, Kim và Urgaonkar (ASPLOS 2009) là ví dụ sách dẫn cho cách cache có chọn lọc bảng ánh xạ theo trang, và cũng là nguồn sách dẫn về chi phí của các lần gộp.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Giống như bộ đệm TLB ở các chương bộ nhớ ảo: chỉ giữ gần tay những gì hay dùng.</span>
+        <span class="en-only" lang="en">DFTL by Gupta, Kim, and Urgaonkar (ASPLOS 2009) is the book's example of selectively caching page-level mappings, and also its source on the cost of merges.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ba kiểu gộp: switch, partial, full</span><span class="en-only" lang="en">Three merges: switch, partial, full</span></h4>
+          <p><span class="vi-only">Sách dựa trên đề xuất ánh xạ lai sớm của Kim và cộng sự (2002). <b>Switch merge</b> là trường hợp đẹp nhất: các khối logic 1000–1003 được ghi lại đúng thứ tự vào khối log 0, nên khối log chỉ việc trở thành khối dữ liệu (một con trỏ, chunk 250 → trang 0) và khối cũ bị xoá. <b>Partial merge</b>: chỉ 1000 và 1001 được ghi lại, nên FTL phải đọc 1002, 1003 từ khối cũ và nối vào log, thêm I/O. <b>Full merge</b>: khối log chứa 0, 4, 8, 12, nên FTL phải gom từ nhiều khối khác để dựng lại từng khối dữ liệu; gộp đầy đủ thường xuyên làm hiệu năng tụt nặng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book builds on the early hybrid proposal by Kim et al. (2002). A <b>switch merge</b> is the best case: logical blocks 1000–1003 are rewritten in order into log block 0, so the log block simply becomes the data block (one pointer, chunk 250 → page 0) and the old block is erased. A <b>partial merge</b>: only 1000 and 1001 are rewritten, so the FTL must read 1002 and 1003 from the old block and append them, adding I/O. A <b>full merge</b>: the log block holds 0, 4, 8, 12, so the FTL must gather pages from many blocks to rebuild each data block; frequent full merges seriously harm performance.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá của cache khi trượt</span><span class="en-only" lang="en">The cost of a cache miss</span></h4>
+          <p><span class="vi-only">Nếu bộ nhớ không chứa nổi tập làm việc của các ánh xạ, mỗi lần truy cập tốn thêm ít nhất một lần đọc flash để nạp ánh xạ; tệ hơn, nếu ánh xạ bị đẩy ra là "bẩn" (chưa ghi bền xuống flash) thì tốn thêm một lần ghi. Dù vậy, sách cho rằng trong nhiều trường hợp khối lượng công việc có tính cục bộ và cách này vừa tiết kiệm bộ nhớ vừa giữ hiệu năng cao.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">If memory cannot hold the working set of translations, each access needs at least one extra flash read to fetch the mapping; worse, if the evicted mapping is dirty (not yet persisted to flash), an extra write follows. Still, the book argues that workloads often show locality, so caching both saves memory and keeps performance high.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">wear leveling</span>
+      <h3>
+        <span class="standard-copy">San đều độ mòn: đánh thức những khối "ngủ yên" với dữ liệu sống lâu</span>
+        <span class="easy-only">Chuyển sách ít dùng để kệ của nó cũng được làm việc</span>
+        <span class="en-only" lang="en">Wear leveling: waking blocks that sleep on long-lived data</span>
+      </h3>
+      <p class="standard-copy">Ghi kiểu nhật ký vốn đã rải việc ghi khá tốt, và dọn rác cũng giúp. Nhưng một khối chứa dữ liệu sống lâu, không bao giờ bị ghi đè, sẽ không bao giờ được dọn, nên không nhận phần việc của mình. FTL phải định kỳ đọc hết dữ liệu sống khỏi những khối đó và ghi sang chỗ khác để chúng lại được dùng; việc này làm tăng khuếch đại ghi và giảm hiệu năng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Có những cuốn sách cả năm không ai mượn, kệ của chúng chẳng bao giờ phải lau, trong khi kệ khác bị lau suốt và nhanh hỏng. Thủ thư thỉnh thoảng chuyển sách "ngủ yên" sang kệ đã mòn, để kệ còn mới được dùng. <b>Nhớ nhé: san đều độ mòn tốn thêm việc, nhưng giúp cả ổ sống lâu.</b></p>
+      <p class="en-only" lang="en">Logging already spreads writes well, and garbage collection helps. But a block full of long-lived data that is never overwritten will never be reclaimed, so it never takes its share of the write load. The FTL must periodically read all live data out of such blocks and rewrite it elsewhere so they can be written again; this raises write amplification and lowers performance.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài "Hợp đồng không thành văn của SSD" (EuroSys 2017) của chính nhóm tác giả, một trong năm quy tắc cho phần mềm phía trên là tạo dữ liệu có tuổi thọ tương đồng, để giảm chi phí san đều độ mòn.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Khi phần mềm cố gắng để dữ liệu "sống lâu" và "chết sớm" không trộn vào cùng một chỗ.</span>
+        <span class="en-only" lang="en">In the authors' own "Unwritten Contract of Solid State Drives" (EuroSys 2017), one of five rules for software above the SSD is to create data with similar lifetimes, to reduce the cost of wear leveling.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">SSD vs HDD · performance &amp; cost</span>
+      <h3>
+        <span class="standard-copy">SSD đối đầu ổ cứng: thắng áp đảo ở truy cập ngẫu nhiên, thua ở giá mỗi GB</span>
+        <span class="easy-only">SSD nhanh hơn nhiều, nhưng mỗi GB đắt hơn nhiều</span>
+        <span class="en-only" lang="en">SSD vs. hard drive: crushing on random I/O, losing on price per GB</span>
+      </h3>
+      <p class="standard-copy">Hình 44.4 so ba SSD (Samsung 840 Pro, Seagate 600, Intel 335) với một ổ cứng cao cấp (Seagate Savvio 15K.3), số liệu lấy từ các nguồn trực tuyến. Đọc ngẫu nhiên, SSD đạt 39–103 MB/s, ghi ngẫu nhiên 222–287 MB/s, còn ổ cứng chỉ khoảng 2 MB/s (đã làm tròn lên). Tuần tự thì khoảng cách nhỏ hơn: SSD 344–424 MB/s, ổ cứng 223 MB/s.<span class="cite"><a href="#ref-1">1</a></span> Về giá, theo khảo sát Amazon năm 2015 của tác giả, SSD 250 GB khoảng 150 USD (60 cent/GB), ổ cứng 1 TB khoảng 50 USD (5 cent/GB): chênh hơn 10 lần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi phải nhặt dữ liệu ở nhiều chỗ lẻ tẻ, SSD nhanh hơn ổ cứng hàng chục, thậm chí hơn trăm lần, vì ổ cứng phải quay đĩa và di chuyển đầu đọc. Khi đọc một mạch dài thì SSD nhanh hơn chưa tới gấp đôi. Nhưng cùng số tiền, ổ cứng chứa được nhiều hơn khoảng mười lần. <b>Nhớ nhé: SSD cho tốc độ, ổ cứng cho dung lượng rẻ.</b></p>
+      <p class="en-only" lang="en">Figure 44.4 compares three SSDs (Samsung 840 Pro, Seagate 600, Intel 335) with a high-end hard drive (Seagate Savvio 15K.3), using data from online sources. Random reads: the SSDs reach 39–103 MB/s, random writes 222–287 MB/s, while the hard drive manages about 2 MB/s (rounded up). Sequentially the gap is smaller: SSDs 344–424 MB/s, the drive 223 MB/s.<span class="cite"><a href="#ref-1">1</a></span> On price, per the authors' 2015 Amazon survey, a 250 GB SSD cost about $150 (60 cents/GB) and a 1 TB hard drive about $50 (5 cents/GB): more than a 10× gap.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong các hệ lưu trữ lai mà sách mô tả: một ít SSD cho dữ liệu "nóng" cần nhanh, phần dữ liệu "lạnh" ít dùng nằm trên ổ cứng cho rẻ. Kết luận của sách: chừng nào còn chênh giá, ổ cứng vẫn còn chỗ đứng.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Máy tính có SSD nhỏ để chạy hệ điều hành và ổ cứng to để chứa phim ảnh.</span>
+        <span class="en-only" lang="en">In the hybrid storage systems the book describes: a few SSDs for "hot", performance-critical data, the "colder" rarely used data on cheaper hard drives. The book's verdict: as long as the price gap exists, hard drives are here to stay.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Vì SSD vẫn có chênh lệch giữa tuần tự và ngẫu nhiên (nhỏ hơn ổ cứng nhưng vẫn đáng kể), sách cho rằng nhiều kỹ thuật thiết kế hệ thống tệp cho ổ cứng vẫn áp dụng được cho SSD: vẫn đáng cân nhắc thiết kế sao cho giảm I/O ngẫu nhiên.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">SSD nhanh hơn ổ cứng, nhưng đọc một mạch vẫn nhanh hơn nhặt lẻ tẻ. Nên những mẹo cũ "xếp dữ liệu liền nhau" vẫn có ích. <b>Nhớ nhé: SSD không xoá bỏ bài học về tính tuần tự, chỉ làm nó nhẹ đi.</b></p>
+    <p class="en-only" lang="en">Because SSDs still show a gap between sequential and random I/O (smaller than a disk's, but real), the book argues that many file-system design techniques for hard drives still apply to SSDs: it remains worth designing to reduce random I/O.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“SSD ghi đè dữ liệu tại chỗ như ổ cứng”</span>
+          <span class="en-only" lang="en">“An SSD overwrites data in place like a disk”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> ghi lại khối logic 100 nghĩa là viết đè lên đúng ô flash cũ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trang flash đã lập trình thì không ghi đè được nếu không xoá cả khối; FTL nhật ký ghi bản mới vào trang trống khác, cập nhật bảng ánh xạ, và bản cũ thành rác chờ dọn.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> rewriting logical block 100 overwrites the same flash cells.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> a programmed flash page cannot be overwritten without erasing its block; a log-structured FTL writes the new version to another free page, updates the map, and the old copy becomes garbage awaiting collection.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Với SSD, tuần tự hay ngẫu nhiên chẳng còn quan trọng”</span>
+          <span class="en-only" lang="en">“On SSDs, sequential vs. random no longer matters”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> SSD là thiết bị truy cập ngẫu nhiên nên mọi bài học thiết kế cho ổ cứng đều lỗi thời.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trong Hình 44.4, đọc tuần tự của SSD vẫn nhanh hơn đọc ngẫu nhiên nhiều lần; sách kết luận khoảng cách ấy đủ lớn để vẫn phải thiết kế hệ thống tệp giảm I/O ngẫu nhiên.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> SSDs are random-access devices, so every disk-era design lesson is obsolete.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in Figure 44.4 SSD sequential reads still beat random reads several times over; the book concludes the gap is large enough that file systems should still be designed to reduce random I/O.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“10.000 chu kỳ là hết, SSD chết”</span>
+          <span class="en-only" lang="en">“10,000 cycles and the SSD is dead”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> con số P/E danh định là giới hạn cứng, vượt qua là khối hỏng ngay.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách nói tuổi thọ thật còn chưa rõ và nghiên cứu cho thấy dài hơn nhiều so với dự kiến; hơn nữa FTL san đều độ mòn để không khối nào bị xoá quá sớm.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the rated P/E count is a hard limit past which a block dies at once.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book says real lifetimes are not well known and research finds them much longer than expected; and the FTL levels wear so no block is erased too early.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã hiểu bên trong một SSD</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you understand what is inside an SSD</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm vì sao flash khó ghi, FTL nhật ký giải quyết điều đó ra sao, và nó phải trả giá ở đâu. Các câu hỏi bám theo bài tập mô phỏng <code>ssd.py</code> của chương.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp why flash is hard to write, how a log-structured FTL copes, and where it pays. The questions follow the chapter's <code>ssd.py</code> simulation homework.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao muốn ghi lại một trang flash lại phải xoá cả khối? Trong ví dụ khối bốn trang của sách, điều gì xảy ra với ba trang còn lại?</p>
+        <p class="deep-only">Gợi ý sâu hơn: phép xoá đặt mọi bit thành 1, còn lập trình chỉ đổi 1 thành 0. Điều đó giải thích ra sao việc không thể lập trình lại một trang?</p>
+      </li>
+      <li>
+        <p>Định nghĩa khuếch đại ghi. Vì sao FTL ánh xạ trực tiếp có khuếch đại ghi tỉ lệ với số trang trong khối?</p>
+        <p class="deep-only">Gợi ý sâu hơn: ngoài hiệu năng, vì sao ánh xạ trực tiếp còn tệ về độ tin cậy?</p>
+      </li>
+      <li>
+        <p>Trong ví dụ của sách, sau khi 100 và 101 được ghi lại, trang nào là rác? Dọn rác khối 0 cần những bước nào, và bảng ánh xạ thay đổi ra sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: lệnh trim và dự phòng dung lượng giúp dọn rác như thế nào?</p>
+      </li>
+      <li>
+        <p>Vì sao ánh xạ theo trang cần khoảng 1 GB cho SSD 1 TB? Ánh xạ theo khối khắc phục điều đó nhưng gặp vấn đề gì với "ghi nhỏ"?</p>
+        <p class="deep-only">Gợi ý sâu hơn: phân biệt switch merge, partial merge và full merge trong ánh xạ lai.</p>
+      </li>
+      <li>
+        <p>Vì sao dọn rác thôi chưa đủ để san đều độ mòn? Và vì sao, dù SSD nhanh hơn nhiều, ổ cứng vẫn còn chỗ đứng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: quy tắc "dữ liệu có tuổi thọ tương đồng" giúp FTL bớt việc như thế nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Muốn sửa một trang trong "cuốn sổ flash", bạn phải làm gì trước?</p></li>
+      <li><p>Vì sao thủ thư "mỗi sách một kệ cố định" lại làm việc chậm?</p></li>
+      <li><p>Bản sách cũ còn nằm trên kệ gọi là gì, và ai dọn chúng?</p></li>
+      <li><p>Vì sao cuốn sổ ghi chỗ có thể quá dày?</p></li>
+      <li><p>SSD giỏi hơn ổ cứng ở điểm nào, và kém ở điểm nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why must a whole block be erased to rewrite one flash page? In the book's four-page example, what happens to the other three pages?</p></li>
+      <li><p>Define write amplification. Why does a direct-mapped FTL have write amplification proportional to the pages per block?</p></li>
+      <li><p>In the book's example, after 100 and 101 are rewritten, which pages are garbage? What steps does collecting block 0 take, and how does the map change?</p></li>
+      <li><p>Why does page-level mapping need about 1 GB for a 1 TB SSD? Block-level mapping fixes that, but what goes wrong with "small writes"?</p></li>
+      <li><p>Why is garbage collection alone not enough to level wear? And why, though SSDs are much faster, do hard drives remain in use?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Flash <span class="closing-accent">đọc nhanh, ghi phải xoá cả khối, và mòn theo từng lần xoá</span>. SSD che tất cả sau giao diện khối quen thuộc nhờ <span class="closing-accent">một FTL cấu trúc nhật ký</span>: luôn ghi vào chỗ trống kế tiếp và nhớ vị trí trong bảng ánh xạ. Cái giá là <span class="closing-accent">dọn rác, bảng ánh xạ lớn và san đều độ mòn</span>, mỗi thứ đều thêm I/O nội bộ. Và vì chênh lệch giá mỗi GB còn đó, ổ cứng vẫn còn chỗ đứng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cuốn sổ flash <span class="closing-accent">đọc nhanh nhưng viết lại phải tẩy cả cuốn</span>. Người thủ thư bên trong SSD <span class="closing-accent">luôn viết vào dòng trống kế tiếp và ghi chỗ vào sổ</span>, rồi <span class="closing-accent">dọn rác và chia đều việc</span> cho các kệ. <b>Nhớ nhé: SSD nhanh vì có người thủ thư giỏi, không phải vì flash dễ ghi.</b></p>
+    <p class="en-only" lang="en">Flash <span class="closing-accent">reads fast, must erase a whole block to write, and wears with every erase</span>. An SSD hides it all behind the familiar block interface with <span class="closing-accent">a log-structured FTL</span>: always write to the next free spot and remember it in a map. The price is <span class="closing-accent">garbage collection, large maps, and wear leveling</span>, each adding internal I/O. And as long as the price-per-GB gap remains, hard drives are here to stay.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-43-log-structured-file-systems.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 43 · Hệ thống tệp cấu trúc nhật ký</span>
+    <span class="nav-title en-only" lang="en">Chapter 43 · Log-structured File Systems</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-45-data-integrity-and-protection.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 45 · Toàn vẹn và bảo vệ dữ liệu</span>
+    <span class="nav-title en-only" lang="en">Chapter 45 · Data Integrity and Protection</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 44, “Flash-based SSDs” (tr. 563–586 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 44, “Flash-based SSDs” (pp. 563–586 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 44 “Flash-based SSDs” (per-chapter PDF; the online file is v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-ssd.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-ssd.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">“Flash memory”, Wikipedia (invented by Fujio Masuoka at Toshiba; NAND flash presented at IEDM 1987). — <a href="https://en.wikipedia.org/wiki/Flash_memory" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Flash_memory</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">N. Agrawal, V. Prabhakaran, T. Wobber, J. D. Davis, M. Manasse, R. Panigrahy, “Design Tradeoffs for SSD Performance”, USENIX Annual Technical Conference, 2008 (cited by the book as [A+08]). — <a href="https://www.usenix.org/legacy/event/usenix08/tech/full_papers/agrawal/agrawal.pdf" target="_blank" rel="noopener noreferrer">usenix.org/legacy/event/usenix08/…/agrawal.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">S. Boboila &amp; P. Desnoyers, “Write Endurance in Flash Drives: Measurements and Analysis”, FAST 2010 (cited by the book as [BD10]). — <a href="https://www.usenix.org/legacy/event/fast10/tech/full_papers/boboila.pdf" target="_blank" rel="noopener noreferrer">usenix.org/legacy/event/fast10/…/boboila.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">A. Gupta, Y. Kim, B. Urgaonkar, “DFTL: A Flash Translation Layer Employing Demand-Based Selective Caching of Page-Level Address Mappings”, ASPLOS 2009 (cited by the book as [GY+09]). — <a href="https://doi.org/10.1145/1508244.1508271" target="_blank" rel="noopener noreferrer">doi.org/10.1145/1508244.1508271</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“Write amplification”, Wikipedia (ratio of data written to flash versus data written by the host). — <a href="https://en.wikipedia.org/wiki/Write_amplification" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Write_amplification</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">“Trim (computing)”, Wikipedia (the OS informs an SSD which blocks are no longer in use). — <a href="https://en.wikipedia.org/wiki/Trim_(computing)" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Trim_(computing)</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">J. He, S. Kannan, A. C. Arpaci-Dusseau, R. H. Arpaci-Dusseau, “The Unwritten Contract of Solid State Drives”, EuroSys 2017 (cited by the book as [HK+17]). — <a href="https://research.cs.wisc.edu/adsl/Publications/eurosys17-he.pdf" target="_blank" rel="noopener noreferrer">research.cs.wisc.edu/adsl/Publications/eurosys17-he.pdf</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-43-log-structured-file-systems.html">chapter 43</a>
+      <a href="chapter-45-data-integrity-and-protection.html">chapter 45</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

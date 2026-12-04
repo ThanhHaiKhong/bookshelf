@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 41 · Tính cục bộ và Fast File System — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 41 “Locality and The Fast File System” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): vì sao hệ thống tệp UNIX cũ chỉ đạt 2% băng thông đĩa, nhóm trụ và chính sách đặt tệp/thư mục của FFS, đo tính cục bộ theo tên, ngoại lệ tệp lớn và khấu hao, khối con, bố trí tham số hoá. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.41";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 41 · Locality and The Fast File System</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 41 · Tính cục bộ và Fast File System</span>
+      <span class="en-only" lang="en">Chapter 41 · Locality and The Fast File System</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Fast File System: hãy đối xử với ổ đĩa như một ổ đĩa</span>
+      <span class="easy-only">Đặt những thứ hay dùng cùng nhau ở gần nhau trên đĩa</span>
+      <span class="en-only" lang="en">The Fast File System: treat the disk like it's a disk</span>
+    </h1>
+
+    <p class="standard-copy">Hệ thống tệp đầu tiên của <span lang="en">UNIX</span>, do Ken Thompson viết, rất đơn giản: một <span lang="en">super block</span>, một vùng <span lang="en">inode</span>, rồi đến dữ liệu. Nó đơn giản và đúng, nhưng chậm khủng khiếp. Theo đo đạc của Kirk McKusick và đồng nghiệp ở Berkeley, nó tệ ngay từ đầu, càng dùng càng tệ, có lúc chỉ khai thác được <b>2% băng thông</b> của đĩa.<span class="cite"><a href="#ref-1">1</a></span> Chương này kể cách nhóm Berkeley xây <b>Fast File System</b> (<span lang="en">FFS</span>): giữ nguyên giao diện lời gọi hệ thống, nhưng thiết kế lại cấu trúc trên đĩa và chính sách cấp phát sao cho "hiểu" đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thử tưởng tượng một thư viện xếp sách lung tung: tập 1 của một bộ truyện ở tầng một, tập 2 ở tầng năm, mục lục thì ở tầng hầm. Muốn đọc một bộ truyện, bạn chạy lên chạy xuống cả ngày. Hệ thống tệp UNIX đời đầu giống vậy: dữ liệu nằm rải rác, đầu đọc của đĩa phải chạy đi chạy lại. FFS sắp lại thư viện: những gì hay đọc cùng nhau thì đặt cùng một tầng. <b>Nhớ nhé: đĩa quay và có cánh tay phải di chuyển, nên khoảng cách trên đĩa là tiền bạc.</b></p>
+    <p class="en-only" lang="en">The first <span lang="en">UNIX</span> file system, written by Ken Thompson, was very simple: a super block, an inode region, then data. It was simple and correct, but terribly slow. As measured by Kirk McKusick and colleagues at Berkeley, it started off bad and got worse over time, at times delivering only <b>2% of overall disk bandwidth</b>.<span class="cite"><a href="#ref-1">1</a></span> This chapter tells how the Berkeley group built the <b>Fast File System</b> (FFS): keep the same system-call interface, but redesign the on-disk structures and allocation policies to be "disk aware".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Con số 2% không phải lời phóng đại của sách: chính bài báo FFS năm 1984 viết rằng hệ thống tệp UNIX gốc với khối 512 byte "chỉ cung cấp khoảng hai phần trăm băng thông tối đa của đĩa".<span class="cite"><a href="#ref-2">2</a></span> Điều đáng chú ý là cách FFS sửa lỗi: không đổi <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code>, chỉ đổi phần bên trong. Sách coi đó là khuôn mẫu mà hầu hết hệ thống tệp hiện đại vẫn theo: giữ giao diện để tương thích với ứng dụng, thay ruột để nhanh hơn hoặc tin cậy hơn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The 2% figure is not the book's hyperbole: the 1984 FFS paper itself says the original 512-byte UNIX file system "provides only about two percent of the maximum disk bandwidth".<span class="cite"><a href="#ref-2">2</a></span> What stands out is how FFS fixed it: <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code> stayed the same; only the internals changed. The book treats this as the template virtually all modern file systems follow: keep the interface for application compatibility, change the internals for performance or reliability.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> hệ thống tệp phải <b>biết mình đang chạy trên đĩa</b>. FFS chia đĩa thành các <b>nhóm trụ</b> (<span lang="en">cylinder groups</span>) và áp một câu thần chú đơn giản: <i>giữ những thứ liên quan ở gần nhau, những thứ không liên quan ở xa nhau</i>. Bài học lớn nhất mà sách rút ra: <b>hãy đối xử với ổ đĩa như một ổ đĩa</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> đĩa không giống bộ nhớ, nơi lấy ở đâu cũng nhanh như nhau. Trên đĩa, đọc những thứ nằm gần nhau thì nhanh, nhảy qua chỗ xa thì chậm. FFS chia đĩa thành nhiều "khu phố" và cố đặt đồ của cùng một nhà vào cùng một khu. <b>Nhớ nhé: thứ gì hay dùng cùng nhau thì để gần nhau.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a file system must <b>know it runs on a disk</b>. FFS divides the disk into <b>cylinder groups</b> and applies a simple mantra: <i>keep related stuff together, and unrelated stuff far apart</i>. The main lesson the book draws: <b>treat the disk like it's a disk</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: FFS, hệ thống tệp hiểu đĩa, dựa trên ba ý: nhóm trụ chia đĩa thành các vùng tự chứa; chính sách đặt tệp giữ thứ liên quan ở gần nhau; ngoại lệ tệp lớn trải tệp lớn qua nhiều nhóm theo khúc đủ lớn. Diagram: FFS, the disk-aware file system, rests on three ideas: cylinder groups split the disk into self-contained regions; placement policies keep related things close; the large-file exception spreads big files across groups in large-enough chunks.">
+    <div class="core">
+      <b>FFS · disk aware</b>
+      <small class="standard-copy">Cùng giao diện tệp, nhưng cấu trúc và chính sách tính tới chi phí định vị của đĩa</small>
+      <small class="easy-only">Hệ thống tệp biết đĩa chạy xa thì chậm</small>
+      <small class="en-only" lang="en">Same file interface, but structures and policies that account for disk positioning costs</small>
+    </div>
+
+    <div class="node">
+      <b>cylinder group · nhóm trụ</b>
+      <small class="standard-copy">Mỗi nhóm có bản sao super block, bitmap inode, bitmap dữ liệu, inode và khối dữ liệu riêng</small>
+      <small class="easy-only">Chia đĩa thành nhiều khu phố, khu nào cũng đủ đồ dùng</small>
+      <small class="en-only" lang="en">Each group has its own super-block copy, inode bitmap, data bitmap, inodes and data blocks</small>
+    </div>
+
+    <div class="node">
+      <b>placement · chính sách đặt</b>
+      <small class="standard-copy">Thư mục vào nhóm ít thư mục, nhiều inode trống; tệp vào nhóm của thư mục cha, dữ liệu cạnh inode</small>
+      <small class="easy-only">Đồ của cùng một nhà thì để cùng một khu</small>
+      <small class="en-only" lang="en">Directories go to groups with few directories and many free inodes; files go to their parent's group, data next to the inode</small>
+    </div>
+
+    <div class="node">
+      <b>large-file exception</b>
+      <small class="standard-copy">Tệp lớn được trải qua nhiều nhóm theo từng khúc; khúc đủ lớn thì chi phí tìm kiếm được khấu hao</small>
+      <small class="easy-only">Tệp quá to thì chia khúc, mỗi khúc một khu, để khỏi chiếm hết một khu</small>
+      <small class="en-only" lang="en">Big files are spread across groups in chunks; large enough chunks amortize the seek cost</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#old-unix-fs">
+    <span>01</span>
+    <b class="standard-copy">Vấn đề: hệ thống tệp cũ coi đĩa như bộ nhớ truy cập ngẫu nhiên</b>
+    <b class="easy-only">Vì sao hệ thống tệp cũ chậm</b>
+    <b class="en-only" lang="en">The problem: the old file system treated the disk like RAM</b>
+  </a>
+  <a href="#cylinder-groups">
+    <span>02</span>
+    <b class="standard-copy">Nhóm trụ và chính sách đặt tệp, thư mục</b>
+    <b class="easy-only">Chia đĩa thành khu phố, xếp đồ theo nhà</b>
+    <b class="en-only" lang="en">Cylinder groups and file/directory placement</b>
+  </a>
+  <a href="#large-files">
+    <span>03</span>
+    <b class="standard-copy">Ngoại lệ tệp lớn, khấu hao, và những cải tiến khác</b>
+    <b class="easy-only">Tệp to, tệp nhỏ và vài mẹo hay</b>
+    <b class="en-only" lang="en">The large-file exception, amortization, and other innovations</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="old-unix-fs" aria-labelledby="old-unix-fs-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="old-unix-fs-title">
+      <span class="standard-copy">Hệ thống tệp UNIX cũ: đúng về trừu tượng, sai về vật lý</span>
+      <span class="easy-only">Hệ thống tệp cũ: dễ dùng nhưng chạy chậm</span>
+      <span class="en-only" lang="en">The old UNIX file system: right abstractions, wrong physics</span>
+    </h2>
+    <p class="standard-copy">Sách không chê hệ thống tệp cũ. Nó đã mang lại hai trừu tượng cơ bản là tệp và cây thư mục, và là một bước tiến thật sự so với các hệ lưu trữ dựa trên bản ghi vụng về trước đó, cũng như so với các hệ chỉ có một cấp thư mục.<span class="cite"><a href="#ref-1">1</a></span> Vấn đề nằm ở chỗ khác: nó đối xử với đĩa như thể đĩa là bộ nhớ truy cập ngẫu nhiên, đặt dữ liệu bất kỳ đâu mà không tính tới việc đĩa có chi phí định vị thật và đắt.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Với bộ nhớ RAM, lấy món đồ ở ngăn số 1 hay ngăn số một triệu đều nhanh như nhau. Đĩa cứng thì khác: nó giống máy hát đĩa than, cánh tay phải dịch tới đúng rãnh rồi chờ đĩa quay tới đúng chỗ. Hệ thống tệp cũ quên mất điều đó. <b>Nhớ nhé: với đĩa, "ở đâu" quan trọng không kém "cái gì".</b></p>
+    <p class="en-only" lang="en">The book does not sneer at the old file system. It delivered the two basic abstractions, files and the directory hierarchy, and was a real step forward from the clumsy record-based storage systems before it and from simpler one-level hierarchies.<span class="cite"><a href="#ref-1">1</a></span> The trouble lay elsewhere: it treated the disk as if it were random-access memory, spreading data all over without regard for the disk's real and expensive positioning costs.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Chi phí định vị</b> (<span lang="en">positioning cost</span>) là thời gian đĩa cần để <span lang="en">seek</span> (dời đầu đọc tới đúng rãnh) và quay tới đúng vị trí, trước khi bắt đầu truyền dữ liệu. Một hệ thống tệp <b>"hiểu đĩa"</b> (<span lang="en">disk aware</span>) là hệ thống có cấu trúc và chính sách cấp phát được thiết kế để giảm chi phí ấy. Câu hỏi trung tâm (<span lang="en">the crux</span>) của chương: tổ chức cấu trúc dữ liệu của hệ thống tệp ra sao, cần chính sách cấp phát nào, để hệ thống tệp "hiểu đĩa"?<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi lần đĩa phải "đi tìm" một chỗ mới là mất thời gian, giống như mỗi lần bạn phải đổi kệ trong thư viện. Hệ thống tệp hiểu đĩa là hệ thống cố sắp xếp sao cho phải đổi kệ càng ít càng tốt. <b>Nhớ nhé: ít đi tìm, nhiều đọc liền một mạch thì nhanh.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>positioning cost</b> is the time a disk needs to seek (move the head to the right track) and rotate to the right spot before transferring data. A <b>disk-aware</b> file system is one whose structures and allocation policies are designed to reduce that cost. The chapter's crux: how should file system data structures be organized, and what allocation policies are needed on top of them, to make the file system "disk aware"?<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">đĩa của hệ thống tệp cũ<br>[ S ][ Inodes ][ ......... Data ......... ]<br><br>A1 A2 B1 B2 C1 C2 D1 D2<br>&nbsp;&nbsp;↓ xoá B và D<br>A1 A2 ·· ·· C1 C2 ·· ··<br>&nbsp;&nbsp;↓ ghi tệp E (4 khối)<br>A1 A2 E1 E2 C1 C2 E3 E4<br>⇒ đọc E phải seek giữa chừng</p>
+      <p class="easy-only">mục lục ở một đầu, sách ở đầu kia<br>chỗ trống bị cắt vụn<br>tệp mới bị xé làm hai<br>⇒ đọc một tệp = chạy hai nơi</p>
+      <p class="en-only" lang="en">old file system on disk<br>[ S ][ Inodes ][ ......... Data ......... ]<br><br>A1 A2 B1 B2 C1 C2 D1 D2<br>&nbsp;&nbsp;↓ delete B and D<br>A1 A2 ·· ·· C1 C2 ·· ··<br>&nbsp;&nbsp;↓ allocate file E (4 blocks)<br>A1 A2 E1 E2 C1 C2 E3 E4<br>⇒ reading E needs a seek midway</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">inode far from data</span>
+      <h3>
+        <span class="standard-copy">Inode ở một đầu, dữ liệu ở đầu kia</span>
+        <span class="easy-only">Mục lục một nơi, trang sách một nẻo</span>
+        <span class="en-only" lang="en">Inode at one end, data at the other</span>
+      </h3>
+      <p class="standard-copy">Trên đĩa của hệ thống tệp cũ, toàn bộ <span lang="en">inode</span> dồn vào một vùng, còn phần lớn đĩa là khối dữ liệu. Hệ quả: khối dữ liệu của một tệp thường nằm rất xa <span lang="en">inode</span> của nó, nên mỗi lần đọc <span lang="en">inode</span> rồi đọc dữ liệu (một thao tác rất phổ biến) lại tốn một lần <span lang="en">seek</span> đắt đỏ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi tệp có một "thẻ thông tin" (<span lang="en">inode</span>) ghi tệp nằm ở đâu. Hệ thống cũ cất mọi thẻ ở đầu đĩa, còn nội dung tệp ở tít phía sau. Đọc một tệp nghĩa là chạy ra đầu đĩa xem thẻ, rồi chạy về sau lấy nội dung. <b>Nhớ nhé: thẻ và nội dung xa nhau thì mỗi lần đọc phải chạy một quãng dài.</b></p>
+      <p class="en-only" lang="en">On the old file system's disk, all inodes sat in one region and most of the disk was data blocks. As a result, a file's data blocks were often very far from its inode, so reading the inode and then the data (a very common operation) cost an expensive seek.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần chạy <code>ls -l</code> trên một thư mục: lệnh phải đọc <span lang="en">inode</span> của từng tệp để lấy kích thước, quyền, thời gian. Nếu <span lang="en">inode</span> và dữ liệu nằm rải rác, mỗi lần đọc là một lần đĩa phải dịch đầu đọc.</span>
+        <span class="easy-only">Khi bạn mở một thư mục có nhiều tệp và máy hiện danh sách chậm.</span>
+        <span class="en-only" lang="en">Every <code>ls -l</code> on a directory: it must read each file's inode for size, permissions and times. If inodes and data are scattered, each read is another head movement.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">fragmentation</span>
+      <h3>
+        <span class="standard-copy">Phân mảnh: danh sách khối trống bị xáo trộn</span>
+        <span class="easy-only">Chỗ trống bị cắt vụn</span>
+        <span class="en-only" lang="en">Fragmentation: a scrambled free list</span>
+      </h3>
+      <p class="standard-copy">Tệ hơn, chỗ trống không được quản lý cẩn thận. Danh sách khối trống (<span lang="en">free list</span>) dần trỏ tới các khối rải khắp đĩa, và tệp mới cứ lấy khối trống kế tiếp. Ví dụ của sách: bốn tệp A, B, C, D mỗi tệp hai khối; xoá B và D thì chỗ trống thành hai mảnh hai khối, không phải một mảnh bốn khối liền nhau; ghi tiếp tệp E bốn khối thì E bị xé làm đôi, đọc E1, E2, rồi <span lang="en">seek</span>, rồi mới đọc E3, E4.<span class="cite"><a href="#ref-1">1</a></span> Sách ghi chú rằng đây chính là việc các công cụ chống phân mảnh (<span lang="en">defragmentation</span>) giải quyết: sắp lại dữ liệu cho tệp nằm liền mạch, rồi cập nhật <span lang="en">inode</span> cho khớp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hãy nghĩ tới một bãi đỗ xe. Xe B và xe D rời đi, để lại hai chỗ trống lẻ. Một chiếc xe buýt dài cần bốn chỗ liền nhau thì đành đỗ nửa thân ở chỗ này, nửa thân ở chỗ kia. Muốn lên hết xe buýt, bạn phải đi bộ qua chiếc xe C ở giữa. <b>Nhớ nhé: phân mảnh là khi một tệp bị cắt ra nhiều mảnh nằm cách xa nhau.</b></p>
+      <p class="en-only" lang="en">Worse, free space was not carefully managed. The free list came to point at blocks spread across the disk, and new files simply took the next free block. The book's example: four files A, B, C, D of two blocks each; delete B and D and free space becomes two two-block chunks rather than one contiguous four-block chunk; then allocate a four-block file E and it is split in two, so reading it means E1, E2, a seek, then E3, E4.<span class="cite"><a href="#ref-1">1</a></span> The book notes this is exactly what disk defragmentation tools address: reorganize data so files are contiguous, then rewrite inodes to match.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Công cụ "chống phân mảnh ổ đĩa" trên các hệ điều hành máy bàn chính là thuốc chữa triệu chứng này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nút "tối ưu ổ đĩa" hay "chống phân mảnh" trên máy tính.</span>
+        <span class="en-only" lang="en">The "defragment disk" tools on desktop operating systems are the remedy for exactly this symptom.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bài báo gốc kể chuyện này ra sao</span><span class="en-only" lang="en">How the original paper tells it</span></h4>
+          <p><span class="vi-only">Bài báo FFS năm 1984 mô tả đúng cơ chế này: danh sách khối trống ban đầu được sắp tối ưu, nhưng nhanh chóng bị xáo trộn khi tệp được tạo rồi xoá, cuối cùng trở nên hoàn toàn ngẫu nhiên, khiến khối của tệp bị cấp phát ngẫu nhiên khắp đĩa.<span class="cite"><a href="#ref-2">2</a></span> Bài báo cũng ghi rằng ngay cả sau khi tăng gấp đôi kích thước khối, hệ thống cũ vẫn chỉ dùng được khoảng bốn phần trăm băng thông đĩa.<span class="cite"><a href="#ref-2">2</a></span> Sách gộp các chi tiết này thành câu "tệ ngay từ đầu và càng ngày càng tệ".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The 1984 FFS paper describes exactly this mechanism: the free list was initially ordered for optimal access but quickly became scrambled as files were created and removed, eventually becoming entirely random, so files had their blocks allocated randomly over the disk.<span class="cite"><a href="#ref-2">2</a></span> The paper also notes that even after the block size was doubled, the old system still used only about four percent of the disk bandwidth.<span class="cite"><a href="#ref-2">2</a></span> The book compresses these details into "started off bad and got worse over time".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao bitmap tốt hơn danh sách trống</span><span class="en-only" lang="en">Why bitmaps beat a free list</span></h4>
+          <p><span class="vi-only">Sách giải thích rằng bitmap là cách quản lý chỗ trống rất tốt vì nó giúp dễ tìm một khoảng trống lớn liền mạch để cấp cho một tệp, nhờ đó tránh được phần nào phân mảnh của danh sách trống kiểu cũ.<span class="cite"><a href="#ref-1">1</a></span> Diễn giải của trang này: danh sách liên kết chỉ cho bạn "khối trống tiếp theo", còn bitmap cho bạn nhìn thấy cả một vùng, nên chọn được chỗ liền nhau.</span><span class="en-only" lang="en">The book explains that bitmaps are an excellent way to manage free space because they make it easy to find a large chunk of free space to allocate to a file, avoiding some of the old free list's fragmentation.<span class="cite"><a href="#ref-1">1</a></span> This page's reading: a linked list only tells you "the next free block", while a bitmap lets you see a whole region, so you can pick contiguous space.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">512-byte blocks</span>
+      <h3>
+        <span class="standard-copy">Khối 512 byte: ít lãng phí, nhưng truyền dữ liệu kém</span>
+        <span class="easy-only">Thùng quá nhỏ: mỗi chuyến chở được quá ít</span>
+        <span class="en-only" lang="en">512-byte blocks: little waste, poor transfer</span>
+      </h3>
+      <p class="standard-copy">Vấn đề thứ ba: kích thước khối ban đầu quá nhỏ, chỉ 512 byte. Khối nhỏ có cái lợi là giảm phân mảnh trong (<span lang="en">internal fragmentation</span>), tức phần lãng phí bên trong một khối. Nhưng nó bất lợi cho việc truyền dữ liệu, vì mỗi khối có thể phải trả một lần chi phí định vị.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Chở hàng bằng những chiếc thùng thật nhỏ thì ít thùng nào bị bỏ trống một nửa, nhưng mỗi chuyến xe lại chỉ chở được chút ít, mà chuyến nào cũng tốn công lái xe đi. <b>Nhớ nhé: khối nhỏ tiết kiệm chỗ nhưng tốn thời gian, khối to thì ngược lại.</b></p>
+      <p class="en-only" lang="en">The third problem: the original block size was too small, just 512 bytes. Small blocks have the virtue of minimizing internal fragmentation (waste within a block), but they are bad for transfer, since each block might require a positioning overhead to reach.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đây là một sự đánh đổi lặp lại khắp hệ thống: kích thước trang trong bộ nhớ ảo, kích thước khối trong hệ thống tệp, đều phải cân giữa lãng phí chỗ và chi phí mỗi lần truy cập. FFS giải nó bằng khối lớn cộng khối con (mục 03).</span>
+        <span class="easy-only">Khi chọn cỡ hộp để đóng gói đồ chuyển nhà: hộp to thì ít chuyến, hộp nhỏ thì ít chỗ trống.</span>
+        <span class="en-only" lang="en">This trade-off recurs across systems: page size in virtual memory, block size in file systems, each balancing wasted space against per-access cost. FFS resolves it with large blocks plus sub-blocks (section 03).</span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Ba triệu chứng (<span lang="en">inode</span> xa dữ liệu, chỗ trống phân mảnh, khối quá nhỏ) có chung một gốc: hệ thống tệp không biết đĩa là đĩa. Lời giải của FFS bắt đầu từ việc thay đổi chính bố cục trên đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ba cái lỗi, chung một nguyên nhân: quên rằng đĩa phải chạy đi chạy lại. Vậy bước đầu tiên là chia lại mặt bằng của đĩa. <b>Nhớ nhé: sửa từ bố cục, rồi mới tới cách xếp đồ.</b></p>
+    <p class="en-only" lang="en">The three symptoms (inodes far from data, fragmented free space, blocks too small) share one root: the file system did not know the disk was a disk. FFS's answer begins by changing the on-disk layout itself.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="cylinder-groups" aria-labelledby="cylinder-groups-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="cylinder-groups-title">
+      <span class="standard-copy">Nhóm trụ và câu thần chú "giữ thứ liên quan ở gần nhau"</span>
+      <span class="easy-only">Chia đĩa thành khu phố, xếp đồ theo nhà</span>
+      <span class="en-only" lang="en">Cylinder groups and the mantra "keep related stuff together"</span>
+    </h2>
+    <p class="standard-copy">Bước thứ nhất là cấu trúc: FFS chia đĩa thành các <b>nhóm trụ</b>. Bước thứ hai là chính sách: quyết định thứ gì "liên quan" để đặt chung một nhóm. Sách nhấn mạnh rằng các quy tắc đặt chỗ của FFS không dựa trên nghiên cứu công phu nào về lưu lượng hệ thống tệp, mà dựa trên lẽ thường.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thay vì một cái kho khổng lồ, FFS chia đĩa thành nhiều kho nhỏ. Kho nào cũng có sổ sách, có chỗ để thẻ thông tin, có chỗ để hàng. Rồi FFS đặt ra luật: đồ của cùng một nhà thì để cùng một kho. <b>Nhớ nhé: cấu trúc là "nhiều kho nhỏ", chính sách là "đồ cùng nhà để cùng kho".</b></p>
+    <p class="en-only" lang="en">Step one is structure: FFS divides the disk into <b>cylinder groups</b>. Step two is policy: decide what is "related" and place it in the same group. The book stresses that FFS's placement heuristics are not based on extensive studies of file-system traffic but on good old-fashioned common sense.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một <b>trụ</b> (<span lang="en">cylinder</span>) là tập các rãnh trên những mặt đĩa khác nhau nhưng cùng khoảng cách tới tâm. FFS gom N trụ liên tiếp thành một <b>nhóm trụ</b>, và cả đĩa là một chuỗi nhóm trụ.<span class="cite"><a href="#ref-1">1</a></span> Vì đĩa hiện đại không lộ hình học thật mà chỉ xuất ra một không gian địa chỉ khối logic, các hệ thống tệp như ext2, ext3, ext4 dùng <b>nhóm khối</b> (<span lang="en">block group</span>): một đoạn liên tiếp của không gian địa chỉ ấy. Dù gọi tên nào, nhóm vẫn là cơ chế trung tâm giúp FFS tăng hiệu năng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Đĩa có nhiều mặt chồng lên nhau, mỗi mặt có nhiều vòng tròn đồng tâm. Các vòng cùng kích thước trên mọi mặt tạo thành một "ống trụ". Vài ống trụ cạnh nhau gộp thành một "khu phố". Nhảy trong cùng một khu phố thì gần, nhảy sang khu khác thì xa. <b>Nhớ nhé: nhóm trụ (hay nhóm khối) là một khu phố trên đĩa.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>cylinder</b> is the set of tracks on different surfaces of a drive that are the same distance from the center. FFS aggregates N consecutive cylinders into a <b>cylinder group</b>, and the whole disk is a collection of them.<span class="cite"><a href="#ref-1">1</a></span> Because modern drives hide their geometry and export only a logical block address space, file systems such as ext2, ext3 and ext4 use <b>block groups</b>: consecutive portions of that address space. Whatever the name, groups are the central mechanism FFS uses to improve performance.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">một nhóm trụ<br>[ S | ib | db | Inodes | ...... Data ...... ]<br>&nbsp;S&nbsp;&nbsp;= bản sao super block<br>&nbsp;ib = bitmap inode<br>&nbsp;db = bitmap dữ liệu<br><br>thư mục → nhóm ít thư mục,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nhiều inode trống<br>tệp&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ nhóm của thư mục cha<br>dữ liệu → cùng nhóm với inode</p>
+      <p class="easy-only">mỗi khu phố có:<br>sổ cái · danh sách chỗ trống<br>· thẻ thông tin · kho hàng<br><br>nhà mới → khu còn rộng<br>đồ của nhà → cùng khu với nhà</p>
+      <p class="en-only" lang="en">one cylinder group<br>[ S | ib | db | Inodes | ...... Data ...... ]<br>&nbsp;S&nbsp;&nbsp;= super block copy<br>&nbsp;ib = inode bitmap<br>&nbsp;db = data bitmap<br><br>directory → group with few dirs,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;many free inodes<br>file&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ parent directory's group<br>data&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ same group as its inode</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">cylinder group</span>
+      <h3>
+        <span class="standard-copy">Nhóm trụ: mỗi nhóm là một hệ thống tệp thu nhỏ</span>
+        <span class="easy-only">Mỗi khu phố tự lo đủ đồ dùng</span>
+        <span class="en-only" lang="en">Cylinder group: each group is a miniature file system</span>
+      </h3>
+      <p class="standard-copy">Để đặt được tệp và thư mục vào một nhóm, FFS đặt vào <i>mỗi</i> nhóm mọi cấu trúc mà một hệ thống tệp cần: một bản sao <span lang="en">super block</span>, một bitmap <span lang="en">inode</span> (<span lang="en">ib</span>), một bitmap dữ liệu (<span lang="en">db</span>), vùng <span lang="en">inode</span>, và phần lớn còn lại là khối dữ liệu.<span class="cite"><a href="#ref-1">1</a></span> Bản sao <span lang="en">super block</span> có mặt vì lý do tin cậy: cần nó để gắn (<span lang="en">mount</span>) hệ thống tệp, nên nếu một bản hỏng vẫn còn bản khác dùng được.<span class="cite"><a href="#ref-1">1</a></span> Điểm mấu chốt: đặt hai tệp trong cùng một nhóm thì truy cập tệp này rồi tệp kia sẽ không gây <span lang="en">seek</span> dài qua cả đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi khu phố có bảng tên đường riêng (bản sao sổ cái), danh sách nhà còn trống, danh sách đất còn trống, và đất để xây. Nếu sổ cái ở khu này bị mất, khu khác vẫn còn một bản. <b>Nhớ nhé: mỗi nhóm có đủ mọi thứ, nên đồ đặt trong một nhóm không phải chạy ra ngoài.</b></p>
+      <p class="en-only" lang="en">To place files and directories into a group, FFS puts in <i>each</i> group every structure a file system needs: a copy of the super block, an inode bitmap (ib), a data bitmap (db), an inode region, and, for most of it, data blocks.<span class="cite"><a href="#ref-1">1</a></span> The super block copy is there for reliability: it is needed to mount the file system, so if one copy is corrupt a working replica remains.<span class="cite"><a href="#ref-1">1</a></span> The key point: placing two files in the same group means accessing one after the other will not cause a long seek across the disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong ext4 trên Linux: tài liệu nhân mô tả mỗi nhóm khối gồm (có thể) <span lang="en">super block</span>, bảng mô tả nhóm, bitmap khối dữ liệu, bitmap <span lang="en">inode</span>, bảng <span lang="en">inode</span> và khối dữ liệu, gần như cùng bố cục của FFS.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Ổ đĩa trên máy Linux đang dùng ext4 được chia đúng theo kiểu "khu phố" này.</span>
+        <span class="en-only" lang="en">In Linux ext4: the kernel documentation describes each block group as holding (possibly) a super block, group descriptors, a data block bitmap, an inode bitmap, an inode table and data blocks, much the same layout as FFS.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Tạo một tệp tốn bao nhiêu lần ghi?</span><span class="en-only" lang="en">How many writes does creating a file take?</span></h4>
+          <p><span class="vi-only">Trong một mục bên lề, sách đếm việc phải làm khi tạo tệp <code>/foo/bar.txt</code> dài một khối (4KB): ghi bitmap <span lang="en">inode</span> và <span lang="en">inode</span> mới, ghi bitmap dữ liệu và khối dữ liệu, tức ít nhất bốn lần ghi vào nhóm hiện tại (có thể được đệm trong bộ nhớ một lúc). Chưa hết: thư mục cha <code>foo</code> phải thêm mục cho <code>bar.txt</code> (có khi cần cấp khối mới, kèm bitmap), và <span lang="en">inode</span> của <code>foo</code> phải cập nhật độ dài và thời gian sửa đổi.<span class="cite"><a href="#ref-1">1</a></span> Sách kết luận vui rằng lần sau tạo tệp, bạn nên biết ơn hơn một chút.</span><span class="en-only" lang="en">In an aside the book counts the work of creating a one-block (4KB) file <code>/foo/bar.txt</code>: write the inode bitmap and the new inode, write the data bitmap and the data block, so at least four writes to the current group (possibly buffered in memory for a while). And there is more: the parent directory <code>foo</code> must gain an entry for <code>bar.txt</code> (perhaps needing a new block plus its bitmap), and <code>foo</code>'s inode must update its length and modification time.<span class="cite"><a href="#ref-1">1</a></span> The book jokes that next time you create a file you should be more thankful.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bản sao super block: FFS và ext4 khác nhau</span><span class="en-only" lang="en">Super block copies: FFS versus ext4</span></h4>
+          <p><span class="vi-only">Sách mô tả FFS giữ một bản sao <span lang="en">super block</span> trong mỗi nhóm.<span class="cite"><a href="#ref-1">1</a></span> Bài báo FFS còn kể một chi tiết tinh tế: phần sổ sách của mỗi nhóm bắt đầu lệch dần khoảng một rãnh so với nhóm trước, để các bản sao "xoắn ốc" xuống chồng đĩa, sao cho mất một rãnh, một trụ hay một mặt đĩa cũng không mất mọi bản sao.<span class="cite"><a href="#ref-2">2</a></span> Ext4 thì khác: tài liệu nhân ghi rằng không phải nhóm khối nào cũng có bản sao dự phòng.<span class="cite"><a href="#ref-3">3</a></span> Trang này theo sách cho FFS, và chỉ nêu ext4 như một biến thể hiện đại.</span><span class="en-only" lang="en">The book describes FFS keeping a super block copy in each group.<span class="cite"><a href="#ref-1">1</a></span> The FFS paper adds a subtle detail: each group's bookkeeping starts about one track further in than the previous group's, so the copies "spiral down" the pack and losing any single track, cylinder or platter does not lose every copy.<span class="cite"><a href="#ref-2">2</a></span> Ext4 differs: its kernel documentation notes that not every block group necessarily hosts a redundant copy.<span class="cite"><a href="#ref-3">3</a></span> This page follows the book for FFS and mentions ext4 only as a modern variant.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">directory &amp; file placement</span>
+      <h3>
+        <span class="standard-copy">Chính sách đặt: thư mục tản ra, tệp tụ lại quanh thư mục</span>
+        <span class="easy-only">Nhà mới đến khu rộng, đồ trong nhà ở cùng khu</span>
+        <span class="en-only" lang="en">Placement: spread directories out, cluster files around them</span>
+      </h3>
+      <p class="standard-copy">Với <b>thư mục</b>, FFS tìm nhóm có ít thư mục đã cấp (để cân bằng thư mục giữa các nhóm) và nhiều <span lang="en">inode</span> trống (để sau đó cấp được nhiều tệp), rồi đặt dữ liệu và <span lang="en">inode</span> của thư mục vào đó.<span class="cite"><a href="#ref-1">1</a></span> Với <b>tệp</b>, FFS làm hai việc: (thường thì) đặt khối dữ liệu của tệp cùng nhóm với <span lang="en">inode</span> của nó, và đặt mọi tệp trong cùng một thư mục vào nhóm của thư mục đó.<span class="cite"><a href="#ref-1">1</a></span> Trong ví dụ của sách (mỗi nhóm chỉ 10 <span lang="en">inode</span>, 10 khối dữ liệu), <code>/a/c</code>, <code>/a/d</code>, <code>/a/e</code> cùng nằm ở nhóm 1, còn <code>/b</code> và <code>/b/f</code> nằm cạnh nhau ở nhóm 2.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi gia đình mới chuyển đến được xếp vào khu phố còn nhiều nhà trống và ít gia đình, để các khu không bị chật đều nhau. Còn đồ đạc của gia đình nào thì cất ngay trong khu của gia đình đó, không gửi sang khu khác. <b>Nhớ nhé: thư mục được rải đều, tệp thì ở cùng khu với thư mục của nó.</b></p>
+      <p class="en-only" lang="en">For <b>directories</b>, FFS finds a group with few allocated directories (to balance directories across groups) and many free inodes (to be able to allocate many files later), and puts the directory's data and inode there.<span class="cite"><a href="#ref-1">1</a></span> For <b>files</b>, FFS does two things: it (in the general case) allocates a file's data blocks in the same group as its inode, and it places all files in a directory in that directory's group.<span class="cite"><a href="#ref-1">1</a></span> In the book's example (only 10 inodes and 10 data blocks per group), <code>/a/c</code>, <code>/a/d</code> and <code>/a/e</code> all land in group 1, while <code>/b</code> and <code>/b/f</code> sit together in group 2.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lấy ví dụ biên dịch một loạt tệp rồi liên kết chúng thành một tệp thực thi: các tệp trong một thư mục thường được truy cập cùng nhau.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi build một dự án, máy đọc lần lượt các tệp mã trong cùng thư mục.</span>
+        <span class="en-only" lang="en">The book's example is compiling a bunch of files and linking them into one executable: files in a directory are often accessed together.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">So với chính sách "rải inode"</span><span class="en-only" lang="en">Versus a "spread the inodes" policy</span></h4>
+          <p><span class="vi-only">Sách so sánh với một chính sách chỉ rải <span lang="en">inode</span> đều qua các nhóm để không bảng <span lang="en">inode</span> nào đầy nhanh. Chính sách ấy vẫn giữ dữ liệu cạnh <span lang="en">inode</span>, nhưng các tệp trong cùng thư mục bị rải tuỳ tiện: truy cập <code>/a/c</code>, <code>/a/d</code>, <code>/a/e</code> giờ trải qua ba nhóm thay vì một. Sách gọi tính chất bị mất là <b>tính cục bộ theo tên</b> (<span lang="en">name-based locality</span>).<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book contrasts a policy that simply spreads inodes across groups so no inode table fills quickly. It still keeps data next to each inode, but files within a directory are spread arbitrarily: accessing <code>/a/c</code>, <code>/a/d</code>, <code>/a/e</code> now spans three groups instead of one. The book calls the lost property <b>name-based locality</b>.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cân bằng hai mục tiêu ngược nhau</span><span class="en-only" lang="en">Balancing two opposing goals</span></h4>
+          <p><span class="vi-only">Câu thần chú của sách có hai vế: giữ thứ liên quan ở gần, và hệ quả là đẩy thứ không liên quan ra xa.<span class="cite"><a href="#ref-1">1</a></span> Bài báo FFS nói rõ vì sao vế thứ hai cần thiết: nếu cố cục bộ hoá quá mức, nhóm cục bộ sẽ hết chỗ và dữ liệu buộc phải tràn ra các nhóm khác; đẩy tới cùng thì chỉ còn một cụm dữ liệu khổng lồ, giống hệt hệ thống tệp cũ.<span class="cite"><a href="#ref-2">2</a></span> Đó là lý do thư mục mới được rải ra, còn tệp thì tụ lại.</span><span class="en-only" lang="en">The book's mantra has two halves: keep related stuff together, and its corollary, keep unrelated stuff far apart.<span class="cite"><a href="#ref-1">1</a></span> The FFS paper explains why the second half matters: if too much localization is attempted, the local group runs out of space and data must spill elsewhere; taken to an extreme, total localization yields one huge cluster resembling the old file system.<span class="cite"><a href="#ref-2">2</a></span> That is why new directories are spread out while files cluster.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">namespace locality</span>
+      <h3>
+        <span class="standard-copy">Đo tính cục bộ: lẽ thường có đứng vững không?</span>
+        <span class="easy-only">Thử kiểm tra: người ta có thật hay mở các tệp gần nhau?</span>
+        <span class="en-only" lang="en">Measuring locality: does common sense hold up?</span>
+      </h3>
+      <p class="standard-copy">Để kiểm tra, sách phân tích dấu vết truy cập SEER và đo "khoảng cách" giữa hai lần mở tệp liên tiếp trên cây thư mục: phải đi lên bao nhiêu cấp mới gặp tổ tiên chung. Mở lại đúng tệp đó là khoảng cách 0; mở một tệp khác cùng thư mục là 1.<span class="cite"><a href="#ref-1">1</a></span> Kết quả (hình 41.1): khoảng <b>7%</b> lần mở là tới đúng tệp vừa mở, gần <b>40%</b> là tới cùng tệp hoặc tệp cùng thư mục (khoảng cách 0 hoặc 1). Vậy giả định của FFS có vẻ hợp lý, ít nhất với các dấu vết này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Người ta theo dõi xem mỗi lần mở tệp, tệp tiếp theo "cách" tệp trước bao xa trong cây thư mục. Hoá ra gần một nửa số lần, tệp tiếp theo là chính nó hoặc là "hàng xóm" cùng thư mục. <b>Nhớ nhé: lẽ thường của FFS được số liệu ủng hộ, dù không hoàn hảo.</b></p>
+      <p class="en-only" lang="en">To check, the book analyzes the SEER traces and measures the "distance" between consecutive file opens in the directory tree: how far up you must go to find a common ancestor. Re-opening the same file is distance 0; opening another file in the same directory is 1.<span class="cite"><a href="#ref-1">1</a></span> The result (Figure 41.1): about <b>7%</b> of accesses were to the file opened just before, and nearly <b>40%</b> were to the same file or one in the same directory (distance 0 or 1). So the FFS locality assumption seems to make sense, at least for these traces.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khoảng 25% truy cập khác có khoảng cách 2, như cặp <code>proj/src/foo.c</code> rồi <code>proj/obj/foo.o</code>. FFS <i>không</i> nắm được kiểu cục bộ này, nên giữa hai lần truy cập ấy vẫn sẽ có <span lang="en">seek</span> dài hơn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thư mục mã nguồn và thư mục kết quả build là "anh em họ": gần nhau trong đầu bạn, nhưng FFS không biết.</span>
+        <span class="en-only" lang="en">Another 25% or so of accesses had distance 2, like <code>proj/src/foo.c</code> followed by <code>proj/obj/foo.o</code>. FFS does <i>not</i> capture this kind of locality, so more seeking occurs between such accesses.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đường "Random" để làm gì</span><span class="en-only" lang="en">What the "Random" line is for</span></h4>
+          <p><span class="vi-only">Hình 41.1 còn vẽ một dấu vết "Random": lấy các tệp trong một dấu vết SEER rồi xếp theo thứ tự ngẫu nhiên. Nó có ít cục bộ hơn, như dự đoán, nhưng không bằng 0, vì rốt cuộc mọi tệp đều chung một tổ tiên (thư mục gốc). Vì vậy nó là mốc so sánh hữu ích.<span class="cite"><a href="#ref-1">1</a></span> Sách cũng thừa nhận là không tìm thấy một nghiên cứu tốt về chủ đề này trong tài liệu, nên phép đo ở đây là của chính tác giả trên dấu vết SEER.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Figure 41.1 also plots a "Random" trace: files from a SEER trace taken in random order. It shows less locality, as expected, but not zero, because every file eventually shares a common ancestor (the root), which makes it a useful comparison point.<span class="cite"><a href="#ref-1">1</a></span> The book also admits there does not seem to be a good study of this topic in the literature, so the measurement here is the authors' own on the SEER traces.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Câu thần chú hoạt động tốt với tệp bình thường. Nhưng một tệp rất lớn sẽ lấp đầy nhóm đầu tiên mà nó được đặt vào, chiếm chỗ của mọi tệp "liên quan" đến sau. FFS cần một ngoại lệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nếu một gia đình mang tới cả một xe tải đồ, họ sẽ chiếm hết khu phố, các nhà hàng xóm hết chỗ. Phải có luật riêng cho đồ quá khổ. <b>Nhớ nhé: tệp lớn là ngoại lệ của luật "để gần nhau".</b></p>
+    <p class="en-only" lang="en">The mantra works well for ordinary files. But a very large file would fill the group it is first placed in, crowding out every "related" file that comes later. FFS needs an exception.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="large-files" aria-labelledby="large-files-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="large-files-title">
+      <span class="standard-copy">Ngoại lệ tệp lớn, khấu hao, và vài cải tiến không kém phần quan trọng</span>
+      <span class="easy-only">Tệp to, tệp nhỏ và những tiện ích nhỏ</span>
+      <span class="en-only" lang="en">The large-file exception, amortization, and a few equally important extras</span>
+    </h2>
+    <p class="standard-copy">Phần cuối của chương gom những quyết định kỹ thuật còn lại: trải tệp lớn qua nhiều nhóm mà vẫn giữ hiệu năng tuần tự, xử lý tệp nhỏ bằng khối con, bố trí khối theo đặc tính quay của đĩa, và vài tính năng giúp hệ thống dễ dùng hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Giờ FFS phải lo cho hai loại "khách khó tính": tệp rất to và tệp rất nhỏ. Thêm vào đó là vài mẹo làm đĩa đọc nhanh hơn và làm người dùng dễ chịu hơn. <b>Nhớ nhé: một hệ thống tốt phải lo cả trường hợp đặc biệt.</b></p>
+    <p class="en-only" lang="en">The last part of the chapter gathers the remaining engineering decisions: spreading big files across groups while keeping sequential performance, handling small files with sub-blocks, laying out blocks around the disk's rotation, and a few features that make the system more usable.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Khấu hao</b> (<span lang="en">amortization</span>) là cách giảm một chi phí cố định bằng cách làm nhiều việc hơn cho mỗi lần phải trả chi phí đó; sách gọi đây là kỹ thuật phổ biến trong hệ thống máy tính.<span class="cite"><a href="#ref-1">1</a></span> Áp vào tệp lớn: nếu mỗi khúc (<span lang="en">chunk</span>) đủ lớn, hệ thống tệp sẽ dành phần lớn thời gian để truyền dữ liệu và chỉ một phần nhỏ để <span lang="en">seek</span> giữa các khúc.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Đi chợ mất 30 phút đường. Nếu mỗi lần chỉ mua một quả trứng thì phí đường đi quá. Mua đủ đồ cho cả tuần thì 30 phút ấy "đáng". <b>Nhớ nhé: mỗi lần phải đi xa, hãy mang về thật nhiều.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Amortization</b> is reducing a fixed overhead by doing more work per overhead paid; the book calls it a common technique in computer systems.<span class="cite"><a href="#ref-1">1</a></span> Applied to big files: if each chunk is large enough, the file system spends most of its time transferring data and only a relatively little time seeking between chunks.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">giả định của sách<br>định vị = 10 ms · truyền = 40 MB/s<br><br>muốn 50% băng thông đỉnh<br>→ truyền 10 ms mỗi 10 ms định vị<br>40 MB/s × 1024 KB/MB × 10 ms<br>&nbsp;&nbsp;= <b>409,6 KB</b> mỗi khúc<br><br>90% → ≈ 3,69 MB<br>99% → 40,6 MB (bản 1.00)</p>
+      <p class="easy-only">đường đi mất 10 phút<br>muốn nửa thời gian là "làm việc"<br>→ làm 10 phút mỗi chuyến<br>muốn gần như toàn thời gian<br>→ mỗi chuyến phải làm rất lâu</p>
+      <p class="en-only" lang="en">the book's assumptions<br>positioning = 10 ms · transfer = 40 MB/s<br><br>want 50% of peak bandwidth<br>→ transfer 10 ms per 10 ms positioning<br>40 MB/s × 1024 KB/MB × 10 ms<br>&nbsp;&nbsp;= <b>409.6 KB</b> per chunk<br><br>90% → ≈ 3.69 MB<br>99% → 40.6 MB (v1.00)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">large-file exception</span>
+      <h3>
+        <span class="standard-copy">Ngoại lệ tệp lớn: chia khúc, mỗi khúc một nhóm</span>
+        <span class="easy-only">Đồ quá khổ thì chia ra nhiều kho</span>
+        <span class="en-only" lang="en">The large-file exception: chunk it, one group per chunk</span>
+      </h3>
+      <p class="standard-copy">Sau khi đã cấp một số khối vào nhóm đầu tiên (ví dụ 12 khối, bằng số con trỏ trực tiếp trong <span lang="en">inode</span>), FFS đặt khúc "lớn" tiếp theo (ví dụ các khối do khối gián tiếp đầu tiên trỏ tới) sang một nhóm khác, có thể là nhóm ít được dùng, rồi khúc sau nữa sang một nhóm khác nữa.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: tệp <code>/a</code> 30 khối, mỗi nhóm 10 <span lang="en">inode</span> và 40 khối dữ liệu. Không có ngoại lệ, <code>/a</code> chiếm gần hết nhóm 0; với ngoại lệ (khúc 5 khối), tệp trải qua sáu nhóm và không nhóm nào quá đầy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một bộ bách khoa 30 tập mà nhét hết vào một kệ thì kệ đó đầy, sách khác của cùng phòng hết chỗ. Chia ra: mỗi kệ để vài tập. Đi lấy hết bộ thì phải đổi kệ vài lần, nhưng nếu mỗi lần lấy được nhiều tập thì cũng không phí bao nhiêu. <b>Nhớ nhé: tệp lớn được chia khúc để không ai bị chiếm chỗ.</b></p>
+      <p class="en-only" lang="en">After some number of blocks are allocated in the first group (e.g., 12 blocks, the number of direct pointers in an inode), FFS places the next "large" chunk (e.g., the blocks pointed to by the first indirect block) in another group, perhaps one with low utilization, and the next chunk in yet another group.<span class="cite"><a href="#ref-1">1</a></span> The book's example: a 30-block file <code>/a</code>, with 10 inodes and 40 data blocks per group. Without the exception, <code>/a</code> fills most of group 0; with it (5-block chunks), the file spreads over six groups and no group gets too full.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Quy tắc thật của FFS không dùng phép tính khấu hao mà dựa trên cấu trúc <span lang="en">inode</span>: 12 khối trực tiếp ở cùng nhóm với <span lang="en">inode</span>, mỗi khối gián tiếp và mọi khối nó trỏ tới ở một nhóm khác. Với khối 4KB và địa chỉ đĩa 32 bit, mỗi 1024 khối (4MB) nằm ở một nhóm riêng, trừ 48KB đầu tiên.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một tệp video lớn trên đĩa thường không nằm liền một chỗ, mà được chia thành những khúc to ở nhiều nơi.</span>
+        <span class="en-only" lang="en">FFS's real rule used no amortization math but the inode's structure: the 12 direct blocks in the inode's group, each indirect block and all the blocks it points to in a different group. With 4KB blocks and 32-bit disk addresses, every 1024 blocks (4MB) went to a separate group, except the first 48KB.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Sách và bài báo gốc: 4MB hay 1MB?</span><span class="en-only" lang="en">Book versus paper: 4MB or 1MB?</span></h4>
+          <p><span class="vi-only">Sách suy ra quy tắc "mỗi 1024 khối (4MB) một nhóm" từ cấu trúc <span lang="en">inode</span> với khối 4KB và địa chỉ 32 bit.<span class="cite"><a href="#ref-1">1</a></span> Bài báo FFS năm 1984 lại phát biểu heuristic là chuyển việc cấp khối sang nhóm khác khi tệp vượt 48 kilobyte, <i>và sau đó cứ mỗi megabyte</i>; nhóm mới được chọn trong các nhóm có số khối trống trên mức trung bình. Bài báo lập luận rằng đọc được khoảng một megabyte trước mỗi lần <span lang="en">seek</span> dài thì chi phí ấy là nhỏ.<span class="cite"><a href="#ref-2">2</a></span> Ngưỡng 48KB khớp nhau; khoảng cách giữa các lần chuyển nhóm thì khác. Trang này theo sách trong phần thân và ghi nhận khác biệt ở đây.</span><span class="en-only" lang="en">The book derives "every 1024 blocks (4MB) in its own group" from the inode structure with 4KB blocks and 32-bit addresses.<span class="cite"><a href="#ref-1">1</a></span> The 1984 FFS paper instead states the heuristic as redirecting block allocation to a different group when a file exceeds 48 kilobytes, <i>and at every megabyte thereafter</i>, choosing among groups with an above-average number of free blocks; it argues that one long seek per megabyte is a small cost.<span class="cite"><a href="#ref-2">2</a></span> The 48KB threshold agrees; the interval between switches differs. This page follows the book in the body and records the difference here.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Xu hướng phần cứng làm khúc phải lớn dần</span><span class="en-only" lang="en">Hardware trends push chunks bigger</span></h4>
+          <p><span class="vi-only">Sách lưu ý một xu hướng: tốc độ truyền của đĩa tăng khá nhanh vì nhà sản xuất nhồi được nhiều bit hơn lên cùng một mặt đĩa, còn phần cơ học (tốc độ tay đọc, tốc độ quay) cải thiện chậm. Vì vậy theo thời gian chi phí cơ học trở nên tương đối đắt hơn, và muốn khấu hao thì phải truyền nhiều dữ liệu hơn giữa hai lần <span lang="en">seek</span>.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book notes a trend: disk transfer rates improve fairly rapidly as manufacturers cram more bits onto the same surface, while mechanical aspects (arm speed, rotation rate) improve slowly. So over time mechanical costs become relatively more expensive, and amortizing them requires transferring more data between seeks.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">amortization math</span>
+      <h3>
+        <span class="standard-copy">Khúc phải lớn cỡ nào? Càng gần đỉnh, khúc càng phình to</span>
+        <span class="easy-only">Mỗi chuyến phải chở bao nhiêu mới đáng?</span>
+        <span class="en-only" lang="en">How big must a chunk be? The closer to peak, the bigger it gets</span>
+      </h3>
+      <p class="standard-copy">Sách giả định thời gian định vị trung bình 10 ms và tốc độ truyền 40 MB/s. Muốn đạt 50% băng thông đỉnh, cứ 10 ms định vị thì phải truyền 10 ms, và bằng phép phân tích thứ nguyên, khúc cần lớn <b>409,6KB</b>.<span class="cite"><a href="#ref-1">1</a></span> Theo bản 1.00, muốn 90% băng thông thì khúc khoảng <b>3,69MB</b>, muốn 99% thì <b>40,6MB</b>. Hình 41.2 cho thấy càng muốn tới gần đỉnh, khúc càng lớn rất nhanh.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu đường đi mất 10 phút, muốn một nửa thời gian là làm việc thì mỗi chuyến làm 10 phút. Muốn 9 phần 10 thời gian là làm việc thì mỗi chuyến phải làm 90 phút. Muốn gần như toàn bộ thì mỗi chuyến phải làm cả ngày. <b>Nhớ nhé: tiến gần tới hoàn hảo thì cái giá tăng vọt.</b></p>
+      <p class="en-only" lang="en">The book assumes an average positioning time of 10 ms and a transfer rate of 40 MB/s. To reach 50% of peak bandwidth, every 10 ms of positioning needs 10 ms of transfer, and by dimensional analysis a chunk must be <b>409.6KB</b>.<span class="cite"><a href="#ref-1">1</a></span> Per v1.00, 90% of peak needs about <b>3.69MB</b> and 99% needs <b>40.6MB</b>; Figure 41.2 shows chunk size climbing steeply as you approach peak.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mọi nơi có chi phí cố định mỗi lần: gom nhiều thao tác ghi thành một lô, đọc trước (<span lang="en">read-ahead</span>) cả một đoạn lớn, gửi gói mạng lớn thay vì nhiều gói nhỏ. Cùng một phép tính: phần việc có ích phải đủ lớn so với chi phí mở đầu.</span>
+        <span class="easy-only">Tải một tệp lớn một lần thường nhanh hơn tải cả nghìn tệp nhỏ có cùng tổng dung lượng.</span>
+        <span class="en-only" lang="en">Anywhere there is a fixed per-operation cost: batching writes, reading ahead a large range, sending big network packets rather than many small ones. Same arithmetic: the useful work must be large relative to the startup cost.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản: 40,6MB hay 39,6MB?</span><span class="en-only" lang="en">Version difference: 40.6MB or 39.6MB?</span></h4>
+          <p><span class="vi-only">Bản 1.00 (2018) của sách ghi 90% → "khoảng 3,69MB" và 99% → "40,6MB".<span class="cite"><a href="#ref-1">1</a></span> Bản PDF từng chương hiện đang công khai (bản 1.10) sửa phần chữ thành "3,6MB" và "39,6MB", còn hình 41.2 vẫn ghi "90%, 3.69M".<span class="cite"><a href="#ref-1">1</a></span> Tự tính theo cùng giả định: 99% nghĩa là truyền 990 ms cho mỗi 10 ms định vị, tức 40 MB/s × 0,99 s = 39,6MB; 90% nghĩa là 90 ms, tức 3,6MB (3.686,4KB). Vậy con số của bản trực tuyến khớp với phép tính; trang này giữ số của bản 1.00 trong phần thân và ghi chú sự chỉnh sửa ở đây.</span><span class="en-only" lang="en">Version 1.00 (2018) of the book says 90% → "about 3.69MB" and 99% → "40.6MB".<span class="cite"><a href="#ref-1">1</a></span> The per-chapter PDF currently online (v1.10) changes the text to "3.6MB" and "39.6MB", while Figure 41.2 still reads "90%, 3.69M".<span class="cite"><a href="#ref-1">1</a></span> Working it out under the same assumptions: 99% means 990 ms of transfer per 10 ms of positioning, so 40 MB/s × 0.99 s = 39.6MB; 90% means 90 ms, so 3.6MB (3,686.4KB). The online figures match the arithmetic; this page keeps the v1.00 numbers in the body and records the correction here.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">sub-blocks</span>
+      <h3>
+        <span class="standard-copy">Khối con 512 byte: không bỏ phí khối 4KB cho tệp nhỏ</span>
+        <span class="easy-only">Hộp nhỏ cho đồ nhỏ</span>
+        <span class="en-only" lang="en">512-byte sub-blocks: don't waste a 4KB block on a small file</span>
+      </h3>
+      <p class="standard-copy">Thời đó nhiều tệp chỉ khoảng 2KB, nên khối 4KB tuy tốt cho truyền dữ liệu lại tệ cho hiệu quả không gian: phân mảnh trong có thể làm phí khoảng một nửa đĩa.<span class="cite"><a href="#ref-1">1</a></span> FFS đưa vào <b>khối con</b> (<span lang="en">sub-blocks</span>) 512 byte: tệp 1KB chỉ chiếm hai khối con. Khi tệp lớn tới đủ 4KB, FFS tìm một khối 4KB, chép các khối con vào rồi giải phóng chúng.<span class="cite"><a href="#ref-1">1</a></span> Việc chép này tốn I/O, nên FFS thường tránh nó bằng cách sửa thư viện <span lang="en">libc</span>: thư viện đệm các lần ghi rồi gửi theo từng khúc 4KB, nhờ vậy phần lớn trường hợp không cần tới khối con.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Gửi một chiếc nhẫn bằng thùng các-tông to thì phí. FFS có thêm những hộp nhỏ cho đồ nhỏ. Khi đồ nhiều lên, nó dồn hết sang một thùng to. Và để đỡ phải dồn đi dồn lại, thư viện chương trình gom đồ cho đủ một thùng rồi mới gửi. <b>Nhớ nhé: khối con cho tệp nhỏ, khối lớn cho truyền nhanh.</b></p>
+      <p class="en-only" lang="en">Many files back then were about 2KB, so 4KB blocks, good for transfer, were poor for space efficiency: internal fragmentation could waste roughly half the disk.<span class="cite"><a href="#ref-1">1</a></span> FFS introduced 512-byte <b>sub-blocks</b>: a 1KB file occupies just two. When a file grows to a full 4KB, FFS finds a 4KB block, copies the sub-blocks in, and frees them.<span class="cite"><a href="#ref-1">1</a></span> That copying costs I/O, so FFS generally avoided it by modifying <code>libc</code>: the library buffered writes and issued them in 4KB chunks, sidestepping sub-blocks in most cases.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lớp đệm của <code>stdio</code> (<code>fwrite</code>, <code>fprintf</code>) gom nhiều lần ghi nhỏ thành một lần ghi lớn: cùng tinh thần với bản <span lang="en">libc</span> được FFS sửa.</span>
+        <span class="easy-only">Khi chương trình ghi từng chữ ra tệp, thư viện thường gom lại rồi mới ghi một lần.</span>
+        <span class="en-only" lang="en">The <code>stdio</code> buffering layer (<code>fwrite</code>, <code>fprintf</code>) gathers many small writes into one large write: the same spirit as FFS's modified <code>libc</code>.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Khối con" của sách và "fragment" của bài báo</span><span class="en-only" lang="en">The book's "sub-blocks" and the paper's "fragments"</span></h4>
+          <p><span class="vi-only">Sách trình bày gọn: khối con cố định 512 byte.<span class="cite"><a href="#ref-1">1</a></span> Bài báo FFS gọi chúng là <span lang="en">fragments</span> và cho phép cấu hình: mỗi khối có thể chia thành 2, 4 hoặc 8 <span lang="en">fragment</span>, với giới hạn dưới là kích thước sector (thường 512 byte); ví dụ chính của bài báo là hệ 4096/1024 byte. Bài báo cũng nêu đúng vấn đề chép lại nhiều lần khi một khối bị chia mảnh lớn dần thành khối đầy đủ.<span class="cite"><a href="#ref-2">2</a></span> Sách giữ ý chính và giản lược tham số; trang này theo sách.</span><span class="en-only" lang="en">The book keeps it simple: fixed 512-byte sub-blocks.<span class="cite"><a href="#ref-1">1</a></span> The FFS paper calls them fragments and makes them configurable: each block can be split into 2, 4 or 8 fragments, bounded below by the sector size (typically 512 bytes); its main example is a 4096/1024-byte file system. The paper also names the same problem of data being copied many times as a fragmented block grows into a full block.<span class="cite"><a href="#ref-2">2</a></span> The book keeps the idea and simplifies the parameters; this page follows the book.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">parameterization</span>
+      <h3>
+        <span class="standard-copy">Bố trí tham số hoá: bỏ cách khối để kịp vòng quay</span>
+        <span class="easy-only">Đặt cách quãng để kịp với tay</span>
+        <span class="en-only" lang="en">Parameterized layout: skip blocks to keep up with rotation</span>
+      </h3>
+      <p class="standard-copy">Thời ấy (trước SCSI) đĩa còn đơn giản, CPU phải điều khiển sát sao. Khi một tệp nằm trên các sector liên tiếp, FFS đọc khối 0, nhưng tới lúc nó kịp yêu cầu khối 1 thì khối 1 đã quay qua đầu đọc, phải chờ trọn một vòng.<span class="cite"><a href="#ref-1">1</a></span> FFS giải bằng cách bỏ cách khối (trong ví dụ là bỏ một khối xen kẽ) để kịp gửi yêu cầu tiếp theo; nó đủ khôn để tự đo đặc tính của từng đĩa và quyết định số khối cần bỏ, kỹ thuật gọi là <b>tham số hoá</b> (<span lang="en">parameterization</span>).<span class="cite"><a href="#ref-1">1</a></span> Cái giá: chỉ được 50% băng thông đỉnh, vì phải quay hai vòng mới đọc hết một rãnh. Đĩa hiện đại đọc cả rãnh vào bộ đệm trong (<span lang="en">track buffer</span>), nên hệ thống tệp không còn phải lo chi tiết này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tưởng tượng bạn nhặt táo trên một băng chuyền đang chạy. Bạn nhặt quả số 0, nhưng đến khi giơ tay lần nữa thì quả số 1 đã trôi qua, phải chờ băng chuyền quay một vòng. Mẹo: xếp táo cách một chỗ, để bạn luôn kịp tay. Ngày nay băng chuyền có sẵn một cái rổ hứng cả hàng, nên không cần mẹo đó nữa. <b>Nhớ nhé: FFS từng xếp khối cách quãng để kịp tốc độ quay của đĩa.</b></p>
+      <p class="en-only" lang="en">In those days (before SCSI) disks were simple and the host CPU had to control them hands-on. With a file on consecutive sectors, FFS read block 0, but by the time it issued the read for block 1, block 1 had rotated past the head, costing a full rotation.<span class="cite"><a href="#ref-1">1</a></span> FFS solved it by skipping blocks (every other block in the example) so it had time to request the next one; it was smart enough to measure a particular disk and decide how many blocks to skip, a technique called <b>parameterization</b>.<span class="cite"><a href="#ref-1">1</a></span> The cost: only 50% of peak bandwidth, since each track must be circled twice. Modern disks read the whole track into an internal cache (a track buffer), so file systems no longer worry about this.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách rút ra bài học: trừu tượng và giao diện cấp cao hơn có thể là điều tốt, khi được thiết kế đúng. Bộ đệm rãnh của đĩa đã "nuốt" một chi tiết tầng thấp mà hệ thống tệp từng phải tự lo.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Phần cứng thông minh hơn giúp phần mềm đơn giản hơn.</span>
+        <span class="en-only" lang="en">The book's lesson: abstraction and higher-level interfaces can be a good thing, when designed properly. The disk's track buffer absorbed a low-level detail the file system once had to handle itself.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">make the system usable</span>
+      <h3>
+        <span class="standard-copy">Tên tệp dài, liên kết tượng trưng, <code>rename()</code> nguyên tử</span>
+        <span class="easy-only">Những tiện ích nhỏ làm người dùng thích</span>
+        <span class="en-only" lang="en">Long names, symbolic links, atomic <code>rename()</code></span>
+      </h3>
+      <p class="standard-copy">FFS là một trong những hệ thống tệp đầu tiên cho phép tên tệp dài, thay vì kiểu cố định độ dài truyền thống. Nó đưa vào <b>liên kết tượng trưng</b> (<span lang="en">symbolic link</span>): liên kết cứng không trỏ được tới thư mục (vì sợ tạo vòng lặp trong cây thư mục) và chỉ trỏ được tới tệp trong cùng một ổ, còn liên kết tượng trưng là một "bí danh" tới bất kỳ tệp hay thư mục nào. FFS cũng đưa vào thao tác <code>rename()</code> nguyên tử.<span class="cite"><a href="#ref-1">1</a></span> Trong mục mẹo "Hãy làm hệ thống dễ dùng", sách nói những tính năng nhỏ ấy khó viết thành bài báo nghiên cứu, nhưng giúp FFS hữu ích hơn và có lẽ được dùng rộng rãi hơn; làm cho hệ thống dễ dùng thường quan trọng ngang hoặc hơn những đổi mới kỹ thuật sâu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ngoài việc chạy nhanh, FFS còn cho đặt tên tệp dài và dễ hiểu, cho tạo "lối tắt" tới tệp hay thư mục ở bất kỳ đâu, và cho đổi tên tệp một cách an toàn, không bao giờ dở dang. Những thứ nhỏ đó làm người ta thích dùng nó. <b>Nhớ nhé: dễ dùng cũng quan trọng như chạy nhanh.</b></p>
+      <p class="en-only" lang="en">FFS was one of the first file systems to allow long file names instead of the traditional fixed-size approach. It introduced the <b>symbolic link</b>: hard links cannot point to directories (for fear of loops in the hierarchy) and can only point to files on the same volume, whereas a symbolic link is an "alias" to any file or directory. FFS also introduced an atomic <code>rename()</code> operation.<span class="cite"><a href="#ref-1">1</a></span> In its tip "Make the System Usable", the book says such small features are hard to write a research paper about, yet they made FFS more useful and likely aided its adoption; making a system usable is often as or more important than its deep technical innovations.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lệnh <code>ln -s</code> tạo liên kết tượng trưng; các trình soạn thảo thường ghi nội dung mới vào một tệp tạm rồi <code>rename()</code> đè lên tệp cũ, dựa vào tính nguyên tử của thao tác này. Bài báo FFS mô tả liên kết tượng trưng là một tệp chứa một đường dẫn.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">"Lối tắt" trên màn hình và việc đổi tên tệp an toàn đều có gốc từ thời FFS.</span>
+        <span class="en-only" lang="en">The <code>ln -s</code> command creates a symbolic link; editors often write new content to a temporary file and then <code>rename()</code> it over the old one, relying on the operation's atomicity. The FFS paper describes a symbolic link as a file containing a pathname.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách khép lại bằng nhận định: FFS là một bước ngoặt trong lịch sử hệ thống tệp, cho thấy quản lý tệp là một trong những vấn đề thú vị nhất của hệ điều hành. Hàng trăm hệ thống tệp ra đời sau đó vẫn học từ FFS (ext2, ext3 là hậu duệ trí tuệ rõ ràng), và mọi hệ thống hiện đại đều tính tới bài học chính của nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">FFS mở đường cho rất nhiều hệ thống tệp sau này, kể cả hệ thống tệp phổ biến trên Linux. Chương tiếp theo sẽ hỏi một câu khác: nếu máy mất điện giữa lúc đang ghi thì sao? <b>Nhớ nhé: FFS dạy ta đối xử với đĩa như một ổ đĩa.</b></p>
+    <p class="en-only" lang="en">The book closes by calling FFS a watershed in file system history, showing that file management was among the most interesting issues in an operating system. Hundreds of file systems since still take cues from FFS (Linux ext2 and ext3 are obvious intellectual descendants), and all modern systems account for its main lesson.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“FFS nhanh vì đổi giao diện tệp”</span>
+          <span class="en-only" lang="en">“FFS was fast because it changed the file API”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> muốn hệ thống tệp nhanh hơn thì phải đổi cách ứng dụng gọi nó.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> FFS giữ nguyên <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code>; chỉ phần cài đặt bên trong thay đổi. Đó chính là khuôn mẫu mà hầu hết hệ thống tệp hiện đại noi theo.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a faster file system requires changing how applications call it.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> FFS kept <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code> unchanged; only the internal implementation changed. That is the template most modern file systems follow.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Cục bộ nghĩa là dồn mọi thứ vào một chỗ”</span>
+          <span class="en-only" lang="en">“Locality means packing everything together”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> càng gom nhiều dữ liệu vào một nhóm càng tốt.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> câu thần chú có vế thứ hai, giữ thứ không liên quan ở xa. Thư mục mới được rải ra các nhóm, và tệp lớn được chia khúc qua nhiều nhóm, để không nhóm nào bị lấp đầy.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the more data packed into one group, the better.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the mantra has a second half, keep unrelated stuff far apart. New directories are spread across groups, and big files are chunked across groups, so no group fills up.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Trải tệp lớn ra nhiều nhóm thì đọc tuần tự sẽ chậm hẳn”</span>
+          <span class="en-only" lang="en">“Spreading a big file across groups ruins sequential reads”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mỗi lần chuyển nhóm là một lần <span lang="en">seek</span>, nên hiệu năng tuần tự chắc chắn sụp đổ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách thừa nhận lo ngại này đúng, nhưng chỉ ra cách xử lý: chọn khúc đủ lớn để thời gian truyền lấn át thời gian <span lang="en">seek</span>, tức là khấu hao.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> each group switch is a seek, so sequential performance must collapse.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book grants the concern but shows the fix: choose chunks large enough that transfer time dominates seek time, that is, amortization.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm tính cục bộ và FFS</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped locality and FFS</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn hiểu vì sao bố cục trên đĩa quyết định hiệu năng, và đã sẵn sàng cho Chương 42, nơi câu hỏi chuyển từ "nhanh" sang "an toàn khi sập".</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why on-disk layout decides performance, and you are ready for Chapter 42, where the question shifts from "fast" to "safe across crashes".</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Nêu ba nguyên nhân khiến hệ thống tệp UNIX cũ chậm. Vì sao có thể gom cả ba vào câu "nó coi đĩa như bộ nhớ truy cập ngẫu nhiên"?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao bitmap giúp tránh phân mảnh tốt hơn danh sách khối trống?</p>
+      </li>
+      <li>
+        <p>Một nhóm trụ chứa những cấu trúc nào? Vì sao mỗi nhóm có một bản sao <span lang="en">super block</span>?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao ext2/3/4 nói "nhóm khối" thay vì "nhóm trụ"?</p>
+      </li>
+      <li>
+        <p>FFS đặt một thư mục mới và một tệp mới vào nhóm nào? Chính sách "rải <span lang="en">inode</span>" làm mất tính chất gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: kiểu truy cập <code>proj/src/foo.c</code> → <code>proj/obj/foo.o</code> có khoảng cách bao nhiêu, và FFS có nắm được không?</p>
+      </li>
+      <li>
+        <p>Với định vị 10 ms và truyền 40 MB/s, khúc cần lớn bao nhiêu để đạt 50% băng thông đỉnh? Tự tính lại cho 90%.</p>
+        <p class="deep-only">Gợi ý sâu hơn: so kết quả của bạn với số của bản 1.00 và bản trực tuyến.</p>
+      </li>
+      <li>
+        <p>Khối con giải quyết vấn đề gì, và vì sao FFS lại sửa <span lang="en">libc</span> để hiếm khi phải dùng tới chúng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao bố trí tham số hoá chỉ đạt 50% băng thông, và track buffer làm nó lỗi thời ra sao?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao xếp tệp lung tung trên đĩa lại làm máy chậm?</p></li>
+      <li><p>Một "khu phố" trên đĩa có những gì?</p></li>
+      <li><p>Tệp mới được cất vào khu phố nào?</p></li>
+      <li><p>Vì sao tệp rất to phải chia khúc ra nhiều khu?</p></li>
+      <li><p>Kể một tiện ích nhỏ FFS mang lại cho người dùng.</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Name three reasons the old UNIX file system was slow. Why do all three reduce to "it treated the disk like random-access memory"?</p></li>
+      <li><p>Which structures does a cylinder group contain? Why does each group hold a copy of the super block?</p></li>
+      <li><p>Where does FFS place a new directory, and a new file? What property does a "spread the inodes" policy lose?</p></li>
+      <li><p>With 10 ms positioning and 40 MB/s transfer, how big must a chunk be for 50% of peak bandwidth? Redo it for 90%.</p></li>
+      <li><p>What problem do sub-blocks solve, and why did FFS modify <code>libc</code> so they were rarely needed?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Hệ thống tệp cũ đúng về trừu tượng nhưng <span class="closing-accent">coi đĩa như bộ nhớ</span>, và trả giá bằng 2% băng thông. FFS giữ nguyên giao diện, chia đĩa thành <span class="closing-accent">các nhóm tự chứa</span>, đặt <span class="closing-accent">thứ liên quan ở gần nhau</span>, và dùng khấu hao để trải tệp lớn mà không mất hiệu năng tuần tự. Bài học của nó vẫn đúng tới hôm nay: <span class="closing-accent">hãy đối xử với ổ đĩa như một ổ đĩa</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đĩa giống một thư viện có cánh tay đi lấy sách: <span class="closing-accent">sách xa nhau thì chậm</span>. FFS chia thư viện thành <span class="closing-accent">nhiều phòng nhỏ</span>, xếp sách cùng bộ vào <span class="closing-accent">cùng một phòng</span>, và chia bộ sách quá to ra vài phòng theo từng chồng lớn. <b>Nhớ nhé: với đĩa, để gần nhau là chạy nhanh.</b></p>
+    <p class="en-only" lang="en">The old file system had the right abstractions but <span class="closing-accent">treated the disk like memory</span>, and paid with 2% of bandwidth. FFS kept the interface, split the disk into <span class="closing-accent">self-contained groups</span>, placed <span class="closing-accent">related things together</span>, and used amortization to spread big files without losing sequential performance. Its lesson still holds: <span class="closing-accent">treat the disk like it's a disk</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-40-file-system-implementation.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 40 · Hiện thực hệ thống tệp</span>
+    <span class="nav-title en-only" lang="en">Chapter 40 · File System Implementation</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-42-crash-consistency-fsck-and-journaling.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 42 · Nhất quán khi sập: FSCK và Journaling</span>
+    <span class="nav-title en-only" lang="en">Chapter 42 · Crash Consistency: FSCK and Journaling</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 41, “Locality and The Fast File System” (tr. 511–524 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 41, “Locality and The Fast File System” (pp. 511–524 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 41 “Locality and The Fast File System” (per-chapter PDF; the online copy is Version 1.10, this page follows Version 1.00; includes the chapter's own references to McKusick et al., Kuenning's SEER traces, and Patterson). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-ffs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-ffs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Marshall K. McKusick, William N. Joy, Samuel J. Leffler &amp; Robert S. Fabry, “A Fast File System for UNIX”, <i>ACM Transactions on Computer Systems</i> 2(3), August 1984 (cited by the book as [MJLF84]). — <a href="https://dsf.berkeley.edu/cs262/FFS.pdf" target="_blank" rel="noopener noreferrer">dsf.berkeley.edu/cs262/FFS.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Block Groups”, ext4 Data Structures and Algorithms, The Linux Kernel documentation (block-group layout; redundant super block copies only in some groups). — <a href="https://www.kernel.org/doc/html/latest/filesystems/ext4/blockgroup.html" target="_blank" rel="noopener noreferrer">kernel.org/doc/html/latest/filesystems/ext4/blockgroup.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-40-file-system-implementation.html">chapter 40</a>
+      <a href="chapter-42-crash-consistency-fsck-and-journaling.html">chapter 42</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

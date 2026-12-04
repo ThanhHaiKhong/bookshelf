@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 27 · Xen giữa: API luồng — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 27 “Interlude: Thread API” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): tạo và chờ luồng với pthread_create/pthread_join, khoá mutex (khởi tạo, kiểm tra mã lỗi, trylock/timedlock), biến điều kiện (wait/signal, vòng while), biên dịch với -pthread và các nguyên tắc dùng API luồng. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.27";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 27 · Interlude: Thread API</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 27 · Xen giữa: API luồng</span>
+      <span class="en-only" lang="en">Chapter 27 · Interlude: Thread API</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">API luồng: tạo, chờ, khoá và báo hiệu, bốn động tác cho mọi chương trình đa luồng</span>
+      <span class="easy-only">Bộ dụng cụ nhỏ để điều khiển nhiều "người làm" trong một chương trình</span>
+      <span class="en-only" lang="en">The thread API: create, wait, lock and signal, the four moves of every multi-threaded program</span>
+    </h1>
+
+    <p class="standard-copy">Chương 26 đã chỉ ra <i>vì sao</i> luồng gây rắc rối. Chương 27 là một chương "xen giữa" ngắn, trình bày những phần chính của API luồng <span lang="en">POSIX</span> (<span lang="en">pthreads</span>). Hai tác giả nói rõ: khoá và biến điều kiện sẽ được giảng chậm hơn, với nhiều ví dụ, ở các chương sau, nên chương này nên được dùng như một <b>tài liệu tra cứu</b>.<span class="cite"><a href="#ref-1">1</a></span> Câu hỏi trung tâm của chương: hệ điều hành nên đưa ra giao diện nào để tạo và điều khiển luồng, và thiết kế nó ra sao để vừa dễ dùng vừa hữu ích?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng bạn là quản đốc một xưởng nhỏ. Bạn cần bốn việc: gọi thêm thợ (tạo luồng), đợi thợ làm xong (chờ luồng), có một chìa khoá cho cái máy chỉ một người dùng được (khoá), và một cái chuông để báo "xong rồi, tới lượt bạn" (biến điều kiện). Chương này giới thiệu đúng bốn dụng cụ ấy. <b>Nhớ nhé: chương này là "hộp dụng cụ", cách dùng khéo sẽ học ở các chương sau.</b></p>
+    <p class="en-only" lang="en">Chapter 26 showed <i>why</i> threads cause trouble. Chapter 27 is a short "interlude" covering the main portions of the POSIX thread API (pthreads). The authors say plainly that locks and condition variables are introduced more slowly, with many examples, in the chapters that follow, so this chapter is better used as a <b>reference</b>.<span class="cite"><a href="#ref-1">1</a></span> Its crux: what interfaces should the OS present for thread creation and control, and how should they be designed for ease of use as well as utility?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Đọc chương này như một tấm bản đồ hơn là một bài giảng. Mỗi mục (tạo luồng, chờ luồng, khoá, biến điều kiện, biên dịch) chỉ giới thiệu chữ ký hàm và một cảnh báo then chốt; lý do sâu xa (vì sao phải dùng vòng lặp <code>while</code>, vì sao khoá cần phần cứng hỗ trợ) được dành cho Chương 28 và 30. Phần tổng kết của sách cũng nói rõ: cái khó của luồng không nằm ở API, mà ở logic xây chương trình đồng thời.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Read this chapter as a map rather than a lecture. Each section (creation, completion, locks, condition variables, compiling) gives a function signature and one key warning; the deeper reasons (why a <code>while</code> loop, why locks need hardware support) are left to Chapters 28 and 30. The book's summary says it outright: the hard part of threads is not the APIs but the tricky logic of building concurrent programs.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> chỉ cần một bộ API nhỏ, gồm <b>tạo</b> luồng (<code>pthread_create</code>), <b>chờ</b> luồng (<code>pthread_join</code>), <b>loại trừ lẫn nhau</b> bằng khoá (<code>pthread_mutex_*</code>) và <b>báo hiệu, chờ đợi</b> bằng biến điều kiện (<code>pthread_cond_*</code>), là đủ để viết chương trình đa luồng mạnh mẽ; phần còn lại là kiên nhẫn và rất nhiều cẩn trọng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> chỉ với bốn dụng cụ (gọi thợ, đợi thợ, chìa khoá, chuông báo) là đủ làm việc với nhiều luồng. Cái khó không phải là nhớ tên dụng cụ, mà là dùng chúng cẩn thận. <b>Nhớ nhé: API thì ít, cẩn thận thì phải nhiều.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a small API, namely thread <b>creation</b> (<code>pthread_create</code>), <b>completion</b> (<code>pthread_join</code>), <b>mutual exclusion</b> via locks (<code>pthread_mutex_*</code>) and <b>signaling and waiting</b> via condition variables (<code>pthread_cond_*</code>), is enough to write robust multi-threaded code; what remains is patience and a great deal of care.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: bốn nhóm API luồng POSIX quanh lõi pthreads: tạo và chờ luồng, khoá, biến điều kiện. Diagram: the POSIX thread API around a pthreads core: creating and joining threads, locks, and condition variables.">
+    <div class="core">
+      <b>pthreads</b>
+      <small class="standard-copy">API luồng POSIX: khai báo trong <code>pthread.h</code>, liên kết bằng cờ <code>-pthread</code></small>
+      <small class="easy-only">Hộp dụng cụ để điều khiển nhiều luồng</small>
+      <small class="en-only" lang="en">The POSIX thread API: declared in <code>pthread.h</code>, linked with the <code>-pthread</code> flag</small>
+    </div>
+
+    <div class="node">
+      <b>create · join</b>
+      <small class="standard-copy">Tạo một luồng chạy một hàm; chờ nó xong và nhận giá trị trả về</small>
+      <small class="easy-only">Gọi thêm thợ, rồi đợi thợ làm xong</small>
+      <small class="en-only" lang="en">Start a thread in a function; wait for it and collect its return value</small>
+    </div>
+
+    <div class="node">
+      <b>mutex · khoá</b>
+      <small class="standard-copy">Bảo vệ vùng găng: chỉ một luồng giữ khoá tại một thời điểm</small>
+      <small class="easy-only">Chìa khoá: chỉ một người dùng máy một lúc</small>
+      <small class="en-only" lang="en">Protect a critical section: one thread holds the lock at a time</small>
+    </div>
+
+    <div class="node">
+      <b>cond · biến điều kiện</b>
+      <small class="standard-copy">Một luồng ngủ chờ, luồng khác báo hiệu khi điều kiện đổi</small>
+      <small class="easy-only">Cái chuông: "xong rồi, dậy đi"</small>
+      <small class="en-only" lang="en">One thread sleeps; another signals when the condition changes</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#tao-va-cho">
+    <span>01</span>
+    <b class="standard-copy">Tạo và chờ luồng: pthread_create, pthread_join</b>
+    <b class="easy-only">Gọi thợ và đợi thợ</b>
+    <b class="en-only" lang="en">Creating and joining threads: pthread_create, pthread_join</b>
+  </a>
+  <a href="#khoa-mutex">
+    <span>02</span>
+    <b class="standard-copy">Khoá: khởi tạo, kiểm tra mã lỗi, trylock và timedlock</b>
+    <b class="easy-only">Chìa khoá cho vùng chỉ một người được vào</b>
+    <b class="en-only" lang="en">Locks: initialization, return codes, trylock and timedlock</b>
+  </a>
+  <a href="#bien-dieu-kien">
+    <span>03</span>
+    <b class="standard-copy">Biến điều kiện, biên dịch và các nguyên tắc dùng API</b>
+    <b class="easy-only">Cái chuông báo hiệu, và vài luật nhỏ</b>
+    <b class="en-only" lang="en">Condition variables, compiling, and the API guidelines</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="tao-va-cho" aria-labelledby="tao-va-cho-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="tao-va-cho-title">
+      <span class="standard-copy">Tạo và chờ luồng: một con trỏ hàm, một con trỏ <span lang="en">void</span>, và một ngăn xếp riêng</span>
+      <span class="easy-only">Gọi thêm thợ, giao việc, rồi đợi thợ báo kết quả</span>
+      <span class="en-only" lang="en">Creating and joining threads: a function pointer, a void pointer, and a private stack</span>
+    </h2>
+    <p class="standard-copy">Việc đầu tiên khi viết chương trình đa luồng là tạo luồng mới. Trong <span lang="en">POSIX</span>, sách nói, việc này "dễ": chỉ một lời gọi <code>pthread_create()</code>.<span class="cite"><a href="#ref-1">1</a></span> Một khi đã tạo, ta thật sự có thêm một thực thể đang chạy, với ngăn xếp lời gọi riêng, nhưng chạy trong <b>cùng không gian địa chỉ</b> với mọi luồng khác của chương trình.<span class="cite"><a href="#ref-1">1</a></span> Muốn đợi một luồng chạy xong thì phải làm một việc riêng: gọi <code>pthread_join()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Tạo một luồng giống như gọi thêm một người thợ vào xưởng và đưa cho họ một tờ giấy ghi "hãy làm việc này". Người thợ có sổ tay riêng (ngăn xếp), nhưng dùng chung kho đồ với mọi người (không gian địa chỉ). Khi cần kết quả, bạn đứng đợi họ làm xong. <b>Nhớ nhé: tạo luồng là giao việc, join là đợi việc xong.</b></p>
+    <p class="en-only" lang="en">The first thing a multi-threaded program needs is to create new threads. In POSIX, the book says, this is "easy": a single call to <code>pthread_create()</code>.<span class="cite"><a href="#ref-1">1</a></span> Once created, you really have another live executing entity, with its own call stack, running within the <b>same address space</b> as all the other threads in the program.<span class="cite"><a href="#ref-1">1</a></span> To wait for a thread to finish you must do something special: call <code>pthread_join()</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>pthread_create(thread, attr, start_routine, arg)</code> nhận bốn đối số: <code>thread</code> là con trỏ tới một cấu trúc <code>pthread_t</code> dùng để tương tác với luồng sau này; <code>attr</code> là thuộc tính (kích thước ngăn xếp, độ ưu tiên lập lịch…), thường để <code>NULL</code>; <code>start_routine</code> là <b>con trỏ hàm</b> trỏ tới hàm mà luồng bắt đầu chạy; <code>arg</code> là đối số truyền cho hàm đó.<span class="cite"><a href="#ref-1">1</a></span> <code>pthread_join(thread, value_ptr)</code> chờ luồng <code>thread</code> kết thúc và nhận giá trị nó trả về qua <code>value_ptr</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Để gọi một thợ mới, bạn đưa bốn thứ: một tấm thẻ tên để gọi họ sau này, vài yêu cầu đặc biệt (thường là "không có"), tên công việc phải làm, và nguyên liệu để làm. Để đợi thợ, bạn đưa tấm thẻ tên và một cái hộp để họ bỏ kết quả vào. <b>Nhớ nhé: create cần bốn thứ, join cần hai thứ.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>pthread_create(thread, attr, start_routine, arg)</code> takes four arguments: <code>thread</code> points to a <code>pthread_t</code> used to interact with the thread later; <code>attr</code> specifies attributes (stack size, scheduling priority…), usually <code>NULL</code>; <code>start_routine</code> is a <b>function pointer</b> to the function the thread starts running in; <code>arg</code> is the argument passed to that function.<span class="cite"><a href="#ref-1">1</a></span> <code>pthread_join(thread, value_ptr)</code> waits for <code>thread</code> to terminate and receives its return value through <code>value_ptr</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">pthread_create(&amp;p, NULL,<br>&nbsp;&nbsp;mythread, &amp;args)<br>&nbsp;&nbsp;&nbsp;↓ luồng p chạy mythread(&amp;args)<br>&nbsp;&nbsp;&nbsp;↓ trả về (void *) r<br>pthread_join(p, (void **) &amp;m)<br>&nbsp;&nbsp;&nbsp;↓<br>⇒ m trỏ tới kết quả trên <b>heap</b></p>
+      <p class="easy-only">gọi thợ + giao việc<br>&nbsp;&nbsp;→ thợ làm việc<br>&nbsp;&nbsp;→ thợ bỏ kết quả vào hộp<br>&nbsp;&nbsp;→ bạn mở hộp</p>
+      <p class="en-only" lang="en">pthread_create(&amp;p, NULL,<br>&nbsp;&nbsp;mythread, &amp;args)<br>&nbsp;&nbsp;&nbsp;↓ thread p runs mythread(&amp;args)<br>&nbsp;&nbsp;&nbsp;↓ returns (void *) r<br>pthread_join(p, (void **) &amp;m)<br>&nbsp;&nbsp;&nbsp;↓<br>⇒ m points at a result on the <b>heap</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">void *</span>
+      <h3>
+        <span class="standard-copy">Con trỏ void: một "phong bì" chứa được mọi loại đối số</span>
+        <span class="easy-only">Một cái hộp đựng được mọi thứ</span>
+        <span class="en-only" lang="en">The void pointer: an envelope that holds any argument</span>
+      </h3>
+      <p class="standard-copy">Đối số thứ ba của <code>pthread_create()</code> là phức tạp nhất. Nó đòi một hàm nhận <i>một</i> đối số kiểu <code>void *</code> và trả về <code>void *</code>.<span class="cite"><a href="#ref-1">1</a></span> Vì sao lại là <code>void *</code>? Sách trả lời: có một con trỏ <code>void</code> làm đối số thì truyền được <i>bất kỳ</i> kiểu đối số nào; dùng nó làm giá trị trả về thì luồng trả được <i>bất kỳ</i> kiểu kết quả nào.<span class="cite"><a href="#ref-1">1</a></span> Trong hình 27.1, hai giá trị được gói vào một cấu trúc tự định nghĩa <code>myarg_t</code>; luồng ép kiểu đối số về đúng kiểu nó mong đợi để mở gói.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thợ chỉ nhận đúng <i>một</i> cái hộp. Muốn đưa hai món (số 10 và số 20), bạn cho cả hai vào một hộp, dán nhãn, rồi đưa đi. Thợ mở hộp, biết nhãn, lấy ra đúng hai món. <b>Nhớ nhé: nhiều đối số thì gói vào một cấu trúc rồi truyền con trỏ.</b></p>
+      <p class="en-only" lang="en">The third argument of <code>pthread_create()</code> is the most complex: it expects a function that takes a <i>single</i> <code>void *</code> argument and returns a <code>void *</code>.<span class="cite"><a href="#ref-1">1</a></span> Why <code>void *</code>? The book's answer: a void pointer as the argument lets you pass in <i>any</i> type of argument; as the return value it lets the thread return <i>any</i> type of result.<span class="cite"><a href="#ref-1">1</a></span> In Figure 27.1, two values are packaged into a self-defined struct <code>myarg_t</code>; the thread casts its argument back to the expected type to unpack them.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trang man của Linux mô tả đúng như vậy: luồng mới bắt đầu bằng việc gọi <code>start_routine()</code>, và <code>arg</code> được truyền làm đối số duy nhất của nó.<span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Mỗi khi bạn truyền một struct cho một luồng mới trong C.</span>
+        <span class="en-only" lang="en">The Linux manual page says the same: the new thread starts by invoking <code>start_routine()</code>, with <code>arg</code> passed as its sole argument.<span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nếu hàm nhận số nguyên thì sao?</span><span class="en-only" lang="en">What if the routine took an int?</span></h4>
+          <p><span class="vi-only">Để giải thích cú pháp con trỏ hàm, sách viết lại khai báo trong hai biến thể giả định: một hàm nhận đối số <code>int</code> thay vì <code>void *</code>, và một hàm nhận <code>void *</code> nhưng trả về <code>int</code>. Mục đích là cho thấy dấu ngoặc sau <code>start_routine</code> mô tả kiểu đối số, còn kiểu đứng trước mô tả kiểu trả về.<span class="cite"><a href="#ref-1">1</a></span> Đây không phải là API thật; API thật chỉ có một dạng <code>void *(*)(void *)</code>, và chính sự cố định ấy buộc ta dùng <code>void *</code> làm "phong bì".</span><span class="en-only" lang="en">To explain function-pointer syntax, the book rewrites the declaration in two hypothetical variants: a routine taking an <code>int</code> instead of <code>void *</code>, and one taking <code>void *</code> but returning <code>int</code>. The point is that the parentheses after <code>start_routine</code> describe the argument type and the type in front describes the return type.<span class="cite"><a href="#ref-1">1</a></span> These are not the real API; the real one has the single shape <code>void *(*)(void *)</code>, and that fixed shape is exactly why <code>void *</code> serves as the envelope.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Hàm bọc viết hoa</span><span class="en-only" lang="en">Capitalized wrappers</span></h4>
+          <p><span class="vi-only">Từ hình 27.2 trở đi, sách gọi <code>Pthread_create()</code>, <code>Pthread_join()</code>, <code>Malloc()</code> viết hoa. Chú thích giải thích đó là các <b>hàm bọc</b> (<span lang="en">wrappers</span>): chúng gọi phiên bản chữ thường và bảo đảm hàm không trả về điều gì bất ngờ.<span class="cite"><a href="#ref-1">1</a></span> Đây là quy ước của sách, không phải tên trong thư viện chuẩn.</span><span class="en-only" lang="en">From Figure 27.2 onwards the book calls capitalized <code>Pthread_create()</code>, <code>Pthread_join()</code>, and <code>Malloc()</code>. A footnote explains these are <b>wrappers</b>: they call the lower-case versions and make sure nothing unexpected came back.<span class="cite"><a href="#ref-1">1</a></span> This is the book's convention, not names in the standard library.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">pthread_join</span>
+      <h3>
+        <span class="standard-copy">pthread_join: đợi luồng xong, và vì sao không phải chương trình nào cũng join</span>
+        <span class="easy-only">Đợi thợ làm xong, nhưng không phải lúc nào cũng cần đợi</span>
+        <span class="en-only" lang="en">pthread_join: wait for completion, and why not every program joins</span>
+      </h3>
+      <p class="standard-copy">Đối số thứ hai của <code>pthread_join()</code> là con trỏ tới giá trị trả về. Vì hàm có thể trả về bất cứ thứ gì, kiểu của nó là con trỏ <code>void</code>; và vì <code>pthread_join()</code> <i>thay đổi</i> giá trị được truyền vào, ta phải truyền <b>con trỏ tới</b> giá trị đó, nên mới có <code>void **</code>.<span class="cite"><a href="#ref-1">1</a></span> Không cần đối số hay không cần kết quả thì cứ truyền <code>NULL</code>; nếu chỉ truyền một giá trị đơn, có thể khỏi gói vào cấu trúc (hình 27.3).<span class="cite"><a href="#ref-1">1</a></span> Sách cũng nhận xét: tạo một luồng rồi <code>join</code> ngay là một cách kỳ quặc, vì đã có cách đơn giản hơn để làm đúng việc đó, gọi là <b>gọi hàm</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Gọi một thợ rồi đứng nhìn họ làm cho tới khi xong thì chẳng khác gì tự làm lấy. Luồng chỉ có ích khi nhiều thợ cùng làm một lúc. Và có những xưởng mà thợ làm mãi không nghỉ, nên quản đốc chẳng bao giờ "đợi họ xong". <b>Nhớ nhé: join dùng khi cần gom kết quả; chương trình chạy mãi thì có thể không join.</b></p>
+      <p class="en-only" lang="en">The second argument of <code>pthread_join()</code> is a pointer to the return value. Since the routine can return anything, its type is a void pointer; and since <code>pthread_join()</code> <i>changes</i> the value passed in, you must pass a <b>pointer to</b> that value, hence <code>void **</code>.<span class="cite"><a href="#ref-1">1</a></span> No arguments or no interest in the result? Pass <code>NULL</code>; a single value need not be packaged in a struct at all (Figure 27.3).<span class="cite"><a href="#ref-1">1</a></span> The book also notes that creating a thread and joining it immediately is a strange way to create a thread: there is an easier way to do exactly that, called a <b>procedure call</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ví dụ của sách: một máy chủ web đa luồng có thể tạo một nhóm luồng thợ, rồi dùng luồng chính nhận yêu cầu và chuyển cho thợ mãi mãi, không cần <code>join</code>. Ngược lại, một chương trình song song chia một tác vụ cho nhiều luồng sẽ dùng <code>join</code> để chắc mọi phần việc xong trước khi thoát hoặc sang giai đoạn tính toán kế tiếp.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Máy chủ web chạy mãi thì không join; chương trình chia việc tính toán thì join để gom kết quả.</span>
+        <span class="en-only" lang="en">The book's example: a multi-threaded web server may create a pool of worker threads and use the main thread to accept requests and hand them to the workers indefinitely, with no join. A parallel program that splits a task across threads, by contrast, joins to make sure all work completes before exiting or moving to the next stage of computation.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">never return a stack pointer</span>
+      <h3>
+        <span class="standard-copy">Đừng bao giờ trả về con trỏ tới ngăn xếp của luồng</span>
+        <span class="easy-only">Đừng đưa địa chỉ một tờ giấy nháp sắp bị vứt đi</span>
+        <span class="en-only" lang="en">Never return a pointer into the thread's stack</span>
+      </h3>
+      <p class="standard-copy">Đây là cảnh báo quan trọng nhất của phần này. Sách nói phải cực kỳ cẩn thận với cách trả giá trị từ luồng: <b>đừng bao giờ</b> trả về con trỏ trỏ tới thứ được cấp phát trên ngăn xếp lời gọi của luồng.<span class="cite"><a href="#ref-1">1</a></span> Trong đoạn mã "nguy hiểm" của sách, biến <code>r</code> nằm trên ngăn xếp của <code>mythread</code>; khi hàm trả về, nó tự động bị giải phóng (vì thế ngăn xếp mới dễ dùng), nên trả về con trỏ tới một biến đã bị giải phóng sẽ dẫn tới "đủ loại kết quả tồi tệ".<span class="cite"><a href="#ref-1">1</a></span> Cách đúng, như hình 27.2, là cấp phát kết quả trên <span lang="en">heap</span> bằng <code>Malloc()</code>, rồi để luồng gọi <code>join</code> giải phóng nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thợ ghi kết quả lên một tờ giấy nháp, đưa bạn <i>vị trí</i> tờ giấy, rồi về nhà và vứt luôn sổ nháp. Bạn tới tìm thì tờ giấy đã thành giấy vụn, hoặc bị ai đó viết đè. Cách đúng: ghi kết quả vào sổ của xưởng (<span lang="en">heap</span>), ai cũng tìm được. <b>Nhớ nhé: kết quả gửi ra khỏi luồng phải nằm trên heap, không nằm trên ngăn xếp.</b></p>
+      <p class="en-only" lang="en">This is the section's most important warning. The book says to be extremely careful with how values are returned from a thread: <b>never</b> return a pointer to something allocated on the thread's call stack.<span class="cite"><a href="#ref-1">1</a></span> In the book's "dangerous" snippet, <code>r</code> lives on <code>mythread</code>'s stack; when the function returns it is automatically deallocated (that is why the stack is so easy to use), so passing back a pointer to it leads to "all sorts of bad results".<span class="cite"><a href="#ref-1">1</a></span> The right way, as in Figure 27.2, is to allocate the result on the heap with <code>Malloc()</code> and have the joining thread free it.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách ghi trong chú thích rằng trình biên dịch <code>gcc</code> nhiều khả năng sẽ cảnh báo khi bạn viết mã như vậy, thêm một lý do để chú ý tới cảnh báo của trình biên dịch.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi trình biên dịch cảnh báo "trả về địa chỉ của biến cục bộ": đừng bỏ qua.</span>
+        <span class="en-only" lang="en">A footnote says <code>gcc</code> will likely complain when you write code like this, yet another reason to heed compiler warnings.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Mỗi luồng một ngăn xếp</span><span class="en-only" lang="en">Each thread has its own stack</span></h4>
+          <p><span class="vi-only">Trong mục nguyên tắc cuối chương, sách nối cảnh báo này với một sự thật nền tảng: mỗi luồng có ngăn xếp riêng, nên biến cục bộ trong hàm mà một luồng đang chạy về cơ bản là riêng tư với luồng đó; luồng khác không (dễ) truy cập được. Muốn chia sẻ dữ liệu giữa các luồng, giá trị phải nằm trên <span lang="en">heap</span> hoặc ở một chỗ truy cập toàn cục.<span class="cite"><a href="#ref-1">1</a></span> Hình 26.1 của chương trước đã vẽ đúng điều này: nhiều ngăn xếp rải trong một không gian địa chỉ.</span><span class="en-only" lang="en">In its end-of-chapter guidelines the book ties this warning to a basic fact: each thread has its own stack, so a locally-allocated variable inside a function a thread is running is essentially private to that thread; no other thread can (easily) access it. To share data between threads, the values must live in the heap or some other globally accessible place.<span class="cite"><a href="#ref-1">1</a></span> The previous chapter's Figure 26.1 drew exactly this: several stacks spread through one address space.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ghi chú phiên bản (1.00 so với 1.10)</span><span class="en-only" lang="en">Version note (1.00 vs 1.10)</span></h4>
+          <p><span class="vi-only">Trang này theo bản 1.00 (2018). Tệp PDF trực tuyến của chương hiện là bản 1.10; đối chiếu hai bản, lập luận và mọi khuyến nghị không đổi, nhưng mã ví dụ đã được sửa: hình 27.1 thêm <code>#include &lt;stdio.h&gt;</code> và khởi tạo <code>myarg_t args = { 10, 20 }</code>; hình 27.2 được rút gọn; hình 27.3 đổi kiểu <code>int</code> thành <code>long long int</code> (đoạn văn đi kèm cũng sửa ví dụ "an int" thành "a long long int"); biến nguy hiểm <code>r</code> đổi tên thành <code>oops</code>; và câu "sửa từ hình 27.3" trong bản 1.00 được chữa thành "sửa từ hình 27.2", khớp với mã thật.<span class="cite"><a href="#ref-1">1</a></span> Diễn giải của trang này: ép một con trỏ 64 bit về <code>int</code> 32 bit là không khả chuyển, nên bản sửa dùng kiểu đủ rộng. Thân bài giữ cách viết bản 1.00.</span><span class="en-only" lang="en">This page follows version 1.00 (2018). The chapter's online PDF is now version 1.10; comparing the two, the argument and every recommendation are unchanged, but the example code was revised: Figure 27.1 adds <code>#include &lt;stdio.h&gt;</code> and initializes <code>myarg_t args = { 10, 20 }</code>; Figure 27.2 is condensed; Figure 27.3 changes <code>int</code> to <code>long long int</code> (the accompanying prose likewise changes "an int" to "a long long int"); the dangerous variable <code>r</code> is renamed <code>oops</code>; and 1.00's "modified from the example in Figure 27.3" is corrected to "Figure 27.2", matching the actual code.<span class="cite"><a href="#ref-1">1</a></span> This page's reading: casting a 64-bit pointer to a 32-bit <code>int</code> is not portable, so the revision uses a wide-enough type. The main text keeps the 1.00 wording.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Tạo và chờ luồng mới chỉ là phần dễ. Ngay khi hai luồng cùng chạm vào một dữ liệu chung, như chương 26 đã chỉ ra, ta cần một thứ khác: bảo đảm loại trừ lẫn nhau cho vùng găng. Theo sách, đó là nhóm hàm hữu ích kế tiếp của thư viện <span lang="en">POSIX threads</span>: khoá.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có nhiều thợ rồi, giờ phải tránh cảnh hai người cùng giành một cái máy. Cần một chìa khoá. <b>Nhớ nhé: dữ liệu chung thì cần khoá.</b></p>
+    <p class="en-only" lang="en">Creating and joining threads is the easy part. As soon as two threads touch shared data, as Chapter 26 showed, you need something else: mutual exclusion for the critical section. Per the book, that is the next most useful set of functions in the POSIX threads library: locks.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="khoa-mutex" aria-labelledby="khoa-mutex-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="khoa-mutex-title">
+      <span class="standard-copy">Khoá: đoạn mã bốn dòng "dễ hiểu" nhưng hỏng theo hai cách</span>
+      <span class="easy-only">Chìa khoá cho cái máy chỉ một người dùng được</span>
+      <span class="en-only" lang="en">Locks: a "simple" four-line snippet that is broken in two ways</span>
+    </h2>
+    <p class="standard-copy">Cặp hàm cơ bản nhất để có loại trừ lẫn nhau là <code>pthread_mutex_lock()</code> và <code>pthread_mutex_unlock()</code>.<span class="cite"><a href="#ref-1">1</a></span> Ý định rất rõ: nếu chưa luồng nào giữ khoá, luồng gọi <code>lock</code> lấy được khoá và vào vùng găng; nếu luồng khác đang giữ, lời gọi sẽ <i>không trả về</i> cho tới khi lấy được khoá. Nhiều luồng có thể cùng kẹt chờ trong hàm lấy khoá, nhưng chỉ luồng đang giữ khoá mới được gọi <code>unlock</code>.<span class="cite"><a href="#ref-1">1</a></span> Rồi sách lật ngược: đoạn mã mẫu ấy <b>hỏng</b>, theo hai cách quan trọng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một cái máy chỉ cho một người dùng một lúc. Ai muốn dùng phải cầm chìa khoá; nếu chìa đang ở tay người khác thì đứng xếp hàng chờ. Dùng xong thì trả chìa. Nghe đơn giản, nhưng có hai lỗi hay gặp: quên làm chìa trước khi dùng, và không kiểm tra xem ổ khoá có trục trặc không. <b>Nhớ nhé: khoá phải được khởi tạo, và mọi lời gọi phải được kiểm tra.</b></p>
+    <p class="en-only" lang="en">The most basic pair of routines for mutual exclusion is <code>pthread_mutex_lock()</code> and <code>pthread_mutex_unlock()</code>.<span class="cite"><a href="#ref-1">1</a></span> The intent is clear: if no other thread holds the lock, the caller acquires it and enters the critical section; if another thread holds it, the call will <i>not return</i> until the lock is acquired. Many threads may be stuck waiting inside the acquire routine, but only the thread holding the lock should call unlock.<span class="cite"><a href="#ref-1">1</a></span> Then the book turns around: that sample code is <b>broken</b>, in two important ways.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Khoá</b> (<span lang="en">mutex</span>, kiểu <code>pthread_mutex_t</code>) bảo đảm loại trừ lẫn nhau cho một <b>vùng găng</b> (<span lang="en">critical section</span>): đoạn mã phải được bảo vệ để chương trình chạy đúng. Cách dùng: gọi <code>pthread_mutex_lock(&amp;lock)</code> trước vùng găng và <code>pthread_mutex_unlock(&amp;lock)</code> sau đó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vùng găng là đoạn mã "chỉ một người được vào". Khoá là cánh cửa có chìa: vào thì khoá cửa, ra thì mở. <b>Nhớ nhé: lock trước, unlock sau, ở giữa là vùng găng.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>lock</b> (mutex, type <code>pthread_mutex_t</code>) provides mutual exclusion for a <b>critical section</b>: a region of code that must be protected to ensure correct operation. Usage: call <code>pthread_mutex_lock(&amp;lock)</code> before the critical section and <code>pthread_mutex_unlock(&amp;lock)</code> after it.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">pthread_mutex_t lock<br>&nbsp;&nbsp;= PTHREAD_MUTEX_INITIALIZER;<br>&nbsp;&nbsp;&nbsp;↓ (lỗi 1: thiếu khởi tạo)<br>Pthread_mutex_lock(&amp;lock);<br>x = x + 1;&nbsp;&nbsp;// vùng găng<br>Pthread_mutex_unlock(&amp;lock);<br>&nbsp;&nbsp;&nbsp;↑ (lỗi 2: bỏ qua mã lỗi)</p>
+      <p class="easy-only">làm chìa khoá<br>&nbsp;&nbsp;→ cầm chìa, mở cửa<br>&nbsp;&nbsp;→ dùng máy<br>&nbsp;&nbsp;→ trả chìa</p>
+      <p class="en-only" lang="en">pthread_mutex_t lock<br>&nbsp;&nbsp;= PTHREAD_MUTEX_INITIALIZER;<br>&nbsp;&nbsp;&nbsp;↓ (bug 1: missing init)<br>Pthread_mutex_lock(&amp;lock);<br>x = x + 1;&nbsp;&nbsp;// critical section<br>Pthread_mutex_unlock(&amp;lock);<br>&nbsp;&nbsp;&nbsp;↑ (bug 2: unchecked return codes)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">initialization</span>
+      <h3>
+        <span class="standard-copy">Lỗi thứ nhất: không khởi tạo khoá</span>
+        <span class="easy-only">Quên làm chìa trước khi khoá cửa</span>
+        <span class="en-only" lang="en">Bug one: the lock is never initialized</span>
+      </h3>
+      <p class="standard-copy">Mọi khoá phải được khởi tạo đúng để bảo đảm chúng có giá trị ban đầu đúng và hoạt động như mong muốn.<span class="cite"><a href="#ref-1">1</a></span> <span lang="en">POSIX</span> có hai cách: <b>tĩnh</b>, gán <code>PTHREAD_MUTEX_INITIALIZER</code> để đặt khoá về giá trị mặc định; và <b>động</b> (lúc chạy), gọi <code>pthread_mutex_init(&amp;lock, NULL)</code>, trong đó đối số thứ hai là tập thuộc tính tuỳ chọn, <code>NULL</code> nghĩa là dùng mặc định. Cách nào cũng được, nhưng các tác giả thường dùng cách động. Dùng xong khoá thì nên gọi <code>pthread_mutex_destroy()</code> tương ứng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một ổ khoá mới mua chưa được cài đặt thì có thể đang ở trạng thái "lạ": lúc mở được, lúc không. Phải cài ổ khoá về trạng thái chuẩn trước khi dùng. <b>Nhớ nhé: khởi tạo khoá bằng PTHREAD_MUTEX_INITIALIZER hoặc pthread_mutex_init.</b></p>
+      <p class="en-only" lang="en">All locks must be properly initialized to guarantee they have the correct values to begin with and work as desired.<span class="cite"><a href="#ref-1">1</a></span> POSIX offers two ways: <b>static</b>, assigning <code>PTHREAD_MUTEX_INITIALIZER</code> to set the default values; and <b>dynamic</b> (at run time), calling <code>pthread_mutex_init(&amp;lock, NULL)</code>, whose second argument is an optional set of attributes, <code>NULL</code> meaning defaults. Either works, though the authors usually use the dynamic method. A matching <code>pthread_mutex_destroy()</code> call should be made when you are done with the lock.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mục nguyên tắc của sách cảnh báo: quên khởi tạo khoá và biến điều kiện sẽ cho ra mã "lúc chạy được, lúc hỏng theo những cách rất lạ".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một chương trình lúc chạy đúng, lúc sai mà không rõ lý do: hãy kiểm tra khoá đã được khởi tạo chưa.</span>
+        <span class="en-only" lang="en">The book's guidelines warn that failing to initialize locks and condition variables leads to code that "sometimes works and sometimes fails in very strange ways".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">check your return codes</span>
+      <h3>
+        <span class="standard-copy">Lỗi thứ hai: không kiểm tra mã lỗi, và hàm bọc để sửa</span>
+        <span class="easy-only">Không kiểm tra xem ổ khoá có kẹt không</span>
+        <span class="en-only" lang="en">Bug two: unchecked return codes, and wrappers to fix it</span>
+      </h3>
+      <p class="standard-copy">Giống hầu như mọi hàm thư viện trong <span lang="en">UNIX</span>, <code>lock</code> và <code>unlock</code> cũng có thể thất bại. Nếu mã không kiểm tra mã lỗi, thất bại xảy ra âm thầm, và ở đây điều đó có thể để <b>nhiều luồng cùng vào vùng găng</b>.<span class="cite"><a href="#ref-1">1</a></span> Tối thiểu, hãy dùng hàm bọc khẳng định lời gọi thành công, như <code>Pthread_mutex_lock()</code> trong hình 27.4 (gọi hàm gốc rồi <code>assert(rc == 0)</code>); chương trình nghiêm túc không thể cứ thế thoát thì phải kiểm tra lỗi và xử lý thích đáng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu ổ khoá bị kẹt mà bạn không để ý, bạn tưởng cửa đã khoá nhưng thật ra nó vẫn mở, và người khác cứ thế đi vào. Hàm bọc giống một người gác cửa: hễ khoá trục trặc là hô to và dừng mọi thứ lại. <b>Nhớ nhé: luôn kiểm tra giá trị trả về.</b></p>
+      <p class="en-only" lang="en">Like virtually any UNIX library routine, lock and unlock can fail. If the code doesn't check error codes, the failure happens silently, which here could let <b>multiple threads into a critical section</b>.<span class="cite"><a href="#ref-1">1</a></span> Minimally, use wrappers that assert success, such as <code>Pthread_mutex_lock()</code> in Figure 27.4 (call the original, then <code>assert(rc == 0)</code>); non-toy programs that can't simply exit should check for failure and do something appropriate.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mục nguyên tắc của sách nói không kiểm tra mã trả về sẽ dẫn tới hành vi kỳ quặc, khó hiểu, khiến bạn (a) hét lên, (b) bứt tóc, hoặc (c) cả hai.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi lời gọi pthread trong bài tập: bọc nó lại và kiểm tra.</span>
+        <span class="en-only" lang="en">The book's guidelines say unchecked return codes lead to bizarre, hard-to-understand behavior, making you likely to (a) scream, (b) pull some of your hair out, or (c) both.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá của assert</span><span class="en-only" lang="en">The price of assert</span></h4>
+          <p><span class="vi-only">Lời chú thích trong hình 27.4 nói rõ phạm vi của hàm bọc: chỉ dùng khi thoát chương trình lúc gặp lỗi là chấp nhận được.<span class="cite"><a href="#ref-1">1</a></span> Diễn giải của trang này: <code>assert</code> biến một lỗi âm thầm thành một lỗi ồn ào, như vậy đã tốt hơn nhiều so với để hai luồng lọt vào vùng găng; nhưng với một máy chủ chạy lâu, "dừng hẳn" có thể là cách xử lý sai, và lúc đó cần mã phục hồi thật.</span><span class="en-only" lang="en">The comment in Figure 27.4 states the wrapper's scope: only use it if exiting the program on failure is OK.<span class="cite"><a href="#ref-1">1</a></span> This page's reading: <code>assert</code> turns a silent failure into a loud one, already far better than letting two threads slip into a critical section; but for a long-running server "just stop" may be the wrong response, and real recovery code is needed.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Kiểm tra cả khởi tạo</span><span class="en-only" lang="en">Check initialization too</span></h4>
+          <p><span class="vi-only">Ngay cả ví dụ khởi tạo động của sách cũng đi kèm <code>assert(rc == 0); // always check success!</code>.<span class="cite"><a href="#ref-1">1</a></span> Hai "lỗi" của đoạn mã bốn dòng vì thế thật ra là một nguyên tắc: không giả định rằng bất kỳ lời gọi nào trong API luồng chắc chắn thành công.</span><span class="en-only" lang="en">Even the book's dynamic-initialization example comes with <code>assert(rc == 0); // always check success!</code>.<span class="cite"><a href="#ref-1">1</a></span> The two "bugs" in the four-line snippet are thus really one principle: never assume any call in the thread API succeeded.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">trylock · timedlock</span>
+      <h3>
+        <span class="standard-copy">trylock và timedlock: lấy khoá mà không kẹt mãi</span>
+        <span class="easy-only">Thử cửa một lần, hoặc chỉ chờ một lúc</span>
+        <span class="en-only" lang="en">trylock and timedlock: acquiring without getting stuck forever</span>
+      </h3>
+      <p class="standard-copy">Thư viện còn hai hàm lấy khoá khác. <code>pthread_mutex_trylock()</code> trả về thất bại nếu khoá đang bị giữ; <code>pthread_mutex_timedlock()</code> trả về sau khi hết thời gian chờ hoặc sau khi lấy được khoá, tuỳ điều nào đến trước. Vì vậy <code>timedlock</code> với thời gian chờ bằng 0 thoái hoá thành <code>trylock</code>.<span class="cite"><a href="#ref-1">1</a></span> Sách khuyên nói chung nên <b>tránh</b> cả hai, dù có vài trường hợp việc tránh kẹt (có khi vô hạn) trong hàm lấy khoá là hữu ích, như sẽ thấy khi học về <span lang="en">deadlock</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><code>trylock</code> giống như vặn tay nắm cửa một lần: khoá thì đi chỗ khác. <code>timedlock</code> giống như nói "tôi đợi tối đa năm phút". Sách khuyên ít dùng chúng, nhưng chúng có ích khi cần tránh kẹt mãi. <b>Nhớ nhé: timedlock với thời gian 0 chính là trylock.</b></p>
+      <p class="en-only" lang="en">The library offers two more acquisition routines. <code>pthread_mutex_trylock()</code> returns failure if the lock is already held; <code>pthread_mutex_timedlock()</code> returns after a timeout or after acquiring the lock, whichever comes first. So a <code>timedlock</code> with a zero timeout degenerates to <code>trylock</code>.<span class="cite"><a href="#ref-1">1</a></span> The book says both should generally be <b>avoided</b>, though there are a few cases where avoiding getting stuck (perhaps indefinitely) in lock acquisition is useful, as the deadlock chapter will show.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách hứa sẽ quay lại hai hàm này ở các chương sau, khi học về <span lang="en">deadlock</span> (trong sách là Chương 32, các lỗi đồng thời thường gặp).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình cần "thử lấy khoá, không được thì làm việc khác".</span>
+        <span class="en-only" lang="en">The book promises to return to these routines in later chapters when it studies deadlock (Chapter 32 in the book, common concurrency problems).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Khoá giải quyết chuyện "chỉ một luồng được vào". Nhưng còn chuyện thứ hai mà chương 26 đã nêu: một luồng phải <i>chờ</i> luồng khác làm xong việc gì đó rồi mới đi tiếp. Thành phần lớn còn lại của mọi thư viện luồng dành cho việc này: biến điều kiện.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Có chìa khoá rồi, giờ cần cái chuông: để người này ngủ chờ, người kia bấm chuông khi xong. <b>Nhớ nhé: khoá để tránh giành nhau, biến điều kiện để chờ nhau.</b></p>
+    <p class="en-only" lang="en">Locks settle "only one thread may enter". But Chapter 26's second problem remains: one thread must <i>wait</i> for another to do something before continuing. The other major component of any threads library is for exactly that: the condition variable.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="bien-dieu-kien" aria-labelledby="bien-dieu-kien-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="bien-dieu-kien-title">
+      <span class="standard-copy">Biến điều kiện: ngủ chờ một thay đổi, luôn đi kèm một khoá</span>
+      <span class="easy-only">Cái chuông báo hiệu giữa các luồng</span>
+      <span class="en-only" lang="en">Condition variables: sleeping until something changes, always with a lock</span>
+    </h2>
+    <p class="standard-copy">Biến điều kiện hữu ích khi các luồng cần báo hiệu cho nhau: một luồng đang chờ luồng khác làm gì đó rồi mới tiếp tục được. Hai hàm chính là <code>pthread_cond_wait()</code> và <code>pthread_cond_signal()</code>.<span class="cite"><a href="#ref-1">1</a></span> Để dùng biến điều kiện, phải có thêm một <b>khoá gắn với điều kiện đó</b>, và khi gọi một trong hai hàm thì khoá ấy phải đang được giữ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một em bé ngủ trưa và dặn: "khi nào cơm chín thì gọi con". Em bé ngủ (<code>wait</code>), mẹ nấu xong thì gọi (<code>signal</code>). Nhưng để không ai nhầm lẫn, cả hai phải cùng nhìn vào một tấm bảng có khoá ghi "cơm chín chưa". <b>Nhớ nhé: wait để ngủ chờ, signal để đánh thức, và luôn cầm khoá khi làm cả hai.</b></p>
+    <p class="en-only" lang="en">Condition variables are useful when threads must signal each other: one thread is waiting for another to do something before it can continue. The two primary routines are <code>pthread_cond_wait()</code> and <code>pthread_cond_signal()</code>.<span class="cite"><a href="#ref-1">1</a></span> To use a condition variable you also need a <b>lock associated with that condition</b>, and it should be held when calling either routine.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <code>pthread_cond_wait(cond, mutex)</code> đặt luồng gọi vào trạng thái ngủ để chờ một luồng khác báo hiệu, thường khi có gì đó trong chương trình thay đổi mà luồng đang ngủ quan tâm; nó <b>nhả khoá</b> khi cho luồng ngủ và <b>lấy lại khoá</b> trước khi trả về. <code>pthread_cond_signal(cond)</code> đánh thức một luồng đang chờ trên <code>cond</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Ngủ thì phải trả chìa khoá, để người khác vào viết "cơm chín rồi" lên bảng. Thức dậy thì cầm lại chìa rồi mới xem bảng. <b>Nhớ nhé: wait tự nhả khoá khi ngủ và tự lấy lại khi dậy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <code>pthread_cond_wait(cond, mutex)</code> puts the calling thread to sleep to wait for another thread to signal it, usually when something it cares about has changed; it <b>releases the lock</b> while putting the caller to sleep and <b>re-acquires it</b> before returning. <code>pthread_cond_signal(cond)</code> wakes a thread waiting on <code>cond</code>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">luồng chờ:<br>lock(&amp;lock);<br>while (ready == 0)<br>&nbsp;&nbsp;wait(&amp;cond, &amp;lock);<br>unlock(&amp;lock);<br><br>luồng báo:<br>lock(&amp;lock);<br>ready = 1;<br>signal(&amp;cond);<br>unlock(&amp;lock);</p>
+      <p class="easy-only">em bé: cầm chìa, xem bảng<br>&nbsp;&nbsp;chưa chín → trả chìa, ngủ<br>mẹ: cầm chìa, ghi "chín rồi"<br>&nbsp;&nbsp;→ gọi em bé → trả chìa</p>
+      <p class="en-only" lang="en">waiting thread:<br>lock(&amp;lock);<br>while (ready == 0)<br>&nbsp;&nbsp;wait(&amp;cond, &amp;lock);<br>unlock(&amp;lock);<br><br>signaling thread:<br>lock(&amp;lock);<br>ready = 1;<br>signal(&amp;cond);<br>unlock(&amp;lock);</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">wait releases the lock</span>
+      <h3>
+        <span class="standard-copy">Vì sao wait nhận khoá còn signal thì không</span>
+        <span class="easy-only">Ngủ thì phải trả chìa, không thì chẳng ai gọi được mình dậy</span>
+        <span class="en-only" lang="en">Why wait takes the lock and signal does not</span>
+      </h3>
+      <p class="standard-copy">Có hai điều cần để ý trong đoạn mã mẫu. Thứ nhất, khi báo hiệu (và khi sửa biến toàn cục <code>ready</code>), luôn giữ khoá, để không vô tình tạo ra tranh chấp.<span class="cite"><a href="#ref-1">1</a></span> Thứ hai, <code>wait</code> nhận khoá làm đối số thứ hai còn <code>signal</code> chỉ nhận biến điều kiện. Lý do: ngoài việc cho luồng gọi ngủ, <code>wait</code> còn <b>nhả khoá</b>. Sách hỏi: nếu không nhả, làm sao luồng kia lấy được khoá để báo hiệu? Trước khi trả về sau khi được đánh thức, <code>wait</code> <b>lấy lại khoá</b>, nên luồng chờ luôn giữ khoá trong suốt khoảng từ lúc lấy khoá đầu đoạn tới lúc nhả khoá cuối đoạn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu em bé ôm chìa khoá đi ngủ, mẹ không vào được để ghi "cơm chín rồi", thế là hai người chờ nhau mãi. Nên khi ngủ, em bé phải trả chìa; khi được gọi dậy, em cầm lại chìa rồi mới xem bảng. <b>Nhớ nhé: wait cần biết khoá nào để nhả và lấy lại.</b></p>
+      <p class="en-only" lang="en">Two things to note in the sample code. First, when signaling (and when modifying the global <code>ready</code>), always hold the lock, so you don't accidentally introduce a race condition.<span class="cite"><a href="#ref-1">1</a></span> Second, <code>wait</code> takes the lock as its second parameter while <code>signal</code> takes only the condition. The reason: besides putting the caller to sleep, <code>wait</code> <b>releases the lock</b>. The book asks: if it did not, how could the other thread acquire the lock and signal? Before returning after being woken, <code>wait</code> <b>re-acquires the lock</b>, so the waiting thread holds it throughout the span between the acquire at the start and the release at the end.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả <span lang="en">POSIX</span> của <code>pthread_cond_wait</code> nói hàm này <i>nguyên tử</i> nhả <span lang="en">mutex</span> và cho luồng gọi chặn trên biến điều kiện, và khi trả về thành công thì <span lang="en">mutex</span> đã được khoá lại và thuộc về luồng gọi.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Mọi đoạn mã "chờ tới khi hàng đợi có việc" trong một chương trình đa luồng.</span>
+        <span class="en-only" lang="en">The POSIX specification of <code>pthread_cond_wait</code> says it atomically releases the mutex and blocks the caller on the condition variable, and that on successful return the mutex is locked and owned by the caller.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khởi tạo tĩnh hay động</span><span class="en-only" lang="en">Static or dynamic initialization</span></h4>
+          <p><span class="vi-only">Giống khoá, biến điều kiện có thể khởi tạo tĩnh bằng <code>PTHREAD_COND_INITIALIZER</code>, hoặc động bằng <code>pthread_cond_init()</code> kèm <code>pthread_cond_destroy()</code>. Chú thích của sách hỏi: "nghe như nhiều việc hơn? Đúng vậy."<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Like locks, condition variables can be initialized statically with <code>PTHREAD_COND_INITIALIZER</code>, or dynamically with <code>pthread_cond_init()</code> plus <code>pthread_cond_destroy()</code>. The book's footnote asks: "Sound like more work? It is."<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Chữ "nguyên tử" mà sách chưa nói</span><span class="en-only" lang="en">The word "atomically" the book leaves for later</span></h4>
+          <p><span class="vi-only">Sách chỉ nói <code>wait</code> "nhả khoá khi đưa luồng gọi vào giấc ngủ". Đặc tả <span lang="en">POSIX</span> chặt hơn: việc nhả khoá và bắt đầu chặn là <i>nguyên tử</i> đối với luồng khác, nên một tín hiệu phát ra sau khi luồng kia lấy được khoá sẽ cư xử như thể nó đến sau khi luồng chờ đã ngủ.<span class="cite"><a href="#ref-3">3</a></span> Diễn giải của trang này: chính tính nguyên tử ấy loại bỏ khoảng hở "vừa kiểm tra xong, chưa kịp ngủ thì tín hiệu đã bay qua", một vấn đề Chương 30 sẽ mổ xẻ.</span><span class="en-only" lang="en">The book only says <code>wait</code> "releases the lock when putting said caller to sleep". The POSIX specification is stricter: releasing and blocking are <i>atomic</i> with respect to other threads, so a signal issued after another thread acquires the mutex behaves as if issued after the waiter blocked.<span class="cite"><a href="#ref-3">3</a></span> This page's reading: that atomicity closes the "checked, but the signal flew past before I slept" gap, a problem Chapter 30 dissects.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">while, not if</span>
+      <h3>
+        <span class="standard-copy">Kiểm tra lại điều kiện bằng while, không phải if</span>
+        <span class="easy-only">Thức dậy thì nhìn lại bảng, đừng tin ngay</span>
+        <span class="en-only" lang="en">Re-check the condition with while, not if</span>
+      </h3>
+      <p class="standard-copy">Một điểm lạ cuối cùng: luồng chờ kiểm tra lại điều kiện trong một vòng <code>while</code>, không phải một câu <code>if</code>. Sách hẹn giải thích kỹ ở chương về biến điều kiện, nhưng nói chung dùng <code>while</code> là cách đơn giản và an toàn. Nó tốn thêm một lần kiểm tra, nhưng có những cài đặt <span lang="en">pthread</span> có thể <b>đánh thức giả</b> (<span lang="en">spuriously wake up</span>) một luồng đang chờ; khi đó, nếu không kiểm tra lại, luồng sẽ tưởng điều kiện đã đổi dù thực ra chưa.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy an toàn hơn cả là coi việc bị đánh thức như một <b>gợi ý</b> rằng có gì đó có thể đã đổi, chứ không phải một sự thật tuyệt đối.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đôi khi em bé bị đánh thức nhầm (ai đó đóng cửa mạnh). Nếu em tin ngay "cơm chín rồi" mà chạy ra, sẽ thấy nồi còn sống. Cách khôn: thức dậy là nhìn lại bảng; chưa chín thì ngủ tiếp. <b>Nhớ nhé: bị đánh thức chỉ là gợi ý, hãy kiểm tra lại bằng while.</b></p>
+      <p class="en-only" lang="en">One last oddity: the waiting thread re-checks the condition in a <code>while</code> loop rather than an <code>if</code>. The book promises a full treatment in the condition-variable chapter, but in general a <code>while</code> loop is the simple and safe choice. It adds a little overhead, but some pthread implementations can <b>spuriously wake up</b> a waiting thread; without re-checking, the waiter would think the condition changed when it has not.<span class="cite"><a href="#ref-1">1</a></span> It is safer to view waking up as a <b>hint</b> that something might have changed, rather than an absolute fact.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả <span lang="en">POSIX</span> xác nhận đánh thức giả có thể xảy ra, việc trả về không nói gì về điều kiện, và gợi ý bọc lời gọi chờ trong một vòng lặp kiểu <code>while</code> kiểm tra lại điều kiện.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Trong mọi đoạn mã dùng biến điều kiện viết đúng: lời gọi wait luôn nằm trong một vòng while.</span>
+        <span class="en-only" lang="en">The POSIX specification confirms spurious wakeups may occur, that returning implies nothing about the predicate, and recommends wrapping the wait in a <code>while</code>-style loop that re-checks it.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">no ad hoc flags</span>
+      <h3>
+        <span class="standard-copy">Đừng dùng một cờ đơn giản thay cho biến điều kiện</span>
+        <span class="easy-only">Đừng đứng nhìn chằm chằm vào nồi cơm</span>
+        <span class="en-only" lang="en">Don't use a simple flag instead of a condition variable</span>
+      </h3>
+      <p class="standard-copy">Đôi khi người ta muốn bỏ biến điều kiện và khoá, chỉ dùng một cờ: luồng chờ quay vòng <code>while (ready == 0) ;</code>, luồng kia gán <code>ready = 1</code>. Sách nói thẳng: <b>đừng bao giờ làm vậy</b>, vì hai lý do. Một, nó thường chạy kém, vì quay vòng lâu chỉ phí chu kỳ CPU. Hai, nó dễ sai.<span class="cite"><a href="#ref-1">1</a></span> Sách dẫn một nghiên cứu cho thấy dùng cờ như vậy để đồng bộ giữa các luồng dễ sai một cách đáng ngạc nhiên; trong nghiên cứu ấy, <b>khoảng một nửa</b> số lần dùng kiểu đồng bộ "tự chế" này có lỗi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Lời khuyên: đừng lười, hãy dùng biến điều kiện ngay cả khi bạn nghĩ có thể bỏ qua.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đứng cạnh nồi cơm và mở vung ra xem liên tục thì vừa mỏi chân (phí CPU), vừa dễ nhầm. Đi ngủ và đợi được gọi thì vừa khoẻ vừa chắc. <b>Nhớ nhé: chờ bằng biến điều kiện, đừng quay vòng trên một cờ.</b></p>
+      <p class="en-only" lang="en">It is sometimes tempting to skip the condition variable and lock and use a flag: the waiter spins on <code>while (ready == 0) ;</code> and the other thread sets <code>ready = 1</code>. The book is blunt: <b>don't ever do this</b>, for two reasons. First, it often performs poorly, since spinning for a long time just wastes CPU cycles. Second, it is error prone.<span class="cite"><a href="#ref-1">1</a></span> The book cites research showing it is surprisingly easy to make mistakes using such flags to synchronize threads; in that study, <b>roughly half</b> the uses of these ad hoc synchronizations were buggy.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The advice: don't be lazy; use condition variables even when you think you can get away without them.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập của chương: <code>main-signal.c</code> dùng một biến <code>done</code> làm cờ, còn <code>main-signal-cv.c</code> dùng biến điều kiện kèm khoá; sách hỏi vì sao bản sau được ưa chuộng hơn: đúng đắn, hiệu năng, hay cả hai?<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hai chương trình trong bài tập: một bản "đứng nhìn nồi", một bản "ngủ chờ gọi".</span>
+        <span class="en-only" lang="en">The chapter's homework: <code>main-signal.c</code> uses a <code>done</code> variable as a flag, while <code>main-signal-cv.c</code> uses a condition variable with a lock; the book asks why the latter is preferred: correctness, performance, or both?<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Khoảng một nửa": con số theo cách nói của sách</span><span class="en-only" lang="en">"Roughly half": a figure in the book's framing</span></h4>
+          <p><span class="vi-only">Nghiên cứu được dẫn là bài "Ad Hoc Synchronization Considered Harmful" của Xiong và cộng sự (OSDI 2010). Tóm tắt của bài không nói "một nửa" mà nêu một <i>khoảng</i>: từ 22% đến 67% các đồng bộ tự chế, tuỳ chương trình, gây lỗi hoặc vấn đề hiệu năng nghiêm trọng; mỗi chương trình được khảo sát có từ 6 đến 83 chỗ đồng bộ tự chế.<span class="cite"><a href="#ref-2">2</a></span> Thân bài giữ cách nói "khoảng một nửa" của sách; độc giả cần độ chính xác nên đọc khoảng 22–67% của bài gốc, và lưu ý bài gốc gộp cả vấn đề hiệu năng chứ không chỉ lỗi đúng đắn.</span><span class="en-only" lang="en">The study cited is "Ad Hoc Synchronization Considered Harmful" by Xiong et al. (OSDI 2010). Its abstract does not say "half" but gives a <i>range</i>: 22% to 67% of ad hoc synchronizations, depending on the program, introduced bugs or severe performance issues; each program studied contained between 6 and 83 ad hoc synchronizations.<span class="cite"><a href="#ref-2">2</a></span> The main text keeps the book's "roughly half"; readers who need precision should use the paper's 22–67% range, noting that it counts severe performance issues as well as correctness bugs.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Helgrind: công cụ của bài tập</span><span class="en-only" lang="en">Helgrind: the homework's tool</span></h4>
+          <p><span class="vi-only">Bài tập dùng <code>helgrind</code> (chạy bằng <code>valgrind --tool=helgrind</code>) để tìm tranh chấp dữ liệu và <span lang="en">deadlock</span> trong các chương trình mẫu, và hỏi người đọc rút ra điều gì về những công cụ như thế khi chạy trên <code>main-deadlock-global.c</code>.<span class="cite"><a href="#ref-1">1</a></span> Theo tài liệu của Valgrind, Helgrind phát hiện ba lớp lỗi: dùng sai API <span lang="en">pthreads</span>, thứ tự lấy khoá không nhất quán (nguy cơ <span lang="en">deadlock</span>, báo cả khi lần chạy đó không thật sự kẹt), và tranh chấp dữ liệu.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The homework uses <code>helgrind</code> (run as <code>valgrind --tool=helgrind</code>) to find data races and deadlocks in sample programs, and asks what running it on <code>main-deadlock-global.c</code> tells you about such tools.<span class="cite"><a href="#ref-1">1</a></span> Per the Valgrind manual, Helgrind detects three classes of error: misuse of the pthreads API, inconsistent lock ordering (potential deadlocks, reported even if that run did not actually deadlock), and data races.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">-pthread</span>
+      <h3>
+        <span class="standard-copy">Biên dịch và chạy: một header, một cờ</span>
+        <span class="easy-only">Biên dịch: nhớ thêm -pthread</span>
+        <span class="en-only" lang="en">Compiling and running: one header, one flag</span>
+      </h3>
+      <p class="standard-copy">Để biên dịch các ví dụ, phải <code>#include &lt;pthread.h&gt;</code> trong mã, và trên dòng liên kết phải liên kết tường minh với thư viện <span lang="en">pthreads</span> bằng cờ <code>-pthread</code>, ví dụ <code>gcc -o main main.c -Wall -pthread</code>.<span class="cite"><a href="#ref-1">1</a></span> Sách đùa: thế là bạn đã biên dịch thành công một chương trình đồng thời; còn nó có <i>chạy đúng</i> hay không thì, như thường lệ, lại là chuyện hoàn toàn khác.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Biên dịch chương trình đa luồng chỉ cần thêm một header và một cờ. Dễ! Nhưng biên dịch được không có nghĩa là chạy đúng. <b>Nhớ nhé: gcc ... -pthread, rồi vẫn phải kiểm tra kỹ.</b></p>
+      <p class="en-only" lang="en">To compile the examples you must <code>#include &lt;pthread.h&gt;</code>, and on the link line you must explicitly link with the pthreads library via the <code>-pthread</code> flag, e.g. <code>gcc -o main main.c -Wall -pthread</code>.<span class="cite"><a href="#ref-1">1</a></span> The book quips that you have now successfully compiled a concurrent program; whether it <i>works</i> is, as usual, a different matter entirely.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách gợi ý gõ <code>man -k pthread</code> trên Linux để thấy hơn một trăm API tạo nên toàn bộ giao diện; chương này chỉ chọn phần cơ bản.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Gõ man -k pthread để thấy hộp dụng cụ đầy đủ lớn cỡ nào.</span>
+        <span class="en-only" lang="en">The book suggests typing <code>man -k pthread</code> on Linux to see over one hundred APIs making up the whole interface; this chapter picks only the basics.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách khép chương bằng tám nguyên tắc: giữ mọi thứ đơn giản; giảm thiểu tương tác giữa các luồng; khởi tạo khoá và biến điều kiện; kiểm tra mã trả về; cẩn thận khi truyền đối số và trả giá trị; nhớ mỗi luồng có ngăn xếp riêng; luôn dùng biến điều kiện để báo hiệu; và đọc trang man.<span class="cite"><a href="#ref-1">1</a></span> Cái khó, sách nhắc, không nằm ở API mà ở logic: các chương sau sẽ dạy logic đó.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Tám luật nhỏ: đơn giản; ít va chạm; khởi tạo; kiểm tra lỗi; cẩn thận khi đưa và nhận đồ; sổ nháp ai nấy giữ; dùng chuông chứ đừng đứng nhìn; đọc hướng dẫn. <b>Nhớ nhé: API dễ, logic mới khó.</b></p>
+    <p class="en-only" lang="en">The book closes with eight guidelines: keep it simple; minimize thread interactions; initialize locks and condition variables; check your return codes; be careful passing arguments to and returning values from threads; remember each thread has its own stack; always use condition variables to signal between threads; and use the manual pages.<span class="cite"><a href="#ref-1">1</a></span> The hard part, it reminds us, is not the APIs but the logic, which the following chapters teach.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Trả về địa chỉ biến cục bộ cũng được, miễn in ra đúng”</span>
+          <span class="en-only" lang="en">“Returning a local's address is fine if it prints right”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nếu lần chạy thử in ra đúng giá trị, trả về con trỏ tới biến trên ngăn xếp là an toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> biến bị giải phóng khi hàm trả về; sách nói bạn "có lẽ (nhưng không nhất thiết!)" sẽ ngạc nhiên với giá trị in ra. Đúng một lần không chứng minh gì cả.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> if a test run prints the right value, returning a pointer to a stack variable is safe.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the variable is deallocated when the function returns; the book says you'll "probably (but not necessarily!)" be surprised by what prints. Working once proves nothing.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Được đánh thức nghĩa là điều kiện đã đúng”</span>
+          <span class="en-only" lang="en">“Being woken means the condition is true”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> sau <code>pthread_cond_wait()</code>, chỉ cần một câu <code>if</code> vì luồng chỉ thức khi có người báo.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> một số cài đặt có thể đánh thức giả; hãy coi việc thức dậy là một gợi ý và kiểm tra lại bằng <code>while</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> after <code>pthread_cond_wait()</code> an <code>if</code> suffices, since a thread only wakes when signaled.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> some implementations can wake spuriously; treat waking as a hint and re-check with <code>while</code>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Một biến cờ đơn giản là đủ để báo hiệu”</span>
+          <span class="en-only" lang="en">“A plain flag is enough to signal”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> quay vòng chờ một biến cờ đơn giản hơn, nên an toàn hơn biến điều kiện.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> nó phí CPU và dễ sai; nghiên cứu sách dẫn cho thấy khoảng một nửa số đồng bộ tự chế như vậy có lỗi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> spinning on a flag is simpler and therefore safer than a condition variable.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> it wastes CPU and is error prone; the study the book cites found roughly half of such ad hoc synchronizations buggy.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã dùng được API luồng</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you can use the thread API</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã có đủ "hộp dụng cụ" để bước vào Chương 28 về khoá.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you have the toolkit needed for Chapter 28 on locks.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao <code>start_routine</code> nhận và trả về <code>void *</code>? Làm sao truyền hai số nguyên cho một luồng mới?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao <code>pthread_join</code> lại cần <code>void **</code> chứ không phải <code>void *</code>?</p>
+      </li>
+      <li>
+        <p>Điều gì sai khi một luồng trả về địa chỉ của một cấu trúc khai báo cục bộ trong hàm của nó? Sửa thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: liên hệ với nguyên tắc "mỗi luồng có ngăn xếp riêng".</p>
+      </li>
+      <li>
+        <p>Đoạn mã lock / x = x + 1 / unlock của sách hỏng theo hai cách nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: khi nào một hàm bọc dùng <code>assert</code> là không đủ?</p>
+      </li>
+      <li>
+        <p>Vì sao <code>pthread_cond_wait</code> nhận một khoá còn <code>pthread_cond_signal</code> thì không? Vì sao dùng <code>while</code> chứ không dùng <code>if</code>?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điều gì xảy ra nếu <code>wait</code> giữ nguyên khoá khi ngủ?</p>
+      </li>
+      <li>
+        <p>Nêu hai lý do sách đưa ra để không dùng một cờ quay vòng thay cho biến điều kiện.</p>
+        <p class="deep-only">Gợi ý sâu hơn: con số "khoảng một nửa" của sách khác gì với khoảng 22–67% trong bài gốc?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Muốn đưa hai món cho một luồng mới, bạn làm thế nào?</p></li>
+      <li><p>Vì sao không được đưa ra ngoài "địa chỉ tờ giấy nháp" của luồng?</p></li>
+      <li><p>Hai lỗi hay gặp khi dùng khoá là gì?</p></li>
+      <li><p>Khi ngủ chờ, luồng phải làm gì với chìa khoá?</p></li>
+      <li><p>Vì sao không nên đứng quay vòng nhìn một cái cờ?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why does <code>start_routine</code> take and return <code>void *</code>? How do you pass two integers to a new thread?</p></li>
+      <li><p>What goes wrong when a thread returns the address of a struct declared locally in its function? How do you fix it?</p></li>
+      <li><p>In which two ways is the book's lock / x = x + 1 / unlock snippet broken?</p></li>
+      <li><p>Why does <code>pthread_cond_wait</code> take a lock while <code>pthread_cond_signal</code> does not? Why <code>while</code> rather than <code>if</code>?</p></li>
+      <li><p>Give the book's two reasons not to spin on a flag instead of using a condition variable.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">API luồng nhỏ đến bất ngờ: <span class="closing-accent">tạo và chờ</span>, <span class="closing-accent">khoá để loại trừ lẫn nhau</span>, <span class="closing-accent">biến điều kiện để báo hiệu và chờ đợi</span>. Mọi cảnh báo của chương đều quy về một điều: dữ liệu chung phải nằm ở chỗ chung và được canh giữ, mọi lời gọi phải được kiểm tra, mọi lần thức dậy phải được nghi ngờ. Như sách nói, <span class="closing-accent">cái khó không nằm ở API mà ở logic</span>, và đó là việc của các chương sau.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hộp dụng cụ chỉ có bốn món: <span class="closing-accent">gọi thợ, đợi thợ</span>, <span class="closing-accent">chìa khoá</span> và <span class="closing-accent">cái chuông</span>. Dụng cụ thì dễ nhớ; dùng cho khéo mới là bài học dài. <b>Nhớ nhé: API dễ, logic mới khó.</b></p>
+    <p class="en-only" lang="en">The thread API is surprisingly small: <span class="closing-accent">create and join</span>, <span class="closing-accent">locks for mutual exclusion</span>, <span class="closing-accent">condition variables for signaling and waiting</span>. Every warning in the chapter reduces to one idea: shared data belongs in a shared place under guard, every call must be checked, and every wake-up must be doubted. As the book says, <span class="closing-accent">the hard part is not the APIs but the logic</span>, and that is the work of the chapters ahead.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-26-concurrency-an-introduction.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 26 · Đồng thời: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 26 · Concurrency: An Introduction</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-28-locks.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 28 · Khoá</span>
+    <span class="nav-title en-only" lang="en">Chapter 28 · Locks</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 27, “Interlude: Thread API”, tr. 303–314 theo mục lục sách (phần II · Concurrency). Sách đọc miễn phí trên mạng, mỗi chương một tệp PDF; tệp PDF trực tuyến hiện là bản 1.10, khác biệt với bản 1.00 được ghi ở khối "Ghi chú phiên bản" (mức Đầy đủ).<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 27, “Interlude: Thread API”, pp. 303–314 per the book's table of contents (Part II · Concurrency). The book is free online, one PDF per chapter; the online PDFs are now version 1.10, and differences from 1.00 are recorded in the "Version note" block (Đầy đủ level).<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> (xưởng và người thợ, chìa khoá, cái chuông, nồi cơm) là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level (the workshop and its workers, the key, the bell, the rice pot) are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 27 “Interlude: Thread API” (per-chapter PDF, now served as Version 1.10; includes the chapter's references [B89, B97, B+96, K+96, X+10] and its helgrind homework). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Weiwei Xiong, Soyeon Park, Jiaqi Zhang, Yuanyuan Zhou, Zhiqiang Ma, “Ad Hoc Synchronization Considered Harmful”, OSDI 2010 (cited by the book as [X+10]). — <a href="https://www.usenix.org/legacy/events/osdi10/tech/full_papers/Xiong.pdf" target="_blank" rel="noopener noreferrer">usenix.org/legacy/events/osdi10/tech/full_papers/Xiong.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“pthread_cond_wait(3p) — POSIX Programmer's Manual” (atomic release and re-acquisition of the mutex; spurious wakeups; re-check the predicate in a loop). — <a href="https://man7.org/linux/man-pages/man3/pthread_cond_wait.3p.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man3/pthread_cond_wait.3p.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Helgrind: a thread error detector”, Valgrind User Manual (the tool used in the chapter's homework). — <a href="https://valgrind.org/docs/manual/hg-manual.html" target="_blank" rel="noopener noreferrer">valgrind.org/docs/manual/hg-manual.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“pthread_create(3) — Linux manual page” (start_routine invoked with arg as its sole argument). — <a href="https://man7.org/linux/man-pages/man3/pthread_create.3.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man3/pthread_create.3.html</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-26-concurrency-an-introduction.html">chapter 26</a>
+      <a href="chapter-28-locks.html">chapter 28</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

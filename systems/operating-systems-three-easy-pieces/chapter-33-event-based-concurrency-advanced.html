@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 33 · Đồng thời hướng sự kiện (nâng cao) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 33 “Event-based Concurrency (Advanced)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): vòng lặp sự kiện, select()/poll(), luật không được chặn, I/O bất đồng bộ và tín hiệu, continuation và quản lý stack thủ công, cùng những khó khăn với đa lõi và phân trang. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.33";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 33 · Event-based Concurrency (Advanced)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 33 · Đồng thời hướng sự kiện (nâng cao)</span>
+      <span class="en-only" lang="en">Chapter 33 · Event-based Concurrency (Advanced)</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Đồng thời không cần luồng: một vòng lặp, từng sự kiện một, và một luật cấm chặn</span>
+      <span class="easy-only">Một người phục vụ cả quán mà không bắt ai phải đợi</span>
+      <span class="en-only" lang="en">Concurrency without threads: one loop, one event at a time, and a rule against blocking</span>
+    </h1>
+
+    <p class="standard-copy">Suốt phần Đồng thời, sách viết như thể luồng (<span lang="en">thread</span>) là cách duy nhất để xây ứng dụng đồng thời. Chương cuối của phần này nói điều đó không hoàn toàn đúng: một phong cách khác, <b>đồng thời hướng sự kiện</b> (<span lang="en">event-based concurrency</span>), được dùng trong ứng dụng có giao diện đồ hoạ và trong một số loại máy chủ Internet, phổ biến trong các khung như <span lang="en">node.js</span>, với gốc rễ từ các hệ thống C/UNIX.<span class="cite"><a href="#ref-1">1</a></span> Hai tác giả nêu hai động cơ: quản lý đồng thời đúng đắn bằng luồng rất khó (thiếu khoá, bế tắc…), và với luồng, lập trình viên gần như không kiểm soát được việc gì được lập lịch vào lúc nào.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thử hình dung một quán cà phê chỉ có một người phục vụ. Người đó không đứng chờ máy pha xong một ly rồi mới nhận khách tiếp. Anh ta nhận order, bấm máy, quay sang khách khác, và khi máy kêu "tít" thì quay lại mang ly ra. Lập trình hướng sự kiện cũng thế: một vòng lặp duy nhất, cứ có "tiếng tít" (sự kiện) nào thì xử lý nhanh việc đó. <b>Nhớ nhé: một người làm, nhưng không bao giờ đứng chờ không.</b></p>
+    <p class="en-only" lang="en">Throughout the Concurrency part the book has written as if threads were the only way to build concurrent applications. The part's last chapter says that is not quite true: a different style, <b>event-based concurrency</b>, is used in GUI-based applications and some kinds of internet servers, is popular in frameworks such as node.js, and has its roots in C/UNIX systems.<span class="cite"><a href="#ref-1">1</a></span> The authors give two motives: managing concurrency correctly with threads is hard (missing locks, deadlock, and so on), and with threads the programmer has little or no control over what is scheduled at a given moment.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">"Câu hỏi then chốt" của chương được phát biểu là: làm sao xây một máy chủ đồng thời <i>không dùng luồng</i>, để giữ quyền kiểm soát đồng thời và tránh một số vấn đề vốn gây khổ cho chương trình đa luồng?<span class="cite"><a href="#ref-1">1</a></span> Lý do thứ hai (kiểm soát lập lịch) nối thẳng về phần Ảo hoá: sách nhắc rằng rất khó xây một bộ lập lịch đa dụng chạy tốt với mọi tải, nên đôi khi hệ điều hành lập lịch không tối ưu.<span class="cite"><a href="#ref-1">1</a></span> Hướng sự kiện là cách ứng dụng tự giành lại quyết định đó.</span><span class="en-only" lang="en">The chapter's crux is: how can we build a concurrent server <i>without threads</i>, retaining control over concurrency and avoiding some of the problems that plague multi-threaded applications?<span class="cite"><a href="#ref-1">1</a></span> The second motive (control over scheduling) links straight back to the Virtualization part: the book notes that a general-purpose scheduler that works well for all workloads is hard to build, so the OS sometimes schedules work less than optimally.<span class="cite"><a href="#ref-1">1</a></span> The event-based style is the application taking that decision back.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> một máy chủ hướng sự kiện chỉ là một vòng lặp chờ sự kiện rồi xử lý từng cái một; vì thế nó tự quyết định lập lịch và (trên một CPU) không cần khoá. Cái giá là một luật sắt, <b>không được gọi gì có thể chặn</b>, kéo theo I/O bất đồng bộ, việc tự quản lý trạng thái, và những khó khăn với đa lõi và phân trang. Vì vậy sách kết luận chưa có cách nào thắng hẳn: luồng và sự kiện sẽ còn cùng tồn tại.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> thay vì thuê nhiều người phục vụ (nhiều luồng) rồi lo họ va vào nhau, ta để một người làm hết, miễn là người đó không bao giờ đứng chờ một việc chậm. Cách này gọn, nhưng cũng có cái khó riêng. <b>Nhớ nhé: sự kiện thay luồng được ở nhiều chỗ, nhưng không thay được ở mọi chỗ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> an event-based server is just a loop that waits for events and handles them one at a time; so it decides its own scheduling and (on one CPU) needs no locks. The price is an iron rule, <b>no call may block</b>, which brings asynchronous I/O, manual state management, and trouble with multicore and paging. Hence the book concludes no approach has won: threads and events will both persist.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: vòng lặp sự kiện ở trung tâm; nó hỏi select() hoặc poll() xem sự kiện nào đã đến, gọi trình xử lý cho từng sự kiện một, và với I/O đĩa thì phát yêu cầu bất đồng bộ kèm một continuation lưu trạng thái. Diagram: the event loop at the centre asks select() or poll() which events have arrived, calls a handler for each event one at a time, and for disk I/O issues an asynchronous request plus a continuation that records state.">
+    <div class="core">
+      <b>event loop</b>
+      <small class="standard-copy">while (1): lấy sự kiện, xử lý từng cái một; chọn sự kiện nào trước chính là lập lịch</small>
+      <small class="easy-only">Một người phục vụ đi vòng quanh quán, mãi không nghỉ</small>
+      <small class="en-only" lang="en">while (1): get events, process each in turn; choosing which comes next is scheduling</small>
+    </div>
+
+    <div class="node">
+      <b>select() · poll()</b>
+      <small class="standard-copy">Hỏi: mô tả tệp nào đã sẵn sàng đọc hay ghi?</small>
+      <small class="easy-only">Nhìn quanh xem bàn nào đang giơ tay gọi</small>
+      <small class="en-only" lang="en">Ask: which descriptors are ready to read or write?</small>
+    </div>
+
+    <div class="node">
+      <b>event handler</b>
+      <small class="standard-copy">Làm phần việc nhỏ cho một sự kiện; lúc đó nó là hoạt động duy nhất</small>
+      <small class="easy-only">Phục vụ nhanh đúng một bàn rồi đi tiếp</small>
+      <small class="en-only" lang="en">Does the small work one event needs; while it runs it is the only activity</small>
+    </div>
+
+    <div class="node">
+      <b>AIO + continuation</b>
+      <small class="standard-copy">Phát I/O đĩa không chặn, ghi lại "việc còn dở" để làm khi I/O xong</small>
+      <small class="easy-only">Bấm máy pha rồi ghi chú "ly này của bàn 5"</small>
+      <small class="en-only" lang="en">Issue disk I/O without blocking; record the "unfinished work" for when it completes</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#vong-lap-su-kien">
+    <span>01</span>
+    <b class="standard-copy">Vòng lặp sự kiện, select()/poll(), và vì sao không cần khoá</b>
+    <b class="easy-only">Một vòng lặp làm hết mọi việc</b>
+    <b class="en-only" lang="en">The event loop, select()/poll(), and why no locks are needed</b>
+  </a>
+  <a href="#khong-duoc-chan">
+    <span>02</span>
+    <b class="standard-copy">Luật không được chặn: I/O bất đồng bộ và tín hiệu</b>
+    <b class="easy-only">Đừng bao giờ đứng chờ</b>
+    <b class="en-only" lang="en">The no-blocking rule: asynchronous I/O and signals</b>
+  </a>
+  <a href="#trang-thai-gioi-han">
+    <span>03</span>
+    <b class="standard-copy">Quản lý trạng thái thủ công, và những gì vẫn còn khó</b>
+    <b class="easy-only">Phải tự ghi nhớ, và vài chỗ vẫn vướng</b>
+    <b class="en-only" lang="en">Manual state management, and what is still hard</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="vong-lap-su-kien" aria-labelledby="vong-lap-su-kien-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="vong-lap-su-kien-title">
+      <span class="standard-copy">Vòng lặp sự kiện: chờ, xem đó là gì, làm phần việc nhỏ, rồi quay lại</span>
+      <span class="easy-only">Một vòng lặp không bao giờ dừng</span>
+      <span class="en-only" lang="en">The event loop: wait, see what it is, do the small piece of work, go back</span>
+    </h2>
+    <p class="standard-copy">Ý tưởng cơ bản, theo lời sách, "khá đơn giản": chờ cho một điều gì đó (một "sự kiện") xảy ra; khi nó xảy ra thì xem đó là loại sự kiện gì và làm phần việc nhỏ mà nó đòi hỏi, có thể gồm cả phát yêu cầu I/O hay hẹn thêm sự kiện khác để xử lý sau.<span class="cite"><a href="#ref-1">1</a></span> Câu hỏi lớn hơn là: làm sao máy chủ biết sự kiện nào đang xảy ra, nhất là với I/O mạng và đĩa?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Người phục vụ trong quán chỉ làm ba việc lặp đi lặp lại: nhìn quanh xem ai gọi, phục vụ người đó một chút, rồi lại nhìn quanh. Không có gì bí ẩn hơn thế. <b>Nhớ nhé: lập trình hướng sự kiện là "nhìn – làm – nhìn tiếp".</b></p>
+    <p class="en-only" lang="en">The basic idea, in the book's words, is "quite simple": wait for something (an "event") to occur; when it does, check what type it is and do the small amount of work it requires, which may include issuing I/O requests or scheduling other events for later.<span class="cite"><a href="#ref-1">1</a></span> The bigger question is: how does the server know which events are taking place, particularly for network and disk I/O?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Vòng lặp sự kiện</b> (<span lang="en">event loop</span>): vòng lặp chính chờ việc cần làm (gọi <code>getEvents()</code> trong mã giả của sách) rồi xử lý từng sự kiện trả về, lần lượt từng cái. Đoạn mã xử lý một sự kiện gọi là <b>trình xử lý sự kiện</b> (<span lang="en">event handler</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vòng lặp sự kiện là "vòng đi tuần" của người phục vụ. Mỗi lần dừng lại phục vụ một bàn, đó là một "trình xử lý". <b>Nhớ nhé: vòng đi tuần thì chỉ có một, các bàn thì nhiều.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Event loop</b>: the main loop waits for something to do (calling <code>getEvents()</code> in the book's pseudocode) and then processes each returned event, one at a time. The code that processes an event is called an <b>event handler</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">while (1) {<br>&nbsp;&nbsp;events = getEvents();<br>&nbsp;&nbsp;for (e in events)<br>&nbsp;&nbsp;&nbsp;&nbsp;processEvent(e);<br>}<br>⇒ chọn e nào trước = <b>lập lịch</b></p>
+      <p class="easy-only">nhìn quanh<br>&nbsp;&nbsp;→ ai gọi?<br>&nbsp;&nbsp;→ phục vụ một chút<br>&nbsp;&nbsp;→ nhìn quanh lại</p>
+      <p class="en-only" lang="en">while (1) {<br>&nbsp;&nbsp;events = getEvents();<br>&nbsp;&nbsp;for (e in events)<br>&nbsp;&nbsp;&nbsp;&nbsp;processEvent(e);<br>}<br>⇒ picking which e first = <b>scheduling</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">event handler</span>
+      <h3>
+        <span class="standard-copy">Trình xử lý sự kiện — và vì sao chọn sự kiện chính là lập lịch</span>
+        <span class="easy-only">Phục vụ từng bàn một, và tự quyết bàn nào trước</span>
+        <span class="en-only" lang="en">Event handler — and why choosing an event is scheduling</span>
+      </h3>
+      <p class="standard-copy">Điểm mấu chốt sách nhấn mạnh: khi một trình xử lý đang xử lý một sự kiện, nó là <i>hoạt động duy nhất</i> trong hệ thống. Do đó quyết định xử lý sự kiện nào tiếp theo tương đương với lập lịch. Quyền kiểm soát lập lịch tường minh này là một trong những lợi thế nền tảng của cách tiếp cận hướng sự kiện.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi người phục vụ đang đứng ở bàn 3, không có ai khác phục vụ cả. Và chính anh ta quyết định đi bàn nào tiếp theo, không có ông quản lý nào chen vào. <b>Nhớ nhé: ở đây, ứng dụng tự làm "người xếp lịch".</b></p>
+      <p class="en-only" lang="en">The key point the book stresses: while a handler processes an event, it is the <i>only</i> activity taking place in the system. So deciding which event to handle next is equivalent to scheduling. This explicit control over scheduling is one of the fundamental advantages of the event-based approach.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong <span lang="en">node.js</span>, mà sách nêu tên: tài liệu của Node mô tả vòng lặp sự kiện là thứ cho phép Node thực hiện I/O không chặn dù mặc định chỉ dùng một luồng JavaScript.<span class="cite"><a href="#ref-9">9</a></span></span>
+        <span class="easy-only">Mỗi cú nhấp chuột trên trang web gọi đúng một đoạn mã nhỏ để xử lý nó.</span>
+        <span class="en-only" lang="en">In node.js, which the book names: Node's documentation describes the event loop as what lets Node perform non-blocking I/O even though a single JavaScript thread is used by default.<span class="cite"><a href="#ref-9">9</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Gốc ở giao diện đồ hoạ</span><span class="en-only" lang="en">Roots in GUIs</span></h4>
+          <p><span class="vi-only">Sách dẫn bài nói "<span lang="en">Why Threads Are A Bad Idea (for most purposes)</span>" của John Ousterhout tại USENIX 1996, mô tả nó là lập luận rằng luồng không hợp với ứng dụng giao diện đồ hoạ, và ghi rằng Ousterhout hình thành các quan điểm này khi phát triển Tcl/Tk.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book cites John Ousterhout's USENIX 1996 talk "Why Threads Are A Bad Idea (for most purposes)", describing it as arguing that threads are a poor match for GUI-based applications, and notes Ousterhout formed these views while developing Tcl/Tk.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lập lịch trong tay ai?</span><span class="en-only" lang="en">Who holds the schedule?</span></h4>
+          <p><span class="vi-only">Đặt cạnh Chương 7–10: ở đó hệ điều hành quyết định luồng/tiến trình nào chạy, dựa trên những gì nó đoán được về tải. Ở đây ứng dụng biết rõ sự kiện nào quan trọng hơn và tự chọn. Đổi lại, ứng dụng cũng phải tự chịu trách nhiệm: một trình xử lý chạy lâu là mọi sự kiện khác phải đợi (đây là diễn giải của trang này).</span><span class="en-only" lang="en">Set this beside Chapters 7–10: there the OS decides which thread or process runs, based on what it can infer about the workload. Here the application knows which events matter more and chooses itself. In exchange it owns the consequences: one long-running handler makes every other event wait (this page's reading).</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">select() · poll()</span>
+      <h3>
+        <span class="standard-copy">select() và poll() — hỏi hệ điều hành "ai đã sẵn sàng?"</span>
+        <span class="easy-only">Nhìn một lượt xem bàn nào giơ tay</span>
+        <span class="en-only" lang="en">select() and poll() — asking the OS "who is ready?"</span>
+      </h3>
+      <p class="standard-copy">Để nhận sự kiện, hầu hết hệ thống có sẵn lời gọi <code>select()</code> hoặc <code>poll()</code>: kiểm tra xem có I/O đến nào cần lo không. <code>select()</code> xem xét ba tập mô tả tệp (đọc, ghi, lỗi), và khi trả về thì thay mỗi tập bằng tập con các mô tả đã sẵn sàng, đồng thời trả về tổng số mô tả sẵn sàng.<span class="cite"><a href="#ref-1">1</a></span> Sách lưu ý hai điểm: kiểm tra "ghi được" cho máy chủ biết lúc nào được phép trả lời (hàng đợi gửi đi chưa đầy); và tham số <span lang="en">timeout</span>: đặt NULL thì chặn vô hạn, còn máy chủ vững vàng hơn thường đặt một thời hạn, chẳng hạn bằng 0 để <code>select()</code> trả về ngay.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thay vì chạy tới từng bàn hỏi "anh cần gì không?", người phục vụ đứng giữa quán nhìn một lượt: bàn nào giơ tay thì đi tới bàn đó. <code>select()</code> chính là cái "nhìn một lượt" ấy. <b>Nhớ nhé: select() trả lời câu "ai đang cần mình?".</b></p>
+      <p class="en-only" lang="en">To receive events, most systems offer the <code>select()</code> or <code>poll()</code> system call: check whether there is any incoming I/O to attend to. <code>select()</code> examines three descriptor sets (read, write, error); on return it replaces each set with the subset of ready descriptors and returns the total number ready.<span class="cite"><a href="#ref-1">1</a></span> The book notes two points: checking writability tells a server when it is OK to reply (the outbound queue is not full); and the timeout argument: NULL blocks indefinitely, while more robust servers usually set some timeout, for example zero so that <code>select()</code> returns immediately.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Hình 33.1 của sách: mỗi vòng lặp dùng <code>FD_ZERO()</code> xoá tập, <code>FD_SET()</code> thêm các socket mạng đang theo dõi, gọi <code>select()</code>, rồi duyệt bằng <code>FD_ISSET()</code> để xử lý những socket có dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một máy chủ chat theo dõi hàng trăm kết nối nhưng chỉ đọc những kết nối vừa có tin nhắn.</span>
+        <span class="en-only" lang="en">The book's Figure 33.1: each loop iteration clears the set with <code>FD_ZERO()</code>, adds the watched network sockets with <code>FD_SET()</code>, calls <code>select()</code>, then walks the set with <code>FD_ISSET()</code> to process sockets that have data.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Tham số nfds</span><span class="en-only" lang="en">The nfds argument</span></h4>
+          <p><span class="vi-only">Trích trang man (trên Mac) trong sách: chỉ <span lang="en">nfds</span> mô tả đầu tiên được kiểm tra, tức từ 0 tới nfds-1. Vì thế Hình 33.1 gọi <code>select(maxFD+1, …)</code>.<span class="cite"><a href="#ref-1">1</a></span> Hình 33.1 là mã minh hoạ giản lược: sách tự nói một máy chủ thật sẽ phức tạp hơn nhiều, và chỉ sang Stevens &amp; Rago cùng các bài của Pai và Welsh để tìm hiểu thêm.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">From the Mac man page the book quotes: only the first nfds descriptors are checked, i.e. 0 through nfds-1; hence Figure 33.1 calls <code>select(maxFD+1, …)</code>.<span class="cite"><a href="#ref-1">1</a></span> Figure 33.1 is simplified illustrative code: the book itself says a real server would be far more complicated, and points to Stevens &amp; Rago and to the Pai and Welsh papers for more.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Ngoài sách: giới hạn của select()</span><span class="en-only" lang="en">Beyond the book: select()'s limit</span></h4>
+          <p><span class="vi-only">Sách không bàn chuyện quy mô. Trang man <code>select(2)</code> của Linux ghi rằng <code>select()</code> chỉ theo dõi được các mô tả có số nhỏ hơn <span lang="en">FD_SETSIZE</span> (1024), một giới hạn "quá thấp" với nhiều ứng dụng hiện đại, và khuyên dùng <code>poll(2)</code> hoặc <code>epoll(7)</code>.<span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">The book does not discuss scale. The Linux <code>select(2)</code> man page notes that <code>select()</code> can monitor only descriptor numbers below FD_SETSIZE (1024), an unreasonably low limit for many modern applications, and recommends <code>poll(2)</code> or <code>epoll(7)</code> instead.<span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">no locks needed</span>
+      <h3>
+        <span class="standard-copy">Không cần khoá — với điều kiện một CPU</span>
+        <span class="easy-only">Một người làm thì không ai giành đồ của ai</span>
+        <span class="en-only" lang="en">No locks needed — given a single CPU</span>
+      </h3>
+      <p class="standard-copy">Với một CPU và một ứng dụng hướng sự kiện, các vấn đề của chương trình đồng thời biến mất. Vì mỗi lúc chỉ xử lý một sự kiện, không cần lấy hay nhả khoá: máy chủ không thể bị một luồng khác ngắt ngang, vì nó dứt khoát là đơn luồng. Do đó các lỗi đồng thời thường gặp trong chương trình đa luồng không xuất hiện trong cách tiếp cận hướng sự kiện cơ bản.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu chỉ có một đầu bếp, chẳng bao giờ có cảnh hai người cùng với lấy một con dao. Không cần luật "ai cầm dao thì người kia đợi". <b>Nhớ nhé: không có người thứ hai thì không cần khoá — nhưng chỉ khi thật sự có một người.</b></p>
+      <p class="en-only" lang="en">With a single CPU and an event-based application, the problems of concurrent programs disappear. Because only one event is handled at a time, there is no need to acquire or release locks: the server cannot be interrupted by another thread, since it is decidedly single threaded. So the concurrency bugs common in threaded programs do not manifest in the basic event-based approach.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặt cạnh Chương 32: những lỗi vi phạm tính nguyên tử, sai thứ tự hay bế tắc vừa được mổ xẻ ở đó là đúng loại lỗi mà một vòng lặp sự kiện đơn luồng tránh được.</span>
+        <span class="easy-only">Một chương trình chỉ có một luồng sẽ không bao giờ bị "kẹt" vì hai luồng chờ nhau.</span>
+        <span class="en-only" lang="en">Set beside Chapter 32: the atomicity-violation, order-violation, and deadlock bugs dissected there are exactly what a single-threaded event loop avoids.</span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây hướng sự kiện nghe thật tuyệt: một vòng lặp đơn giản, xử lý sự kiện khi chúng đến, chẳng cần nghĩ tới khoá. Sách lập tức hỏi tiếp: nếu một sự kiện buộc ta gọi một lời gọi hệ thống có thể <i>chặn</i> thì sao?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mọi thứ trơn tru cho tới khi một khách gọi món cần nấu rất lâu. Nếu người phục vụ đứng chờ nồi sôi, cả quán phải đợi theo. <b>Nhớ nhé: điểm yếu của một người làm là chỉ cần đứng chờ một lần.</b></p>
+    <p class="en-only" lang="en">So far event-based programming sounds great: a simple loop, handle events as they arise, no thought of locking. The book immediately asks: what if an event requires a system call that might <i>block</i>?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="khong-duoc-chan" aria-labelledby="khong-duoc-chan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="khong-duoc-chan-title">
+      <span class="standard-copy">Luật không được chặn: khi I/O đĩa đe doạ đóng băng cả máy chủ</span>
+      <span class="easy-only">Đừng bao giờ đứng chờ nồi sôi</span>
+      <span class="en-only" lang="en">The no-blocking rule: when disk I/O threatens to freeze the whole server</span>
+    </h2>
+    <p class="standard-copy">Ví dụ của sách: một yêu cầu đọc tệp trên đĩa rồi trả nội dung cho khách (giống một yêu cầu HTTP đơn giản). Trình xử lý phải gọi <code>open()</code> rồi một loạt <code>read()</code>, và cả hai có thể phát I/O tới thiết bị lưu trữ khi siêu dữ liệu hay dữ liệu chưa có trong bộ nhớ, nên có thể rất lâu.<span class="cite"><a href="#ref-1">1</a></span> Với máy chủ đa luồng, chuyện đó không sao: luồng chờ I/O bị treo, luồng khác vẫn chạy. Với máy chủ hướng sự kiện, không có luồng nào khác, chỉ có vòng lặp chính; nếu một trình xử lý chặn thì <i>cả máy chủ</i> chặn theo, hệ thống ngồi không và tài nguyên bị lãng phí. Từ đó có luật: <b>không được phép có lời gọi chặn</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Quán có nhiều người phục vụ thì một người đứng chờ nồi cũng không sao, người khác vẫn tiếp khách. Nhưng quán chỉ có một người, nếu người đó đứng chờ thì cả quán đứng hình. <b>Nhớ nhé: với một vòng lặp, chờ một việc nghĩa là bỏ rơi mọi việc khác.</b></p>
+    <p class="en-only" lang="en">The book's example: a request to read a file from disk and return its contents to the client (much like a simple HTTP request). The handler must call <code>open()</code> and then a series of <code>read()</code>s, and both may issue I/O to the storage system when the metadata or data is not already in memory, so they may take a long time.<span class="cite"><a href="#ref-1">1</a></span> For a thread-based server that is no issue: the thread waiting on I/O suspends and others run. An event-based server has no other threads, just the main loop; if a handler blocks, <i>the entire server</i> blocks, the system sits idle, and resources are wasted. Hence the rule: <b>no blocking calls are allowed</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Giao diện <b>chặn</b> (<span lang="en">blocking</span>, đồng bộ) làm xong toàn bộ việc rồi mới trả về; giao diện <b>không chặn</b> (<span lang="en">non-blocking</span>, bất đồng bộ) bắt đầu công việc nhưng trả về ngay, để phần việc còn lại diễn ra ở hậu trường. Thủ phạm thường gặp là I/O. Giao diện không chặn dùng được với mọi phong cách (kể cả luồng), nhưng là <i>thiết yếu</i> với hướng sự kiện, vì một lời gọi chặn sẽ làm ngừng mọi tiến triển.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> "Chặn" là đứng nhìn nồi cho tới khi sôi. "Không chặn" là bật bếp, đi làm việc khác, lát quay lại. <b>Nhớ nhé: vòng lặp sự kiện chỉ được dùng kiểu "bật bếp rồi đi".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>blocking</b> (synchronous) interface does all its work before returning; a <b>non-blocking</b> (asynchronous) interface begins the work but returns immediately, letting the rest happen in the background. The usual culprit is I/O. Non-blocking interfaces work in any style (threads included) but are <i>essential</i> for the event-based approach, since a blocking call halts all progress.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">luồng: read() chặn<br>&nbsp;&nbsp;→ luồng khác chạy ✓<br>sự kiện: read() chặn<br>&nbsp;&nbsp;→ cả vòng lặp đứng ✗<br>⇒ aio_read() + aio_error()<br>&nbsp;&nbsp;&nbsp;hoặc tín hiệu khi xong</p>
+      <p class="easy-only">nhiều người: một người chờ, ổn<br>một người: chờ là cả quán chờ<br>&nbsp;&nbsp;→ bật bếp rồi đi<br>&nbsp;&nbsp;→ chuông kêu thì quay lại</p>
+      <p class="en-only" lang="en">threads: read() blocks<br>&nbsp;&nbsp;→ other threads run ✓<br>events: read() blocks<br>&nbsp;&nbsp;→ whole loop stalls ✗<br>⇒ aio_read() + aio_error()<br>&nbsp;&nbsp;&nbsp;or a signal on completion</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">don't block</span>
+      <h3>
+        <span class="standard-copy">"Đừng chặn" — cái giá của quyền tự lập lịch</span>
+        <span class="easy-only">Muốn tự xếp lịch thì không được ngủ gật</span>
+        <span class="en-only" lang="en">"Don't block" — the price of scheduling yourself</span>
+      </h3>
+      <p class="standard-copy">Mẹo "<span lang="en">Don't Block In Event-based Servers</span>" của sách nói gọn: máy chủ hướng sự kiện cho phép kiểm soát tinh vi việc lập lịch, nhưng để giữ quyền đó thì không bao giờ được gọi thứ gì chặn người gọi; vi phạm thì máy chủ bị chặn, khách bực bội, và (sách đùa) người ta sẽ nghi bạn chưa đọc phần này.<span class="cite"><a href="#ref-1">1</a></span> Sách cũng chỉ ra cái mà luồng có sẵn: sự chồng lấp tự nhiên giữa I/O và tính toán, khiến lập trình bằng luồng tự nhiên và dễ hiểu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Được tự quyết bàn nào trước là quyền lợi lớn, nhưng đi kèm một lời hứa: không bao giờ đứng ngủ gật giữa quán. <b>Nhớ nhé: quyền kiểm soát và luật không chặn là hai mặt của một đồng xu.</b></p>
+      <p class="en-only" lang="en">The book's tip "Don't Block In Event-based Servers" puts it plainly: event-based servers allow fine-grained control over scheduling, but to keep that control no call that blocks the caller may ever be made; break the rule and you get a blocked server, frustrated clients, and (the book jokes) serious questions about whether you read this part of the book.<span class="cite"><a href="#ref-1">1</a></span> The book also names what threads get for free: the natural overlap of I/O and computation that makes thread-based programming natural and straightforward.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lỗi kinh điển trong máy chủ <span lang="en">node.js</span>: một hàm đồng bộ chạy lâu trong một trình xử lý làm mọi yêu cầu khác chậm theo, đúng hệ quả mà luật này cảnh báo (đây là minh hoạ của trang này).</span>
+        <span class="easy-only">Một nút bấm làm cả trang web "đơ" vài giây: thường là do một đoạn mã chạy lâu chặn vòng lặp.</span>
+        <span class="en-only" lang="en">A classic node.js server bug: one long synchronous function inside a handler slows every other request, exactly the consequence this rule warns about (this page's illustration).</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">asynchronous I/O · aiocb</span>
+      <h3>
+        <span class="standard-copy">I/O bất đồng bộ — phát yêu cầu, quay về ngay, hỏi lại sau</span>
+        <span class="easy-only">Bấm máy pha rồi đi, lát quay lại xem xong chưa</span>
+        <span class="en-only" lang="en">Asynchronous I/O — issue, return at once, ask again later</span>
+      </h3>
+      <p class="standard-copy">Nhiều hệ điều hành hiện đại cung cấp <b>I/O bất đồng bộ</b>: ứng dụng phát yêu cầu I/O và nhận lại quyền điều khiển ngay, trước khi I/O xong; các giao diện khác cho biết I/O đã xong chưa.<span class="cite"><a href="#ref-1">1</a></span> Sách lấy giao diện trên Mac: điền cấu trúc <code>struct aiocb</code> (mô tả tệp, vị trí trong tệp, độ dài, và bộ đệm đích), gọi <code>aio_read()</code> để phát lệnh đọc; rồi gọi <code>aio_error()</code> để hỏi: trả về 0 nếu xong, <span lang="en">EINPROGRESS</span> nếu chưa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn điền một phiếu: "đọc tệp này, từ chỗ này, bao nhiêu chữ, để vào khay này", đưa cho bếp rồi đi ngay. Thỉnh thoảng bạn ghé hỏi: "xong chưa?". <b>Nhớ nhé: aio_read() là nộp phiếu, aio_error() là hỏi "xong chưa".</b></p>
+      <p class="en-only" lang="en">Many modern operating systems provide <b>asynchronous I/O</b>: the application issues an I/O request and gets control back immediately, before the I/O completes; other interfaces tell it whether the I/O has finished.<span class="cite"><a href="#ref-1">1</a></span> The book uses the Mac interface: fill in a <code>struct aiocb</code> (file descriptor, file offset, length, and target buffer), call <code>aio_read()</code> to issue the read; then call <code>aio_error()</code> to ask: it returns 0 when done and EINPROGRESS if not.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Giao diện POSIX AIO trên Linux có cùng các hàm <code>aio_read()</code>/<code>aio_error()</code>; trang man <code>aio(7)</code> có cả ví dụ hỏi trạng thái tới khi hết <span lang="en">EINPROGRESS</span>.<span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Khi bạn tải một tệp lớn mà ứng dụng vẫn bấm được nút khác.</span>
+        <span class="en-only" lang="en">POSIX AIO on Linux has the same <code>aio_read()</code>/<code>aio_error()</code> calls; the <code>aio(7)</code> man page even includes an example that polls status until it is no longer EINPROGRESS.<span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hỏi liên tục là mệt</span><span class="en-only" lang="en">Polling gets tiresome</span></h4>
+          <p><span class="vi-only">Sách thừa nhận: nếu đang có hàng chục, hàng trăm I/O dang dở, chương trình nên hỏi đi hỏi lại từng cái, hay chờ một lúc rồi hỏi? Một số hệ thống giải quyết bằng cách dựa trên <i>ngắt</i>: dùng tín hiệu UNIX báo cho ứng dụng khi một I/O bất đồng bộ xong. Sách nhắc đây là đúng cặp "thăm dò hay ngắt" sẽ gặp lại ở chương thiết bị I/O.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book admits: with tens or hundreds of I/Os outstanding, should the program keep checking each one, or wait a while first? Some systems answer with an <i>interrupt</i>-based approach: UNIX signals inform the application when an asynchronous I/O completes. The book notes this is the same polling-versus-interrupts question met again in the I/O devices chapter.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khi không có AIO: lai ghép</span><span class="en-only" lang="en">Without AIO: a hybrid</span></h4>
+          <p><span class="vi-only">Sách nói trong hệ thống không có I/O bất đồng bộ thì không thể hiện thực cách tiếp cận hướng sự kiện thuần tuý, và dẫn máy chủ web Flash của Pai và cộng sự: dùng sự kiện cho gói tin mạng và một vùng luồng (<span lang="en">thread pool</span>) cho các I/O đang dở.<span class="cite"><a href="#ref-1">1</a></span> Bài báo Flash gọi kiến trúc này là AMPED (<span lang="en">Asymmetric Multi-Process Event-Driven</span>), với các tiến trình phụ trợ (<span lang="en">helpers</span>) lo các thao tác đĩa có thể chặn.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">The book says that without asynchronous I/O the pure event-based approach cannot be implemented, and cites Pai et al.'s Flash web server: events for network packets, and a thread pool for outstanding I/Os.<span class="cite"><a href="#ref-1">1</a></span> The Flash paper names this architecture AMPED (Asymmetric Multi-Process Event-Driven), with helper processes handling potentially blocking disk operations.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">UNIX signals</span>
+      <h3>
+        <span class="standard-copy">Tín hiệu UNIX — một cách "gõ cửa" tiến trình</span>
+        <span class="easy-only">Chuông báo: "này, có việc cho bạn đây"</span>
+        <span class="en-only" lang="en">UNIX signals — a way to knock on a process's door</span>
+      </h3>
+      <p class="standard-copy">Phần "<span lang="en">Aside: UNIX Signals</span>" giới thiệu tín hiệu như một cách giao tiếp với tiến trình: khi tín hiệu tới, ứng dụng dừng việc đang làm để chạy một <b>trình xử lý tín hiệu</b>, xong thì quay lại việc cũ. Mỗi tín hiệu có tên như HUP, INT, SEGV; đôi khi chính nhân phát tín hiệu, ví dụ gửi SIGSEGV khi chương trình vi phạm phân đoạn, và nếu chương trình không bắt tín hiệu đó thì hành vi mặc định là bị giết.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tín hiệu giống tiếng chuông cửa. Đang làm gì thì làm, chuông kêu là bạn ra mở, xong việc thì quay lại chỗ cũ. Có chuông bạn tự cài cách trả lời, có chuông mà nếu bạn không trả lời thì "luật nhà" sẽ xử lý thay. <b>Nhớ nhé: tín hiệu là tiếng gõ cửa, trình xử lý là người ra mở.</b></p>
+      <p class="en-only" lang="en">The "Aside: UNIX Signals" presents signals as a way to communicate with a process: when one is delivered, the application stops what it is doing to run a <b>signal handler</b>, then resumes its previous behaviour. Each signal has a name such as HUP, INT, SEGV; sometimes the kernel itself signals, for example sending SIGSEGV on a segmentation violation, and if the program does not catch it the default behaviour is that the process is killed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ví dụ của sách: một chương trình lặp vô hạn nhưng đã cài trình xử lý cho SIGHUP; mỗi lần gửi <code>kill -HUP</code> từ dòng lệnh, nó in ra một dòng rồi chạy tiếp.<span class="cite"><a href="#ref-1">1</a></span> Bài tập 5 của chương gợi ý dùng tín hiệu để "chọc" máy chủ nạp lại cấu hình hoặc xoá bộ đệm tệp.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn nhấn Ctrl+C trong cửa sổ dòng lệnh để dừng một chương trình, đó là gửi một tín hiệu.</span>
+        <span class="en-only" lang="en">The book's example: a program loops forever but has installed a SIGHUP handler; each <code>kill -HUP</code> from the command line makes it print a line and carry on.<span class="cite"><a href="#ref-1">1</a></span> The chapter's homework question 5 suggests using a signal to poke a server into reloading its configuration or clearing a file cache.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa các phiên bản sách</span><span class="en-only" lang="en">Differences between book versions</span></h4>
+          <p><span class="vi-only">Trang này theo bản in Version 1.00 (2018). Bản PDF trực tuyến hiện tại của chương mang nhãn Version 1.10.<span class="cite"><a href="#ref-1">1</a></span> So sánh hai bản, nội dung chương giữ nguyên; khác biệt chỉ ở câu chữ và trình bày: trong phần "<span lang="en">Aside: UNIX Signals</span>", bản 1.10 bỏ hai dòng <code>#include</code> ở ví dụ, phiên chạy minh hoạ chỉ còn hai lần <code>kill -HUP</code> (bản 1.00 có ba), "<span lang="en">useful for debugging</span>" thành "<span lang="en">helpful for debugging</span>", "<span lang="en">manual page</span>" thành "<span lang="en">man page</span>"; chú thích trong <code>struct aiocb</code> đổi từ kiểu <code>/* */</code> sang <code>//</code>; và dòng bản quyền đổi từ 2008–18 sang 2008–23. Không có số liệu hay lập luận nào thay đổi.</span><span class="en-only" lang="en">This page follows the Version 1.00 print edition (2018). The authors' current online PDF of the chapter is labelled Version 1.10.<span class="cite"><a href="#ref-1">1</a></span> Comparing the two, the chapter's substance is unchanged; differences are wording and layout only: in the "Aside: UNIX Signals", v1.10 drops the two <code>#include</code> lines from the example, the sample session shows two <code>kill -HUP</code> runs (v1.00 shows three), "useful for debugging" becomes "helpful for debugging", "manual page" becomes "man page"; the comments in <code>struct aiocb</code> change from <code>/* */</code> to <code>//</code>; and the copyright line moves from 2008–18 to 2008–23. No figure or argument changes.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc thêm về tín hiệu</span><span class="en-only" lang="en">More on signals</span></h4>
+          <p><span class="vi-only">Sách nói một trang, thậm chí một chương, cũng không đủ để học hết về tín hiệu, và chỉ tới cuốn <i>Advanced Programming in the UNIX Environment</i> của Stevens &amp; Rago như "nguồn tuyệt vời" duy nhất.<span class="cite"><a href="#ref-1">1</a></span> Với vòng lặp sự kiện, điều đáng nhớ là trình xử lý tín hiệu chạy <i>chen ngang</i> vòng lặp, nên nó phá vỡ giả định "mỗi lúc chỉ một việc" nếu đụng vào dữ liệu chung (đây là diễn giải của trang này).</span><span class="en-only" lang="en">The book says a page, or even a chapter, is not enough to learn signals, and points to Stevens &amp; Rago's <i>Advanced Programming in the UNIX Environment</i> as the one great source.<span class="cite"><a href="#ref-1">1</a></span> For an event loop, the point worth remembering is that a signal handler runs <i>in the middle of</i> the loop, so it breaks the "one thing at a time" assumption if it touches shared data (this page's reading).</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">I/O bất đồng bộ giải được bài toán chặn, nhưng mở ra một vấn đề khác. Khi I/O xong, trình xử lý tiếp theo làm sao biết phải làm gì với dữ liệu vừa đọc? Ở chương trình đa luồng, câu trả lời nằm sẵn trên <span lang="en">stack</span>; ở chương trình hướng sự kiện, phải tự lo.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bấm máy pha rồi đi là khôn, nhưng khi máy kêu "tít", bạn có nhớ ly đó của bàn nào không? <b>Nhớ nhé: không chờ thì phải ghi chú.</b></p>
+    <p class="en-only" lang="en">Asynchronous I/O solves blocking but opens another problem. When the I/O completes, how does the next handler know what to do with the data? In a threaded program the answer sits on the stack; in an event-based program you must handle it yourself.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="trang-thai-gioi-han" aria-labelledby="trang-thai-gioi-han-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="trang-thai-gioi-han-title">
+      <span class="standard-copy">Tự quản lý trạng thái, và những gì hướng sự kiện vẫn chưa làm dễ được</span>
+      <span class="easy-only">Phải tự ghi nhớ, và vài chỗ vẫn vướng</span>
+      <span class="en-only" lang="en">Managing state by hand, and what events still don't make easy</span>
+    </h2>
+    <p class="standard-copy">Sách thừa nhận mã hướng sự kiện nhìn chung khó viết hơn mã dùng luồng. Lý do: khi phát một I/O bất đồng bộ, trình xử lý phải "đóng gói" một phần trạng thái chương trình cho trình xử lý kế tiếp dùng khi I/O xong; chương trình đa luồng không cần việc này vì trạng thái nằm trên <span lang="en">stack</span> của luồng. Adya và cộng sự gọi công việc đó là <b>quản lý stack thủ công</b> (<span lang="en">manual stack management</span>), và nó là bản chất của lập trình hướng sự kiện.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Khi một người phục vụ có nhiều việc dở dang cùng lúc, anh ta không thể nhớ hết trong đầu. Anh phải viết giấy dán lên từng ly: "bàn 5, ít đường". Đó là "tự quản lý trạng thái". <b>Nhớ nhé: hướng sự kiện bắt bạn tự viết những tờ giấy nhớ mà luồng vốn có sẵn.</b></p>
+    <p class="en-only" lang="en">The book concedes that event-based code is generally harder to write than thread-based code. The reason: when a handler issues an asynchronous I/O, it must package up some program state for the next handler to use when the I/O completes; threaded programs need not, since the state is on the thread's stack. Adya et al. call this work <b>manual stack management</b>, and it is fundamental to event-based programming.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Continuation</b>: một cấu trúc cũ trong ngôn ngữ lập trình mà Adya và cộng sự dùng cho bài toán này. Ý tưởng: ghi lại thông tin cần để hoàn tất việc xử lý sự kiện vào một cấu trúc dữ liệu; khi sự kiện xảy ra (I/O đĩa xong) thì tra lại thông tin đó và xử lý tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Continuation là tờ giấy nhớ "lát nữa làm tiếp thế này". Khi chuông kêu, bạn tìm đúng tờ giấy và làm theo. <b>Nhớ nhé: continuation = phần việc còn lại, được viết ra giấy.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Continuation</b>: an old programming-language construct that Adya et al. use for this problem. The idea: record the information needed to finish processing the event in some data structure; when the event happens (the disk I/O completes), look it up and finish the work.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">luồng:<br>&nbsp;&nbsp;read(fd, buf, n);<br>&nbsp;&nbsp;write(sd, buf, n); // sd trên stack<br>sự kiện:<br>&nbsp;&nbsp;bảng[fd] = sd; aio_read(…)<br>&nbsp;&nbsp;… xong → sd = bảng[fd]<br>&nbsp;&nbsp;write(sd, …)</p>
+      <p class="easy-only">nhiều người: mỗi người tự nhớ việc mình<br>một người: dán giấy lên từng ly<br>&nbsp;&nbsp;→ chuông kêu<br>&nbsp;&nbsp;→ đọc giấy, làm tiếp</p>
+      <p class="en-only" lang="en">threads:<br>&nbsp;&nbsp;read(fd, buf, n);<br>&nbsp;&nbsp;write(sd, buf, n); // sd on stack<br>events:<br>&nbsp;&nbsp;table[fd] = sd; aio_read(…)<br>&nbsp;&nbsp;… done → sd = table[fd]<br>&nbsp;&nbsp;write(sd, …)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">continuation</span>
+      <h3>
+        <span class="standard-copy">Continuation — lưu "phần còn lại" vào một bảng băm</span>
+        <span class="easy-only">Tờ giấy nhớ dán lên từng việc dở dang</span>
+        <span class="en-only" lang="en">Continuation — storing "the rest" in a hash table</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: đọc từ mô tả tệp <code>fd</code> rồi ghi dữ liệu ra socket <code>sd</code>. Với luồng, chỉ cần hai dòng <code>read()</code> rồi <code>write()</code>; khi <code>read()</code> trả về, chương trình biết ngay ghi vào socket nào vì <code>sd</code> nằm trên stack. Với sự kiện, sau khi phát đọc bất đồng bộ và thấy qua <code>aio_error()</code> là đã xong, máy chủ phải biết làm gì tiếp. Lời giải: ghi <code>sd</code> vào một cấu trúc dữ liệu (chẳng hạn bảng băm) đánh chỉ mục theo <code>fd</code>; khi I/O xong, dùng <code>fd</code> tra ra continuation để lấy lại <code>sd</code> rồi ghi dữ liệu ra socket.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn bấm máy pha cho bàn 5 rồi đi. Trước khi đi, bạn ghi vào sổ: "máy số 2 → bàn 5". Khi máy số 2 kêu, bạn mở sổ, thấy "bàn 5", mang ly ra. <b>Nhớ nhé: sổ ghi chú là thứ thay cho trí nhớ mà luồng có sẵn.</b></p>
+      <p class="en-only" lang="en">The book's example: read from file descriptor <code>fd</code>, then write the data to socket <code>sd</code>. With threads it is two lines, <code>read()</code> then <code>write()</code>; when <code>read()</code> returns, the code knows which socket to write because <code>sd</code> is on the stack. With events, after issuing an asynchronous read and learning via <code>aio_error()</code> that it is done, the server must know what to do next. The solution: record <code>sd</code> in a data structure (e.g. a hash table) indexed by <code>fd</code>; when the I/O completes, use <code>fd</code> to look up the continuation, get <code>sd</code> back, and write the data to the socket.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mọi hàm <span lang="en">callback</span> trong JavaScript bắt giữ biến từ ngữ cảnh bên ngoài là một dạng continuation được ngôn ngữ đóng gói sẵn. Sách ghi chú rằng ý tưởng continuation "ngày càng phổ biến trong một số ngôn ngữ hiện đại".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn viết "tải xong thì hiện ảnh này lên" trong một ứng dụng web, câu "thì hiện ảnh này" chính là tờ giấy nhớ.</span>
+        <span class="en-only" lang="en">Every JavaScript callback that captures variables from its surrounding scope is a continuation the language packages for you. The book remarks that the continuation idea is "increasingly popular in some modern languages".<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bài báo của Adya</span><span class="en-only" lang="en">The Adya paper</span></h4>
+          <p><span class="vi-only">Sách gọi bài "<span lang="en">Cooperative Task Management Without Manual Stack Management</span>" (USENIX 2002) là "viên ngọc", bài đầu tiên nêu rõ một số khó khăn của đồng thời hướng sự kiện, đề xuất vài lời giải đơn giản và thậm chí thử kết hợp cả hai kiểu quản lý đồng thời trong một ứng dụng.<span class="cite"><a href="#ref-1">1</a></span> Bài báo tách hai khái niệm mà người ta hay gộp: quản lý tác vụ (hợp tác hay giành quyền) và quản lý stack (tự động hay thủ công).<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">The book calls "Cooperative Task Management Without Manual Stack Management" (USENIX 2002) a "gem", the first paper to clearly articulate some difficulties of event-based concurrency, suggesting simple solutions and even exploring combining both kinds of concurrency management in one application.<span class="cite"><a href="#ref-1">1</a></span> The paper separates two notions often conflated: task management (cooperative vs. preemptive) and stack management (automatic vs. manual).<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao gọi là "stack thủ công"</span><span class="en-only" lang="en">Why "manual stack"</span></h4>
+          <p><span class="vi-only">Trong chương trình đa luồng, biến cục bộ như <code>sd</code> tự sống trên stack qua lời gọi chặn. Trong mã sự kiện, trình xử lý phải trả về vòng lặp trước khi I/O xong, nên stack của nó biến mất; lập trình viên phải tự chép những biến cần thiết ra bảng và tự lấy lại. Tức là tự làm bằng tay việc mà stack vốn làm tự động (đây là diễn giải của trang này).</span><span class="en-only" lang="en">In a threaded program a local like <code>sd</code> lives on the stack across a blocking call. In event code the handler must return to the loop before the I/O completes, so its stack frame vanishes; the programmer must copy the needed variables into a table and fetch them back, doing by hand what the stack does automatically (this page's reading).</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">multicore · page faults</span>
+      <h3>
+        <span class="standard-copy">Đa lõi và lỗi trang — hai chỗ sự đơn giản tan biến</span>
+        <span class="easy-only">Thêm người phục vụ, hoặc người đó vấp ngã</span>
+        <span class="en-only" lang="en">Multicore and page faults — where the simplicity melts</span>
+      </h3>
+      <p class="standard-copy">Khi hệ thống chuyển từ một CPU sang nhiều CPU, một phần sự đơn giản mất đi: muốn dùng nhiều CPU, máy chủ sự kiện phải chạy song song nhiều trình xử lý, và thế là các vấn đề đồng bộ quen thuộc (vùng găng) lại xuất hiện, phải dùng lại các lời giải quen thuộc (khoá). Trên máy đa lõi hiện đại, xử lý sự kiện đơn giản không khoá không còn khả thi. Vấn đề thứ hai: hướng sự kiện không hoà hợp với phân trang. Nếu trình xử lý gặp lỗi trang, nó sẽ chặn, và máy chủ đứng yên cho tới khi lỗi trang được xử lý xong. Kiểu chặn <i>ngầm</i> này khó tránh và có thể gây vấn đề hiệu năng lớn khi xảy ra thường xuyên.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Quán đông lên, bạn thuê thêm người phục vụ: lại phải có luật để hai người không cùng bưng một ly. Và kể cả khi chỉ một người, anh ta vẫn có thể vấp chân (phải chạy xuống kho lấy đồ mà không báo trước): lúc đó cả quán vẫn phải đợi. <b>Nhớ nhé: nhiều lõi thì khoá quay lại; lỗi trang thì "chặn" vẫn xảy ra dù bạn không gọi.</b></p>
+      <p class="en-only" lang="en">When systems moved from one CPU to many, some of the simplicity vanished: to use more than one CPU the event server must run multiple handlers in parallel, so the usual synchronization problems (critical sections) return and the usual solutions (locks) are needed. On modern multicore systems, simple lock-free event handling is no longer possible. The second issue: events do not integrate well with paging. If a handler page faults, it blocks, and the server makes no progress until the fault completes. This <i>implicit</i> blocking is hard to avoid and can cause large performance problems when prevalent.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Nối với Chương 21–22: lỗi trang buộc hệ điều hành đọc trang từ đĩa. Với máy chủ đa luồng, chỉ luồng gặp lỗi phải đợi; với vòng lặp sự kiện duy nhất, cả máy chủ đợi theo (đây là diễn giải của trang này).</span>
+        <span class="easy-only">Một ứng dụng thiếu RAM đột nhiên khựng lại vài giây dù bạn chẳng bấm gì "nặng".</span>
+        <span class="en-only" lang="en">Linking to Chapters 21–22: a page fault makes the OS read the page from disk. In a threaded server only the faulting thread waits; with a single event loop the whole server waits (this page's reading).</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">API semantics · integration</span>
+      <h3>
+        <span class="standard-copy">Ngữ nghĩa API thay đổi, và I/O đĩa với mạng chưa bao giờ thống nhất hẳn</span>
+        <span class="easy-only">Luật chơi đổi, và hai loại chuông khác nhau</span>
+        <span class="en-only" lang="en">Shifting API semantics, and disk and network I/O never quite unified</span>
+      </h3>
+      <p class="standard-copy">Vấn đề thứ ba: mã hướng sự kiện khó bảo trì theo thời gian vì ngữ nghĩa của các hàm có thể thay đổi. Nếu một hàm đổi từ không chặn sang chặn, trình xử lý gọi nó cũng phải đổi theo, bằng cách "xé đôi chính mình" thành hai mảnh. Vì chặn là thảm hoạ với máy chủ sự kiện, lập trình viên luôn phải canh chừng những thay đổi như vậy.<span class="cite"><a href="#ref-1">1</a></span> Cuối cùng, dù I/O đĩa bất đồng bộ nay có trên hầu hết nền tảng, phải mất rất lâu mới tới được đó, và nó không bao giờ hoà hợp với I/O mạng bất đồng bộ một cách đơn giản, thống nhất: thường phải kết hợp <code>select()</code> cho mạng và các lời gọi AIO cho đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hôm qua máy pha chạy nhanh, hôm nay thay máy mới chạy chậm: người phục vụ phải đổi cả cách làm việc. Và chuông báo "khách gọi" với chuông báo "máy pha xong" lại là hai loại chuông khác nhau, phải nghe cả hai. <b>Nhớ nhé: hướng sự kiện đòi bạn luôn cảnh giác với từng thay đổi nhỏ bên dưới.</b></p>
+      <p class="en-only" lang="en">The third issue: event-based code is hard to manage over time because routines' semantics change. If a routine changes from non-blocking to blocking, the handler calling it must change too, by ripping itself into two pieces. Because blocking is so disastrous for event servers, programmers must always watch for such changes.<span class="cite"><a href="#ref-1">1</a></span> Finally, though asynchronous disk I/O now exists on most platforms, it took a long time to get there, and it never integrates with asynchronous network I/O as simply and uniformly as one might think: usually some combination of <code>select()</code> for networking and AIO calls for disk is needed.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trang man <code>aio(7)</code> của Linux ghi rằng POSIX AIO hiện được glibc hiện thực ở không gian người dùng, và việc duy trì nhiều luồng để làm I/O là tốn kém, mở rộng kém. Tức là bên dưới lớp "bất đồng bộ" vẫn là luồng.<span class="cite"><a href="#ref-8">8</a></span></span>
+        <span class="easy-only">Một thư viện cập nhật phiên bản mới và bỗng làm ứng dụng của bạn chậm hẳn đi.</span>
+        <span class="en-only" lang="en">The Linux <code>aio(7)</code> man page notes that POSIX AIO is currently implemented in user space by glibc, and that maintaining multiple threads to perform I/O is expensive and scales poorly: beneath the "asynchronous" layer there are threads.<span class="cite"><a href="#ref-8">8</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Lai ghép: SEDA</span><span class="en-only" lang="en">Hybrids: SEDA</span></h4>
+          <p><span class="vi-only">Sách giới thiệu SEDA của Welsh, Culler và Brewer (SOSP 2001) là một biến tấu kết hợp luồng, hàng đợi và xử lý sự kiện thành một tổng thể gọn gàng, và nói một số ý tưởng của nó đã đi vào hạ tầng của các công ty như Google, Amazon.<span class="cite"><a href="#ref-1">1</a></span> Bài báo SEDA tổ chức ứng dụng thành các "giai đoạn" (<span lang="en">stages</span>) nối nhau bằng hàng đợi sự kiện, mỗi giai đoạn có vùng luồng riêng.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book presents Welsh, Culler, and Brewer's SEDA (SOSP 2001) as a twist that combines threads, queues, and event handling into one streamlined whole, and says some of its ideas found their way into the infrastructure of companies such as Google and Amazon.<span class="cite"><a href="#ref-1">1</a></span> The SEDA paper structures an application as stages connected by event queues, each stage with its own thread pool.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phản biện: Capriccio</span><span class="en-only" lang="en">The counterpoint: Capriccio</span></h4>
+          <p><span class="vi-only">Để cân bằng, sách dẫn Capriccio của von Behren và cộng sự (SOSP 2003), mô tả nó là bài về cách làm luồng chạy ở quy mô cực lớn, "phản biện" lại làn sóng nghiên cứu hướng sự kiện khi đó.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> Chính sự song hành giữa SEDA và Capriccio minh hoạ kết luận của chương: chưa có phe nào thắng.</span><span class="en-only" lang="en">For balance the book cites von Behren et al.'s Capriccio (SOSP 2003), describing it as a paper on making threads work at extreme scale, a counter to the event-based work of the time.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span> The coexistence of SEDA and Capriccio illustrates the chapter's conclusion: neither side has won.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Phần tóm tắt của sách: máy chủ hướng sự kiện trao quyền lập lịch cho chính ứng dụng, nhưng phải trả giá bằng độ phức tạp và khó tích hợp với các phần khác của hệ thống hiện đại, như phân trang. Vì thế chưa có cách nào nổi lên là tốt nhất, và luồng với sự kiện sẽ còn tồn tại song song như hai cách tiếp cận khác nhau cho cùng một bài toán đồng thời trong nhiều năm nữa. Sách khuyên đọc các bài nghiên cứu, hoặc tốt hơn, tự viết mã hướng sự kiện.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một người phục vụ nhanh nhẹn là tuyệt, nhưng không phải quán nào cũng hợp. Có quán cần nhiều người, có quán một người là đủ. <b>Nhớ nhé: luồng và sự kiện là hai công cụ, không phải hai đội đối đầu.</b></p>
+    <p class="en-only" lang="en">The book's summary: event-based servers give scheduling control to the application itself, at a cost in complexity and difficulty integrating with other parts of modern systems, such as paging. So no single approach has emerged as best, and threads and events are likely to persist as two approaches to the same concurrency problem for many years. The book advises reading research papers or, better yet, writing some event-based code.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hướng sự kiện thì không bao giờ cần khoá”</span>
+          <span class="en-only" lang="en">“Event-based code never needs locks”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> đã dùng vòng lặp sự kiện thì mọi lỗi đồng thời đều biến mất.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> "không cần khoá" chỉ đúng với một CPU và một vòng lặp. Muốn dùng nhiều CPU thì phải chạy song song nhiều trình xử lý, và vùng găng cùng khoá quay trở lại.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> once you use an event loop, every concurrency bug disappears.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> "no locks needed" holds only for a single CPU and a single loop. To use multiple CPUs you run handlers in parallel, and critical sections and locks come back.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Không gọi hàm chặn thì sẽ không bao giờ bị chặn”</span>
+          <span class="en-only" lang="en">“Avoid blocking calls and you never block”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> chỉ cần thay mọi <code>read()</code> bằng AIO là vòng lặp không bao giờ đứng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> lỗi trang gây chặn <i>ngầm</i> mà mã không hề yêu cầu, và một hàm thư viện có thể đổi từ không chặn sang chặn ở phiên bản sau.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> replace every <code>read()</code> with AIO and the loop never stalls.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> page faults cause <i>implicit</i> blocking the code never asked for, and a library routine can change from non-blocking to blocking in a later version.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Sự kiện đã thắng luồng”</span>
+          <span class="en-only" lang="en">“Events have beaten threads”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> các khung như <span lang="en">node.js</span> chứng minh luồng đã lỗi thời.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> sách kết luận chưa có cách tiếp cận nào nổi lên là tốt nhất; cả hai sẽ còn tồn tại song song, và chính sách dẫn cả SEDA (lai ghép) lẫn Capriccio (luồng quy mô lớn).<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> frameworks like node.js prove threads are obsolete.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the book concludes no single approach has emerged as best; both will persist, and it cites both SEDA (a hybrid) and Capriccio (threads at scale).<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm đồng thời hướng sự kiện</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped event-based concurrency</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn hiểu vì sao một vòng lặp đơn luồng có thể thay cho nhiều luồng, và cái giá phải trả. Đây cũng là chỗ khép lại phần Đồng thời trước khi sang phần Lưu trữ bền vững.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why one single-threaded loop can stand in for many threads, and what it costs. This also closes the Concurrency part before Persistence begins.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao sách nói "chọn sự kiện nào xử lý tiếp" tương đương với lập lịch? Điều đó cho ứng dụng lợi thế gì so với dùng luồng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điều gì xảy ra với các sự kiện khác khi một trình xử lý chạy rất lâu?</p>
+      </li>
+      <li>
+        <p>Trong Hình 33.1, vai trò của <code>FD_ZERO()</code>, <code>FD_SET()</code>, <code>select()</code> và <code>FD_ISSET()</code> là gì? Tham số <span lang="en">timeout</span> bằng NULL và bằng 0 khác nhau thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao đối số đầu tiên là <code>maxFD+1</code>?</p>
+      </li>
+      <li>
+        <p>Vì sao một lời gọi <code>read()</code> chặn là vô hại với máy chủ đa luồng nhưng là thảm hoạ với máy chủ hướng sự kiện?</p>
+        <p class="deep-only">Gợi ý sâu hơn: máy chủ Flash xoay xở thế nào khi không có I/O bất đồng bộ?</p>
+      </li>
+      <li>
+        <p>Dùng <code>aio_read()</code>/<code>aio_error()</code>, mô tả cách máy chủ đọc tệp rồi ghi ra đúng socket. Continuation nằm ở đâu trong lời giải?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao Adya gọi đây là "quản lý stack thủ công"?</p>
+      </li>
+      <li>
+        <p>Nêu bốn khó khăn còn lại của hướng sự kiện theo mục 33.8. Vì sao chúng khiến sách kết luận luồng và sự kiện sẽ cùng tồn tại?</p>
+        <p class="deep-only">Gợi ý sâu hơn: lỗi trang là chặn "ngầm" theo nghĩa nào?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Người phục vụ duy nhất trong quán tự quyết điều gì?</p></li>
+      <li><p>select() giúp người phục vụ làm việc gì?</p></li>
+      <li><p>Vì sao người phục vụ duy nhất không được đứng chờ nồi sôi?</p></li>
+      <li><p>Tờ giấy nhớ dán lên ly dùng để làm gì?</p></li>
+      <li><p>Khi quán thuê thêm người, chuyện gì quay trở lại?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why does the book say that choosing which event to handle next is equivalent to scheduling? What advantage does that give the application over threads?</p></li>
+      <li><p>In Figure 33.1, what do <code>FD_ZERO()</code>, <code>FD_SET()</code>, <code>select()</code>, and <code>FD_ISSET()</code> each do? How does a NULL timeout differ from a zero timeout?</p></li>
+      <li><p>Why is a blocking <code>read()</code> harmless in a threaded server but disastrous in an event-based one?</p></li>
+      <li><p>Using <code>aio_read()</code>/<code>aio_error()</code>, describe how a server reads a file and writes it to the right socket. Where does the continuation fit in?</p></li>
+      <li><p>Name the four remaining difficulties of events from Section 33.8. Why do they lead the book to conclude that threads and events will coexist?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Đồng thời hướng sự kiện thay nhiều luồng bằng <span class="closing-accent">một vòng lặp xử lý từng sự kiện một</span>: ứng dụng tự lập lịch và, trên một CPU, không cần khoá. Đổi lại là một luật sắt, <span class="closing-accent">không bao giờ được chặn</span>, kéo theo I/O bất đồng bộ và việc <span class="closing-accent">tự ghi nhớ trạng thái bằng continuation</span>. Đa lõi, lỗi trang và API thay đổi khiến sự đơn giản ấy không trọn vẹn, nên luồng và sự kiện sẽ còn song hành.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một người phục vụ có thể lo cả quán nếu <span class="closing-accent">đi vòng quanh liên tục</span>, <span class="closing-accent">không bao giờ đứng chờ</span>, và <span class="closing-accent">dán giấy nhớ lên từng việc dở</span>. Nhưng quán đông quá thì vẫn phải thuê thêm người. <b>Nhớ nhé: sự kiện và luồng đều là công cụ tốt, chọn cái hợp với việc của bạn.</b></p>
+    <p class="en-only" lang="en">Event-based concurrency replaces many threads with <span class="closing-accent">one loop that handles one event at a time</span>: the application schedules itself and, on one CPU, needs no locks. The price is an iron rule, <span class="closing-accent">never block</span>, which brings asynchronous I/O and <span class="closing-accent">remembering state by hand through continuations</span>. Multicore, page faults, and shifting APIs keep that simplicity from being complete, so threads and events will continue side by side.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-32-common-concurrency-problems.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 32 · Các lỗi đồng thời thường gặp</span>
+    <span class="nav-title en-only" lang="en">Chapter 32 · Common Concurrency Problems</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-34-summary-dialogue-on-concurrency.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 34 · Đối thoại tổng kết về đồng thời</span>
+    <span class="nav-title en-only" lang="en">Chapter 34 · Summary Dialogue on Concurrency</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 33, “Event-based Concurrency (Advanced)” (tr. 401–411 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 33, “Event-based Concurrency (Advanced)” (pp. 401–411 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 33 “Event-based Concurrency (Advanced)” (per-chapter PDF, online copy labelled v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/threads-events.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/threads-events.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Vivek S. Pai, Peter Druschel, Willy Zwaenepoel, “Flash: An Efficient and Portable Web Server”, USENIX 1999 (cited by the book as [PDZ99]). — <a href="https://www.usenix.org/legacy/events/usenix99/full_papers/pai/pai.pdf" target="_blank" rel="noopener noreferrer">usenix.org/legacy/events/usenix99/full_papers/pai/pai.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Atul Adya, Jon Howell, Marvin Theimer, William J. Bolosky, John R. Douceur, “Cooperative Task Management Without Manual Stack Management”, USENIX ATC 2002 (cited by the book as [A+02]). — <a href="https://www.usenix.org/legacy/publications/library/proceedings/usenix02/full_papers/adyahowell/adyahowell.pdf" target="_blank" rel="noopener noreferrer">usenix.org/…/usenix02/full_papers/adyahowell/adyahowell.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">John Ousterhout, “Why Threads Are A Bad Idea (for most purposes)”, invited talk, USENIX 1996 (cited by the book as [O96]). — <a href="https://web.stanford.edu/~ouster/cgi-bin/papers/threads.pdf" target="_blank" rel="noopener noreferrer">web.stanford.edu/~ouster/cgi-bin/papers/threads.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Matt Welsh, David Culler, Eric Brewer, “SEDA: An Architecture for Well-Conditioned, Scalable Internet Services”, SOSP 2001 (cited by the book as [WCB01]). — <a href="https://www.sosp.org/2001/papers/welsh.pdf" target="_blank" rel="noopener noreferrer">sosp.org/2001/papers/welsh.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Rob von Behren, Jeremy Condit, Feng Zhou, George C. Necula, Eric Brewer, “Capriccio: Scalable Threads for Internet Services”, SOSP 2003 (cited by the book as [vB+03]). — <a href="https://people.eecs.berkeley.edu/~brewer/papers/capriccio-sosp-2003.pdf" target="_blank" rel="noopener noreferrer">people.eecs.berkeley.edu/~brewer/papers/capriccio-sosp-2003.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">“select(2) — Linux manual page” (FD_SETSIZE limit of 1024; recommends poll(2)/epoll(7)). — <a href="https://man7.org/linux/man-pages/man2/select.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/select.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“aio(7) — Linux manual page” (POSIX AIO; aio_read/aio_error; glibc user-space implementation with threads). — <a href="https://man7.org/linux/man-pages/man7/aio.7.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man7/aio.7.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">Node.js, “The Node.js Event Loop” (official documentation; cited by the book generally as [N13]). — <a href="https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick" target="_blank" rel="noopener noreferrer">nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-32-common-concurrency-problems.html">chapter 32</a>
+      <a href="chapter-34-summary-dialogue-on-concurrency.html">chapter 34</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

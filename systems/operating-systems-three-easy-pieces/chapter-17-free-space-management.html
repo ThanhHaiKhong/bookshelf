@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 17 · Quản lý không gian trống — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 17 “Free-Space Management” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): phân mảnh ngoài, tách và gộp, header và danh sách trống nhúng, các chính sách best/worst/first/next fit, danh sách tách riêng và slab, cấp phát buddy. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.17";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 17 · Free-Space Management</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 17 · Quản lý không gian trống</span>
+      <span class="en-only" lang="en">Chapter 17 · Free-Space Management</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Quản lý không gian trống: còn đủ chỗ mà vẫn không cấp được</span>
+      <span class="easy-only">Còn chỗ trống, nhưng toàn những mẩu vụn</span>
+      <span class="en-only" lang="en">Free-space management: enough room in total, yet no room to give</span>
+    </h1>
+
+    <p class="standard-copy">Chương này là một "đường vòng ngắn" khỏi mạch ảo hoá bộ nhớ, để bàn một việc mà hệ quản lý bộ nhớ nào cũng phải làm: theo dõi chỗ trống. Việc đó dễ khi mọi đơn vị cùng kích thước, như ta sẽ thấy với phân trang. Nó trở nên khó, và thú vị, khi các yêu cầu có <b>kích thước khác nhau</b>: trong thư viện cấp phát mức người dùng như <code>malloc()</code>/<code>free()</code>, và trong hệ điều hành khi dùng phân đoạn.<span class="cite"><a href="#ref-1">1</a></span> Kẻ thù chung của cả hai là <b>phân mảnh ngoài</b> (<span lang="en">external fragmentation</span>).</p>
+    <p class="easy-only">Thử hình dung một bãi đỗ xe không kẻ vạch. Xe to xe nhỏ ra vào cả ngày, để lại những khoảng trống lắt nhắt giữa các xe. Cộng lại thì còn rất nhiều chỗ, nhưng một chiếc xe buýt đến vẫn không có chỗ đỗ, vì không khoảng nào đủ dài. Bộ nhớ cũng bị như thế. <b>Nhớ nhé: tổng chỗ trống nhiều chưa chắc đã đủ, chỗ trống phải liền một mảnh.</b></p>
+    <p class="en-only" lang="en">This chapter is a "small detour" from virtualizing memory to discuss something every memory manager must do: keep track of free space. It is easy when all units are the same size, as paging will show. It becomes hard, and interesting, when requests are <b>variable-sized</b>: in a user-level allocation library such as <code>malloc()</code>/<code>free()</code>, and in an OS that implements virtual memory with segmentation.<span class="cite"><a href="#ref-1">1</a></span> The common enemy of both is <b>external fragmentation</b>.</p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Phần lớn chương dựa trên bài khảo sát của Wilson và cộng sự năm 1995, mà sách gọi là "xuất sắc" và dặn người đọc tò mò nên đọc tận gốc. Một chú thích còn đùa rằng bài ấy dài gần 80 trang, nên phải thật sự quan tâm mới đọc nổi.<span class="cite"><a href="#ref-1">1</a></span> Bản PDF công khai của bài khảo sát dài 78 trang.<span class="cite"><a href="#ref-2">2</a></span> Trang này đi theo khung của sách: vài giả định đơn giản, rồi cơ chế, rồi chính sách, rồi các cách tiếp cận khác.</span><span class="en-only" lang="en">Much of the chapter draws on the 1995 survey by Wilson et al., which the book calls "excellent" and urges curious readers to read in the original; a footnote jokes that it is nearly 80 pages long, so you really have to be interested.<span class="cite"><a href="#ref-1">1</a></span> The public PDF of the survey runs 78 pages.<span class="cite"><a href="#ref-2">2</a></span> This page follows the book's arc: a few simplifying assumptions, then mechanisms, then policies, then other approaches.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> khi phải phục vụ các yêu cầu có kích thước tuỳ ý, một bộ cấp phát cần vài <b>cơ chế</b> nền (tách, gộp, <span lang="en">header</span>, danh sách trống nằm ngay trong vùng trống) cộng với một <b>chính sách</b> chọn chỗ. Không có chính sách nào "tốt nhất", vì chuỗi yêu cầu do lập trình viên quyết định và chiến lược nào cũng có thể thua nặng trước một chuỗi đầu vào xấu.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> người giữ kho bộ nhớ phải biết cắt một mảnh lớn ra cho vừa, ghép các mảnh nằm sát nhau lại khi được trả, và ghi nhớ mỗi mảnh to bao nhiêu. Còn chọn mảnh nào để cắt thì mỗi cách đều có lúc hay, lúc dở. <b>Nhớ nhé: cắt, ghép, ghi nhớ, rồi mới tới chọn, và không cách chọn nào thắng mọi lúc.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> to serve arbitrarily sized requests, an allocator needs a few base <b>mechanisms</b> (splitting, coalescing, headers, a free list embedded in the free space itself) plus a <b>policy</b> for choosing where to allocate. No policy is "best": the request stream is up to the programmer, and any strategy can do badly given the wrong inputs.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: ở giữa là danh sách vùng trống (free list); quanh nó là ba thành phần: cơ chế tách và gộp, header ghi kích thước, và chính sách chọn chỗ như best fit, worst fit, first fit, next fit. Diagram: the free list at the centre, surrounded by three parts: the splitting and coalescing mechanisms, the size-recording header, and the placement policy such as best, worst, first, or next fit.">
+    <div class="core">
+      <b>free list</b>
+      <small class="standard-copy">Cấu trúc ghi lại mọi mảnh trống trong heap, nằm ngay trong chính vùng trống</small>
+      <small class="easy-only">Cuốn sổ ghi những chỗ còn trống trong kho</small>
+      <small class="en-only" lang="en">The structure tracking every free chunk of the heap, built inside the free space itself</small>
+    </div>
+
+    <div class="node">
+      <b>split · coalesce</b>
+      <small class="standard-copy">Tách mảnh lớn khi cấp; gộp các mảnh liền kề khi trả</small>
+      <small class="easy-only">Cắt cho vừa khi cho mượn, ghép lại khi được trả</small>
+      <small class="en-only" lang="en">Split a large chunk on allocation; merge adjacent chunks on free</small>
+    </div>
+
+    <div class="node">
+      <b>header</b>
+      <small class="standard-copy">Vài byte ngay trước vùng cấp phát, ghi kích thước (và số magic)</small>
+      <small class="easy-only">Tấm nhãn dán trước mỗi mảnh, ghi mảnh to bao nhiêu</small>
+      <small class="en-only" lang="en">A few bytes just before the handed-out region, recording its size (and a magic number)</small>
+    </div>
+
+    <div class="node">
+      <b>best · worst · first · next fit</b>
+      <small class="standard-copy">Chính sách chọn mảnh trống nào để cấp</small>
+      <small class="easy-only">Luật chọn mảnh nào để cắt ra</small>
+      <small class="en-only" lang="en">The policy choosing which free chunk to use</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#co-che-cap-phat">
+    <span>01</span>
+    <b class="standard-copy">Phân mảnh ngoài và các cơ chế nền: tách, gộp, header, danh sách nhúng</b>
+    <b class="easy-only">Kho bộ nhớ: cắt, ghép và dán nhãn</b>
+    <b class="en-only" lang="en">External fragmentation and the base mechanisms: split, coalesce, header, embedded list</b>
+  </a>
+  <a href="#chien-luoc-chon-cho">
+    <span>02</span>
+    <b class="standard-copy">Bốn chiến lược cơ bản: best, worst, first, next fit</b>
+    <b class="easy-only">Bốn cách chọn chỗ trống</b>
+    <b class="en-only" lang="en">Four basic strategies: best, worst, first, next fit</b>
+  </a>
+  <a href="#huong-tiep-can-khac">
+    <span>03</span>
+    <b class="standard-copy">Các hướng khác: danh sách tách riêng, slab, buddy, cấu trúc phức tạp hơn</b>
+    <b class="easy-only">Những mẹo khôn hơn để đỡ vụn</b>
+    <b class="en-only" lang="en">Other approaches: segregated lists, slab, buddy, richer structures</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="co-che-cap-phat" aria-labelledby="co-che-cap-phat-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="co-che-cap-phat-title">
+      <span class="standard-copy">Phân mảnh ngoài, và bộ máy tầng thấp để chống lại nó</span>
+      <span class="easy-only">Vì sao kho bộ nhớ bị vụn, và các dụng cụ để sắp lại</span>
+      <span class="en-only" lang="en">External fragmentation, and the low-level machinery that fights it</span>
+    </h2>
+    <p class="standard-copy">Sách đặt câu hỏi trung tâm (<span lang="en">the crux</span>): nên quản lý vùng trống thế nào khi phải đáp ứng các yêu cầu có kích thước khác nhau, chiến lược nào giảm được phân mảnh, và mỗi cách tốn bao nhiêu thời gian, bao nhiêu chỗ?<span class="cite"><a href="#ref-1">1</a></span> Trước khi bàn chính sách, sách dựng một bộ cơ chế chung mà hầu hết bộ cấp phát đều có: tách và gộp, theo dõi kích thước vùng đã cấp, và xây danh sách trống ngay bên trong vùng trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy coi bộ nhớ như một cuộn vải dài trong tiệm may. Khách xin mảnh dài ngắn đủ kiểu. Người bán phải biết cắt đúng độ dài, nhớ mảnh nào đã cắt dài bao nhiêu, và khi khách trả lại thì nối các mảnh sát nhau thành mảnh dài. <b>Nhớ nhé: trước khi bàn "cắt chỗ nào", phải có dụng cụ để cắt, nối và ghi chép.</b></p>
+    <p class="en-only" lang="en">The book poses its crux: how should free space be managed when satisfying variable-sized requests, what strategies minimize fragmentation, and what are the time and space overheads of the alternatives?<span class="cite"><a href="#ref-1">1</a></span> Before policy, it builds the common mechanisms found in most allocators: splitting and coalescing, tracking the size of allocated regions, and building the free list inside the free space itself.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Phân mảnh ngoài</b> (<span lang="en">external fragmentation</span>): vùng trống bị băm thành nhiều mảnh nhỏ khác cỡ, nên một yêu cầu có thể thất bại vì không có mảnh <i>liền</i> nào đủ lớn, dù <i>tổng</i> chỗ trống vượt quá kích thước yêu cầu. <b>Phân mảnh trong</b> (<span lang="en">internal fragmentation</span>): bộ cấp phát giao một mảnh lớn hơn mức được xin, phần dư không ai dùng nằm <i>bên trong</i> đơn vị đã cấp.<span class="cite"><a href="#ref-1">1</a></span> Chương chủ yếu bàn phân mảnh ngoài, vì sách cho đó là loại thú vị hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Phân mảnh ngoài: chỗ trống nằm rải rác giữa các thứ đã dùng, mảnh nào cũng quá nhỏ. Phân mảnh trong: bạn xin cái hộp nhỏ nhưng được đưa hộp to, phần thừa trong hộp bỏ phí. <b>Nhớ nhé: "ngoài" là phí giữa các mảnh, "trong" là phí bên trong một mảnh.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>External fragmentation</b>: free space is chopped into little pieces of different sizes, so a request can fail because no single <i>contiguous</i> chunk is big enough, even though the <i>total</i> free space exceeds the request. <b>Internal fragmentation</b>: the allocator hands out a chunk bigger than requested, and the unused excess sits <i>inside</i> the allocated unit.<span class="cite"><a href="#ref-1">1</a></span> The chapter focuses mostly on external fragmentation, which the book considers the more interesting of the two.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">heap 30 byte (ví dụ của sách)<br>[ trống 10 | đang dùng 10 | trống 10 ]<br>tổng trống = 20<br>xin 15 → <b>thất bại</b><br><br>malloc(N) cần tìm mảnh ≥<br>&nbsp;&nbsp;N + sizeof(header)<br><br>free(ptr) → gộp với hàng xóm<br>&nbsp;&nbsp;nếu chúng cũng trống</p>
+      <p class="easy-only">vải: [trống 10][đã bán 10][trống 10]<br>khách xin 15 → không cắt được<br><br>cắt: một mảnh to → hai mảnh<br>nối: hai mảnh sát nhau → một</p>
+      <p class="en-only" lang="en">30-byte heap (book's example)<br>[ free 10 | used 10 | free 10 ]<br>total free = 20<br>request 15 → <b>fails</b><br><br>malloc(N) must find a chunk ≥<br>&nbsp;&nbsp;N + sizeof(header)<br><br>free(ptr) → coalesce with neighbours<br>&nbsp;&nbsp;if they are free too</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">external fragmentation</span>
+      <h3>
+        <span class="standard-copy">Phân mảnh ngoài: 20 byte trống mà không cấp nổi 15</span>
+        <span class="easy-only">Đủ chỗ cộng lại, nhưng không đủ một chỗ liền</span>
+        <span class="en-only" lang="en">External fragmentation: 20 bytes free, yet 15 cannot be granted</span>
+      </h3>
+      <p class="standard-copy">Ví dụ mở đầu của sách: một heap 30 byte có hai mảnh trống, mỗi mảnh 10 byte, kẹp một mảnh đang dùng ở giữa. Tổng chỗ trống là 20 byte, nhưng một yêu cầu 15 byte vẫn thất bại.<span class="cite"><a href="#ref-1">1</a></span> Sách còn đặt thêm vài giả định để bài toán gọn: bộ cấp phát quản lý một vùng byte liền mạch có kích thước cố định, và một khi đã giao bộ nhớ cho chương trình thì <b>không được dời đi chỗ khác</b>, nên không thể nén (<span lang="en">compaction</span>) vùng trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trên kệ sách còn hai khe, mỗi khe rộng một gang tay. Bạn có cuốn từ điển dày một gang rưỡi. Tổng khe trống là hai gang, thế mà cuốn từ điển vẫn không nhét vào được. <b>Nhớ nhé: phân mảnh ngoài là khi chỗ trống bị chia vụn đến mức vô dụng.</b></p>
+      <p class="en-only" lang="en">The book's opening example: a 30-byte heap with two 10-byte free chunks around a used chunk in the middle. Total free space is 20 bytes, yet a 15-byte request fails.<span class="cite"><a href="#ref-1">1</a></span> The book adds simplifying assumptions: the allocator manages one contiguous region of fixed size, and once memory is handed to a program it <b>cannot be relocated</b>, so free space cannot be compacted.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở chính chương trước: hệ điều hành dùng phân đoạn phải tìm chỗ trống cho những đoạn có kích thước khác nhau, và gặp đúng bài toán này. Sách lưu ý rằng ở đó hệ điều hành <i>có thể</i> nén bộ nhớ, điều mà thư viện <code>malloc</code> thì không làm được.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi phân đoạn ở chương trước để lại những lỗ trống lẻ tẻ trong bộ nhớ vật lý.</span>
+        <span class="en-only" lang="en">In the previous chapter: an OS using segmentation must find room for variable-sized segments and hits exactly this problem. The book notes that there the OS <i>can</i> compact memory, which a <code>malloc</code> library cannot.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao thư viện C không thể nén</span><span class="en-only" lang="en">Why a C library cannot compact</span></h4>
+          <p><span class="vi-only">Một chú thích của sách giải thích: khi đã trao con trỏ cho một chương trình C, rất khó tìm ra mọi tham chiếu tới vùng nhớ ấy, vì chúng có thể nằm trong biến khác hay cả trong thanh ghi. Ở các ngôn ngữ có kiểu chặt và có bộ gom rác thì có thể khác, nên nén mới trở thành một kỹ thuật khả dĩ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">A footnote explains: once you hand a C program a pointer, it is hard to find every reference to that region, since copies may live in other variables or even registers. More strongly-typed, garbage-collected languages may differ, which is what makes compaction a viable technique there.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Heap có thể lớn lên</span><span class="en-only" lang="en">The heap can grow</span></h4>
+          <p><span class="vi-only">Giả định "vùng cố định" chỉ để đơn giản. Sách tả cách làm thực tế: hết chỗ thì cách đơn giản nhất là thất bại và trả về <code>NULL</code>, điều mà sách gọi là "đáng trọng". Nhưng phần lớn bộ cấp phát truyền thống bắt đầu với heap nhỏ rồi xin thêm hệ điều hành qua một lời gọi hệ thống như <code>sbrk</code>. Hệ điều hành tìm trang vật lý trống, ánh xạ vào không gian địa chỉ của tiến trình, rồi trả về điểm cuối mới của heap.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The "fixed region" assumption is only for simplicity. The book describes practice: when out of space, the simplest move is to fail and return <code>NULL</code>, which it calls "honorable". But most traditional allocators start small and ask the OS for more via a system call such as <code>sbrk</code>; the OS finds free physical pages, maps them into the process's address space, and returns the new end of the heap.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">splitting · coalescing</span>
+      <h3>
+        <span class="standard-copy">Tách và gộp: hai động tác đối xứng</span>
+        <span class="easy-only">Cắt cho vừa, nối cho liền</span>
+        <span class="en-only" lang="en">Splitting and coalescing: two symmetric moves</span>
+      </h3>
+      <p class="standard-copy"><b>Tách</b> (<span lang="en">splitting</span>): khi yêu cầu nhỏ hơn mảnh trống, bộ cấp phát cắt mảnh đó làm hai, giao phần đầu cho người gọi và giữ phần còn lại trong danh sách. Với heap 30 byte ở trên, nếu xin 1 byte và bộ cấp phát dùng mảnh trống thứ hai, <code>malloc()</code> trả về 20, còn mảnh trống ấy giờ bắt đầu ở 21 và dài 9.<span class="cite"><a href="#ref-1">1</a></span> <b>Gộp</b> (<span lang="en">coalescing</span>): khi một mảnh được trả, hãy xem địa chỉ của nó và của các mảnh trống lân cận; nếu nằm sát nhau thì ghép thành một mảnh lớn. Không gộp, trả nốt 10 byte ở giữa sẽ cho ra ba mảnh 10 byte, và yêu cầu 20 byte vẫn thất bại dù cả heap đang trống. Có gộp, danh sách quay về một mảnh dài 30.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một thanh sô-cô-la dài 30 ô. Bạn của bạn xin 1 ô, bạn bẻ 1 ô đưa đi, phần còn lại vẫn để chung một thanh: đó là "tách". Khi bạn trả lại các miếng đã mượn, bạn ghép chúng sát vào nhau để lại thành thanh dài: đó là "gộp". Nếu quên ghép, bạn có ba mẩu nhỏ, chẳng ai xin được miếng dài 20 ô. <b>Nhớ nhé: cấp thì tách, trả thì gộp.</b></p>
+      <p class="en-only" lang="en"><b>Splitting</b>: when a request is smaller than a free chunk, the allocator splits the chunk in two, returns the first part, and keeps the rest on the list. In the 30-byte heap above, a 1-byte request served from the second free chunk makes <code>malloc()</code> return 20, and that free chunk now starts at 21 with length 9.<span class="cite"><a href="#ref-1">1</a></span> <b>Coalescing</b>: when a chunk is freed, look at its address and those of nearby free chunks; if they are adjacent, merge them into one larger chunk. Without coalescing, freeing the middle 10 bytes yields three 10-byte chunks, and a 20-byte request still fails though the whole heap is free; with coalescing, the list returns to a single 30-byte chunk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trình mô phỏng <code>malloc.py</code> trong bài tập của chương có cờ <code>-C</code> để bật gộp. Sách gợi ý chạy 1000 lần cấp phát ngẫu nhiên, có và không có gộp, rồi so độ dài danh sách trống theo thời gian.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong bài tập mô phỏng, bật và tắt "gộp" rồi xem danh sách chỗ trống dài ra thế nào.</span>
+        <span class="en-only" lang="en">The chapter's <code>malloc.py</code> simulator has a <code>-C</code> flag to turn coalescing on. The book suggests running 1000 random allocations with and without it and comparing the free list's size over time.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">header · magic number</span>
+      <h3>
+        <span class="standard-copy">Header: vì sao <code>free()</code> không cần biết kích thước</span>
+        <span class="easy-only">Tấm nhãn dán ngay trước mỗi mảnh</span>
+        <span class="en-only" lang="en">The header: why <code>free()</code> needs no size argument</span>
+      </h3>
+      <p class="standard-copy">Giao diện <code>free(void *ptr)</code> không nhận kích thước, nên thư viện phải tự biết mảnh to bao nhiêu chỉ từ con trỏ. Cách phổ biến là cất thêm một ít thông tin trong một <b>header</b> nằm ngay trước vùng giao cho người dùng. Header tối thiểu chứa kích thước, có thể thêm con trỏ giúp giải phóng nhanh hơn và một <b>số magic</b> để kiểm tra toàn vẹn. Ví dụ của sách dùng <code>size</code> cộng <code>magic</code> = 1234567.<span class="cite"><a href="#ref-1">1</a></span> Khi gọi <code>free(ptr)</code>, thư viện lùi lại bằng phép tính con trỏ để tìm header, kiểm tra số magic, rồi tính kích thước vùng được trả là kích thước header cộng kích thước vùng người dùng. Hệ quả nhỏ mà quan trọng: xin N byte thì bộ cấp phát phải tìm mảnh trống cỡ <b>N cộng kích thước header</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ở tiệm giặt, mỗi túi đồ có một tấm phiếu ghim ngay miệng túi ghi "3 kg". Khi bạn mang túi đến trả, nhân viên chỉ cần lật phiếu là biết túi nặng bao nhiêu, không cần hỏi bạn. Header chính là tấm phiếu ấy, và tấm phiếu cũng chiếm chỗ trong túi. <b>Nhớ nhé: xin N byte thì thực ra tốn N cộng thêm chỗ cho header.</b></p>
+      <p class="en-only" lang="en">The <code>free(void *ptr)</code> interface takes no size, so the library must determine a chunk's size from the pointer alone. Most allocators store a little extra information in a <b>header</b> kept just before the handed-out region. At minimum it holds the size; it may also hold pointers to speed deallocation and a <b>magic number</b> for integrity checking. The book's example uses <code>size</code> plus <code>magic</code> = 1234567.<span class="cite"><a href="#ref-1">1</a></span> On <code>free(ptr)</code>, the library steps back with pointer arithmetic to find the header, checks the magic number, and computes the freed region's size as header plus user region. The small but critical consequence: a request for N bytes means searching for a free chunk of <b>N plus the header size</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một chương trình C ghi lố ra ngoài mảng vừa xin bằng <code>malloc</code> và đè lên dữ liệu quản lý của bộ cấp phát nằm cạnh đó: số magic là kiểu kiểm tra giúp phát hiện sự cố này, dù trang này không khẳng định bộ cấp phát cụ thể nào làm đúng như ví dụ của sách.</span>
+        <span class="easy-only">Khi chương trình ghi quá giới hạn và làm hỏng "tấm phiếu" của mảnh bên cạnh.</span>
+        <span class="en-only" lang="en">When a C program writes past the end of a <code>malloc</code>'d array and tramples the allocator's bookkeeping next to it: a magic number is the kind of check that catches this, though this page does not claim any particular allocator does exactly what the book's example does.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa các phiên bản</span><span class="en-only" lang="en">Differences between versions</span></h4>
+          <p><span class="vi-only">Trang này theo bản in Version 1.00 (2018). Bản PDF từng chương hiện có trên trang tác giả mang nhãn Version 1.10 và có vài thay đổi nhỏ: <code>header_t</code> được khai báo bằng <code>typedef struct { ... }</code> không có tên thẻ, và trong <code>free()</code> dòng tìm header đổi từ <code>(void *)ptr - sizeof(header_t)</code> thành <code>(header_t *) ptr - 1</code>; hai cách cùng trỏ về một chỗ.<span class="cite"><a href="#ref-1">1</a></span> Hình cây buddy được đánh số là Hình 17.8; mục bên lề về kỹ sư giỏi bỏ câu kết "Failing that, feel sad" và thay bằng lời khuyên tìm cách làm việc cùng người như thế; đoạn danh sách chưa gộp được rút gọn câu chữ. Nội dung kỹ thuật không đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This page follows the Version 1.00 print (2018). The per-chapter PDF now on the authors' site is labelled Version 1.10 and has small changes: <code>header_t</code> is declared with an untagged <code>typedef struct { ... }</code>, and in <code>free()</code> the header lookup changes from <code>(void *)ptr - sizeof(header_t)</code> to <code>(header_t *) ptr - 1</code>; both point to the same place.<span class="cite"><a href="#ref-1">1</a></span> The buddy tree is numbered Figure 17.8; the great-engineers aside drops its closing "Failing that, feel sad" in favour of advice to find a way to work with such a person; and the non-coalesced-list passage is reworded more tersely. The technical content is unchanged.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">embedded free list</span>
+      <h3>
+        <span class="standard-copy">Danh sách trống phải nằm ngay trong vùng trống</span>
+        <span class="easy-only">Cuốn sổ ghi chỗ trống được viết ngay trên chỗ trống</span>
+        <span class="en-only" lang="en">The free list must live inside the free space</span>
+      </h3>
+      <p class="standard-copy">Với một danh sách liên kết bình thường, cần nút mới thì gọi <code>malloc()</code>. Nhưng bên trong chính thư viện cấp phát thì không thể làm thế: danh sách phải được dựng <b>ngay trong vùng trống</b>. Ví dụ của sách: một heap 4096 byte lấy qua <code>mmap()</code>, mỗi nút gồm <code>size</code> và <code>next</code>; sau khi khởi tạo, danh sách có một phần tử dài 4088 byte, giả sử đặt ở địa chỉ ảo 16KB.<span class="cite"><a href="#ref-1">1</a></span> Xin 100 byte với header 8 byte thì bộ cấp phát cắt ra 108 byte, mảnh trống còn 3980. Sau ba lần như thế, 324 byte đầu đã được cấp và mảnh trống còn 3764.<span class="cite"><a href="#ref-1">1</a></span> Gọi <code>free(16500)</code> để trả mảnh giữa (16384 + 108 + 8), mảnh 100 byte ấy được chèn vào đầu danh sách. Trả nốt hai mảnh còn lại mà không gộp thì danh sách thành bốn mảnh vụn, dù toàn bộ heap đang trống; sách gọi đó là "một mớ hỗn độn", và cách chữa là duyệt danh sách để ghép các mảnh kề nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn quản lý một dãy tủ đồ. Thay vì mua sổ riêng, bạn dán mẩu giấy ngay trong mỗi ngăn tủ trống: "ngăn này trống, rộng chừng này, ngăn trống tiếp theo ở số kia". Ai mượn tủ thì bóc giấy ra, ai trả thì dán lại. Bộ cấp phát làm y như vậy trong bộ nhớ trống. <b>Nhớ nhé: danh sách chỗ trống không tốn thêm chỗ, vì nó nằm trên chính những chỗ đang trống.</b></p>
+      <p class="en-only" lang="en">With an ordinary linked list you would call <code>malloc()</code> for each new node, but inside the allocator itself you cannot: the list must be built <b>inside the free space</b>. The book's example: a 4096-byte heap obtained via <code>mmap()</code>, each node holding <code>size</code> and <code>next</code>; after initialization the list has a single 4088-byte entry, assumed to sit at virtual address 16KB.<span class="cite"><a href="#ref-1">1</a></span> A 100-byte request with an 8-byte header carves out 108 bytes, leaving a 3980-byte free chunk; after three such requests the first 324 bytes are allocated and the free chunk is down to 3764.<span class="cite"><a href="#ref-1">1</a></span> Calling <code>free(16500)</code> returns the middle chunk (16384 + 108 + 8), which is inserted at the head of the list. Freeing the other two without coalescing leaves four fragments though the whole heap is free; the book calls it "a big mess", fixed by walking the list and merging neighbours.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài tập lập trình kinh điển "tự viết <code>malloc</code>", hay khi đọc mã của một bộ cấp phát thật. Sách gợi ý đọc bài phân tích về bộ cấp phát của glibc để thấy thế giới thực trông ra sao.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn tự viết một hàm cấp phát bộ nhớ nhỏ cho bài tập.</span>
+        <span class="en-only" lang="en">In the classic "write your own <code>malloc</code>" assignment, or when reading a real allocator's code. The book suggests reading about how the glibc allocator works to see what the real world looks like.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Có đủ dụng cụ rồi, vẫn còn một câu hỏi: khi có nhiều mảnh trống đủ lớn, <i>chọn mảnh nào</i>? Đó là chính sách, và lựa chọn ấy quyết định heap sẽ vụn đi nhanh hay chậm.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đã có kéo, có keo, có phiếu ghi. Giờ đến câu khó: nhiều mảnh vải đều đủ dài thì cắt từ mảnh nào? <b>Nhớ nhé: chọn sai mảnh thì kho sẽ vụn nhanh hơn.</b></p>
+    <p class="en-only" lang="en">With the tools in hand, one question remains: when several free chunks are big enough, <i>which one</i>? That is policy, and the choice decides how fast the heap fragments.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="chien-luoc-chon-cho" aria-labelledby="chien-luoc-chon-cho-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="chien-luoc-chon-cho-title">
+      <span class="standard-copy">Bốn chiến lược cơ bản, và vì sao không có chiến lược "tốt nhất"</span>
+      <span class="easy-only">Bốn cách chọn chỗ trống</span>
+      <span class="en-only" lang="en">Four basic strategies, and why there is no "best" one</span>
+    </h2>
+    <p class="standard-copy">Bộ cấp phát lý tưởng vừa nhanh vừa ít phân mảnh. Nhưng chuỗi lệnh cấp và trả có thể tuỳ ý, vì do lập trình viên quyết định, nên chiến lược nào cũng có thể tệ khi gặp đầu vào không hợp. Vì vậy sách không mô tả một cách "tốt nhất", mà bàn ưu nhược của vài chính sách cơ bản, đơn giản tới mức người đọc có thể tự nghĩ ra.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Không có cách chọn chỗ nào luôn thắng, vì không ai biết trước người dùng sẽ xin và trả những gì. Mỗi cách giỏi ở một kiểu tình huống. <b>Nhớ nhé: hỏi "cách nào tốt nhất" thì phải hỏi tiếp "tốt nhất với kiểu yêu cầu nào".</b></p>
+    <p class="en-only" lang="en">The ideal allocator is both fast and minimizes fragmentation. But the stream of allocations and frees can be arbitrary, since the programmer decides it, so any strategy can do badly on the wrong inputs. The book therefore describes no "best" approach and instead weighs the pros and cons of a few basic policies, simple enough that readers could invent them.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Chính sách đặt chỗ</b> là luật chọn mảnh trống nào để phục vụ một yêu cầu. Bốn chính sách của chương: <b>best fit</b> (mảnh nhỏ nhất mà vẫn đủ), <b>worst fit</b> (mảnh lớn nhất), <b>first fit</b> (mảnh đủ lớn đầu tiên), <b>next fit</b> (như first fit nhưng bắt đầu từ chỗ lần trước dừng lại).<span class="cite"><a href="#ref-1">1</a></span> Ví dụ chung của sách: danh sách có ba mảnh 10, 30, 20, xin 15 byte, bỏ qua header.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vừa khít nhất, rộng nhất, gặp đầu tiên, hay gặp đầu tiên tính từ chỗ lần trước. Bốn cách chọn chỉ có vậy. <b>Nhớ nhé: best là vừa nhất, worst là to nhất, first là sớm nhất, next là sớm nhất tính từ lần trước.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>placement policy</b> is the rule for choosing which free chunk serves a request. The chapter's four: <b>best fit</b> (the smallest chunk that is big enough), <b>worst fit</b> (the largest chunk), <b>first fit</b> (the first chunk big enough), <b>next fit</b> (first fit, but starting where the last search stopped).<span class="cite"><a href="#ref-1">1</a></span> The book's shared example: a list of three chunks of 10, 30 and 20, a 15-byte request, headers ignored.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">danh sách: 10 → 30 → 20<br>xin 15<br><br>best fit&nbsp;&nbsp;→ 10 → 30 → <b>5</b><br>worst fit → 10 → <b>15</b> → 20<br>first fit → 10 → <b>15</b> → 20<br><br>best, worst: duyệt cả danh sách<br>first: dừng ở mảnh vừa đầu tiên</p>
+      <p class="easy-only">ba mảnh: 10, 30, 20 · xin 15<br>vừa nhất: cắt từ 20 → dư 5<br>to nhất: cắt từ 30 → dư 15<br>đầu tiên đủ: cũng là 30</p>
+      <p class="en-only" lang="en">list: 10 → 30 → 20<br>request 15<br><br>best fit&nbsp;&nbsp;→ 10 → 30 → <b>5</b><br>worst fit → 10 → <b>15</b> → 20<br>first fit → 10 → <b>15</b> → 20<br><br>best, worst: scan the whole list<br>first: stop at the first fit</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">best fit</span>
+      <h3>
+        <span class="standard-copy">Best fit: vừa khít nhất, nhưng phải tìm hết</span>
+        <span class="easy-only">Chọn hộp vừa khít nhất</span>
+        <span class="en-only" lang="en">Best fit: the snuggest chunk, at the cost of a full search</span>
+      </h3>
+      <p class="standard-copy">Duyệt danh sách, lấy những mảnh lớn bằng hoặc hơn yêu cầu, rồi chọn mảnh nhỏ nhất trong số đó; sách nói cũng có thể gọi là "smallest fit". Trực giác: trao mảnh gần với mức được xin nhất thì ít lãng phí. Cái giá: các cài đặt ngây thơ phải trả đắt cho việc tìm kiếm cạn kiệt.<span class="cite"><a href="#ref-1">1</a></span> Trong ví dụ 10/30/20, best fit chọn mảnh 20 và để lại một mẩu 5 byte; sách nhận xét chuyện để lại mẩu nhỏ như vậy thường xảy ra với best fit.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn cần cất đôi giày và chọn chiếc hộp vừa khít nhất trong kho. Không phí chỗ, nhưng phải mở thử mọi hộp mới biết hộp nào vừa nhất, và thường còn thừa một khe nhỏ chẳng để được gì. <b>Nhớ nhé: best fit ít phí, nhưng chậm và hay để lại mẩu vụn.</b></p>
+      <p class="en-only" lang="en">Scan the list, collect chunks as big or bigger than the request, and return the smallest of them; the book notes it could be called "smallest fit". The intuition: returning a chunk close to what was asked wastes less. The cost: naive implementations pay a heavy penalty for the exhaustive search.<span class="cite"><a href="#ref-1">1</a></span> In the 10/30/20 example, best fit picks the 20 and leaves a 5-byte sliver; the book observes that leaving such small chunks is common with best fit.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Câu hỏi bài tập đầu tiên của chương: chạy <code>malloc.py</code> với <code>-p BEST</code> và đoán trước danh sách trống sau mỗi lệnh.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong trình mô phỏng của chương, chọn chế độ BEST rồi đoán kết quả.</span>
+        <span class="en-only" lang="en">The chapter's first homework question: run <code>malloc.py</code> with <code>-p BEST</code> and predict the free list after each request.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">worst fit</span>
+      <h3>
+        <span class="standard-copy">Worst fit: để lại mảnh lớn, nhưng thực tế thường tệ</span>
+        <span class="easy-only">Luôn cắt từ mảnh to nhất</span>
+        <span class="en-only" lang="en">Worst fit: leave big leftovers, but it usually fares badly</span>
+      </h3>
+      <p class="standard-copy">Ngược với best fit: tìm mảnh lớn nhất, cắt đúng phần được xin, giữ phần còn lại (vẫn lớn) trong danh sách. Ý đồ là tránh vô số mẩu nhỏ mà best fit có thể sinh ra. Nhưng nó vẫn cần duyệt toàn bộ, và sách nói phần lớn các nghiên cứu cho thấy nó hoạt động kém, gây phân mảnh nhiều mà chi phí vẫn cao.<span class="cite"><a href="#ref-1">1</a></span> Bài khảo sát của Wilson cũng nhận xét chính sách cực đoan này có vẻ hoạt động khá tệ trong các nghiên cứu dùng chuỗi yêu cầu tổng hợp.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <p class="easy-only">Mỗi lần ai xin vải, bạn đều cắt từ cuộn to nhất, nghĩ rằng phần còn lại vẫn to nên còn dùng được. Nghe hợp lý, nhưng rồi cuộn nào cũng bị cắt dở, chẳng còn cuộn to nguyên vẹn cho khách cần nhiều. <b>Nhớ nhé: ý tưởng nghe hay chưa chắc đã chạy tốt, phải đo mới biết.</b></p>
+      <p class="en-only" lang="en">The opposite of best fit: find the largest chunk, carve out the request, and keep the (still large) remainder on the list. The aim is to avoid the many small chunks best fit can create. But it still needs a full search, and the book says most studies show it performs badly, causing excess fragmentation while still having high overheads.<span class="cite"><a href="#ref-1">1</a></span> Wilson's survey likewise remarks that this extreme policy seems to work quite badly in synthetic-trace studies.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập thứ hai: đổi sang <code>-p WORST</code> và xem điều gì thay đổi so với best fit.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Đổi trình mô phỏng sang WORST rồi so với BEST.</span>
+        <span class="en-only" lang="en">Homework question two: switch to <code>-p WORST</code> and see what changes compared with best fit.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">first fit</span>
+      <h3>
+        <span class="standard-copy">First fit: dừng ở mảnh vừa đầu tiên</span>
+        <span class="easy-only">Gặp mảnh nào đủ là lấy luôn</span>
+        <span class="en-only" lang="en">First fit: stop at the first chunk that fits</span>
+      </h3>
+      <p class="standard-copy">Tìm mảnh đầu tiên đủ lớn và cắt phần được xin. Ưu điểm là nhanh vì không phải duyệt hết; nhược điểm là đôi khi làm "ô nhiễm" đầu danh sách bằng các mảnh nhỏ. Vì thế cách sắp thứ tự danh sách trở thành vấn đề. Một cách là <b>sắp theo địa chỉ</b>: gộp dễ hơn và phân mảnh có xu hướng giảm.<span class="cite"><a href="#ref-1">1</a></span> Trong ví dụ 10/30/20, first fit cho kết quả giống worst fit (cùng cắt từ mảnh 30); khác biệt nằm ở chi phí tìm kiếm, vì first fit chỉ xét các mảnh cho tới khi gặp mảnh vừa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn đi dọc dãy ghế trong rạp, thấy ghế trống đầu tiên là ngồi luôn, không cần dạo hết để tìm ghế đẹp nhất. Nhanh, nhưng mấy hàng đầu dần bị lấp lỗ chỗ. <b>Nhớ nhé: first fit đổi một chút gọn gàng lấy rất nhiều tốc độ.</b></p>
+      <p class="en-only" lang="en">Find the first chunk big enough and carve out the request. Its advantage is speed, since no exhaustive search is needed; its drawback is that it sometimes pollutes the start of the free list with small objects. So the list's ordering becomes an issue; one approach is <b>address-based ordering</b>, which makes coalescing easier and tends to reduce fragmentation.<span class="cite"><a href="#ref-1">1</a></span> In the 10/30/20 example first fit does the same as worst fit (both carve from the 30); the difference is search cost, since first fit examines chunks only until one fits.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài tập thứ ba và thứ tư: dùng <code>-p FIRST</code>, rồi thử các thứ tự danh sách <code>ADDRSORT</code>, <code>SIZESORT+</code>, <code>SIZESORT-</code> để xem chính sách và thứ tự tương tác ra sao.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thử FIRST trong trình mô phỏng, rồi đổi cách xếp danh sách.</span>
+        <span class="en-only" lang="en">Homework questions three and four: use <code>-p FIRST</code>, then try the list orderings <code>ADDRSORT</code>, <code>SIZESORT+</code>, <code>SIZESORT-</code> to see how policy and ordering interact.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao sắp theo địa chỉ giúp gộp</span><span class="en-only" lang="en">Why address order helps coalescing</span></h4>
+          <p><span class="vi-only">Gộp đòi hỏi biết hai mảnh có nằm sát nhau không. Nếu danh sách đã xếp theo địa chỉ, hàng xóm về địa chỉ cũng là hàng xóm trong danh sách, nên chỉ cần nhìn nút trước và nút sau. Đây là diễn giải của trang này cho câu "gộp dễ hơn" của sách.<span class="cite"><a href="#ref-1">1</a></span> Ngược lại, ví dụ <code>free(16500)</code> ở cụm 1 chèn mảnh trả về vào <i>đầu</i> danh sách, nên thứ tự theo địa chỉ bị phá và các mảnh kề nhau nằm rải rác.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Coalescing needs to know whether two chunks are adjacent. If the list is address-ordered, address neighbours are also list neighbours, so only the previous and next nodes need checking; this is this page's reading of the book's "coalescing becomes easier".<span class="cite"><a href="#ref-1">1</a></span> By contrast, the <code>free(16500)</code> example in cluster 1 inserts the freed chunk at the list's <i>head</i>, breaking address order and scattering adjacent chunks.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">next fit</span>
+      <h3>
+        <span class="standard-copy">Next fit: tiếp tục từ chỗ lần trước dừng lại</span>
+        <span class="easy-only">Lần sau tìm tiếp từ chỗ lần trước</span>
+        <span class="en-only" lang="en">Next fit: resume where the last search stopped</span>
+      </h3>
+      <p class="standard-copy">Thay vì luôn bắt đầu từ đầu danh sách, next fit giữ thêm một con trỏ tới vị trí lần tìm gần nhất. Mục đích là rải các lần tìm đều khắp danh sách, tránh việc đầu danh sách bị băm vụn. Sách cho rằng hiệu năng của nó khá giống first fit, vì cũng tránh được việc tìm cạn kiệt.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Như người phát tờ rơi trong khu phố: hôm nay dừng ở nhà số 20 thì mai bắt đầu từ nhà số 21, thay vì lúc nào cũng bắt đầu lại từ đầu ngõ khiến mấy nhà đầu ngõ bị làm phiền mãi. <b>Nhớ nhé: next fit chia đều "sự hao mòn" ra khắp danh sách.</b></p>
+      <p class="en-only" lang="en">Instead of always starting at the head, next fit keeps an extra pointer to where the last search ended. The idea is to spread searches more uniformly through the list, avoiding splintering at its beginning. The book says its performance is quite similar to first fit, since an exhaustive search is again avoided.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong tài liệu về bộ cấp phát, con trỏ ấy hay được gọi là "con trỏ lang thang" (<span lang="en">roving pointer</span>); bài khảo sát của Wilson dùng tên này khi bàn về next fit.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Khi đọc tài liệu và gặp chữ "roving pointer": đó chính là next fit.</span>
+        <span class="en-only" lang="en">In the allocator literature that pointer is often called a "roving pointer"; Wilson's survey uses the term when discussing next fit.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nguồn không hoàn toàn đồng ý</span><span class="en-only" lang="en">Sources do not fully agree</span></h4>
+          <p><span class="vi-only">Phần thân trang này giữ cách nói của sách: next fit có hiệu năng "khá giống" first fit.<span class="cite"><a href="#ref-1">1</a></span> Bài khảo sát của Wilson, chính nguồn mà sách dựa vào, nhìn cẩn trọng hơn: con trỏ lang thang có thể làm các đối tượng từ những giai đoạn khác nhau của chương trình xen lẫn nhau trong bộ nhớ, ảnh hưởng tới phân mảnh và tính cục bộ; bài còn dẫn kết quả rằng trường hợp xấu nhất của next fit cũng tệ ngang best fit.<span class="cite"><a href="#ref-2">2</a></span> Hai nhận định không mâu thuẫn hẳn: sách nói về chi phí tìm kiếm, còn Wilson nói thêm về chất lượng đặt chỗ.</span><span class="en-only" lang="en">The body of this page keeps the book's wording: next fit performs "quite similar" to first fit.<span class="cite"><a href="#ref-1">1</a></span> Wilson's survey, the very source the book leans on, is more cautious: the roving pointer can intersperse objects from different program phases, affecting fragmentation and locality, and it cites a result that next fit's worst case is similarly bad to best fit's.<span class="cite"><a href="#ref-2">2</a></span> The two views do not fully clash: the book speaks to search cost, Wilson adds placement quality.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách thừa nhận các ví dụ này "chỉ mới gãi bề mặt": muốn hiểu sâu cần phân tích với tải thực và hành vi phức tạp hơn như gộp.<span class="cite"><a href="#ref-1">1</a></span> Và mọi chính sách trên đều vướng chung hai giới hạn: tìm trong danh sách thì chậm, và gộp thì phải tốn công. Phần tiếp theo là những cách tiếp cận được thiết kế để vượt qua chính hai giới hạn đó.</p>
+    <p class="easy-only">Bốn cách chọn đều phải lục danh sách và đều phải lo ghép mảnh. Người ta đã nghĩ ra những mẹo khôn hơn để đỡ cả hai việc. <b>Nhớ nhé: phần sau là các mẹo đó.</b></p>
+    <p class="en-only" lang="en">The book admits these examples "just scratch the surface": deeper understanding needs analysis with real workloads and more complex behaviours such as coalescing.<span class="cite"><a href="#ref-1">1</a></span> And all of these policies share two limits: list searches are slow, and coalescing takes work. The next part covers approaches designed around exactly those limits.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="huong-tiep-can-khac" aria-labelledby="huong-tiep-can-khac-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="huong-tiep-can-khac-title">
+      <span class="standard-copy">Các hướng khác: chuyên biệt hoá theo kích thước, và làm cho việc gộp trở nên rẻ</span>
+      <span class="easy-only">Mẹo khôn hơn: ngăn riêng cho đồ hay dùng, và chia đôi cho dễ ghép</span>
+      <span class="en-only" lang="en">Other approaches: specialize by size, and make coalescing cheap</span>
+    </h2>
+    <p class="standard-copy">Ngoài bốn chính sách cơ bản, đã có rất nhiều kỹ thuật được đề xuất để cải thiện việc cấp phát. Sách chỉ chọn vài cái để "khiến bạn nghĩ xa hơn best fit một chút": danh sách tách riêng (và bộ cấp phát <span lang="en">slab</span>), cấp phát <span lang="en">buddy</span>, và vài ý tưởng về khả năng mở rộng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hai mẹo lớn: dành ngăn riêng cho những món đồ cùng cỡ hay được mượn, và chia kho theo kiểu cắt đôi liên tục để khi trả thì ghép lại cực nhanh. <b>Nhớ nhé: chuyên biệt hoá và chia đôi là hai mẹo chính.</b></p>
+    <p class="en-only" lang="en">Beyond the four basic policies, a host of techniques have been proposed to improve allocation. The book picks a few "to make you think about a little more than just best-fit": segregated lists (and the slab allocator), buddy allocation, and some ideas about scaling.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Danh sách tách riêng</b> (<span lang="en">segregated lists</span>): nếu ứng dụng hay xin một (hoặc vài) kích thước phổ biến, giữ một danh sách riêng chỉ cho cỡ đó, còn mọi yêu cầu khác chuyển cho một bộ cấp phát tổng quát.<span class="cite"><a href="#ref-1">1</a></span> <b>Cấp phát buddy nhị phân</b> (<span lang="en">binary buddy allocation</span>): coi vùng trống là một khối cỡ 2<sup>N</sup>, chia đôi đệ quy cho tới khối nhỏ nhất còn chứa vừa yêu cầu; khi trả, gộp đệ quy với "bạn" (<span lang="en">buddy</span>) nếu bạn cũng trống.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Danh sách tách riêng giống ngăn kéo chỉ để thìa: lấy thìa là có ngay, khỏi lục. Buddy giống một tờ giấy gấp đôi, gấp đôi nữa, cho tới khi vừa cỡ; mở ra thì hai nửa ghép khít lại. <b>Nhớ nhé: ngăn riêng thì nhanh, gấp đôi thì dễ ghép.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Segregated lists</b>: if an application makes one (or a few) popular-sized requests, keep a separate list just for that size, and forward all other requests to a general allocator.<span class="cite"><a href="#ref-1">1</a></span> <b>Binary buddy allocation</b>: treat free memory as one block of size 2<sup>N</sup>, halve it recursively until the smallest block that still fits the request; on free, recursively coalesce with the "buddy" if it is free too.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">buddy: xin 7KB từ 64KB<br>64 → 32 + 32<br>&nbsp;&nbsp;32 → 16 + 16<br>&nbsp;&nbsp;&nbsp;&nbsp;16 → <b>8</b> + 8<br>giao khối 8KB (dư 1KB = phân mảnh trong)<br><br>trả: 8 + bạn 8 → 16<br>&nbsp;&nbsp;16 + bạn 16 → 32 → …<br>địa chỉ hai bạn chỉ khác <b>một bit</b></p>
+      <p class="easy-only">giấy 64 ô, cần 7 ô<br>gấp đôi: 32 · 16 · 8<br>đưa tờ 8 ô (thừa 1 ô)<br>trả lại: ghép 8+8, 16+16 …</p>
+      <p class="en-only" lang="en">buddy: 7KB request from 64KB<br>64 → 32 + 32<br>&nbsp;&nbsp;32 → 16 + 16<br>&nbsp;&nbsp;&nbsp;&nbsp;16 → <b>8</b> + 8<br>hand out 8KB (1KB = internal fragmentation)<br><br>free: 8 + buddy 8 → 16<br>&nbsp;&nbsp;16 + buddy 16 → 32 → …<br>buddy addresses differ by <b>one bit</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">segregated lists · slab allocator</span>
+      <h3>
+        <span class="standard-copy">Danh sách tách riêng và bộ cấp phát slab của Bonwick</span>
+        <span class="easy-only">Ngăn riêng cho đồ hay dùng</span>
+        <span class="en-only" lang="en">Segregated lists and Bonwick's slab allocator</span>
+      </h3>
+      <p class="standard-copy">Lợi ích hiển nhiên: một vùng nhớ dành riêng cho một cỡ thì phân mảnh ít đáng lo hơn nhiều, và cấp hay trả đúng cỡ ấy rất nhanh vì không cần tìm kiếm phức tạp. Nhưng nó sinh ra câu hỏi mới: dành bao nhiêu bộ nhớ cho vùng chuyên biệt, bao nhiêu cho vùng chung?<span class="cite"><a href="#ref-1">1</a></span> Bộ cấp phát <span lang="en">slab</span> của Jeff Bonwick, viết cho nhân Solaris, giải quyết khá gọn: lúc khởi động, nhân tạo các <b>object cache</b> cho những đối tượng hay được xin (khoá, inode của hệ thống tệp…); mỗi cache là một danh sách tách riêng theo cỡ. Cache sắp cạn thì xin thêm các "slab" từ bộ cấp phát chung; khi mọi đối tượng trong một slab có số tham chiếu về 0, bộ cấp phát chung có thể thu hồi slab đó, thường là khi hệ thống bộ nhớ ảo cần thêm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Slab còn giữ đối tượng đã trả ở trạng thái <b>đã khởi tạo sẵn</b>, vì Bonwick chỉ ra việc khởi tạo và huỷ cấu trúc dữ liệu là tốn kém.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only">Trong bếp nhà hàng, đĩa được xếp sẵn trên một giá riêng, đã lau khô, để đầu bếp lấy ngay. Rửa xong thì đĩa lại về đúng giá ấy, vẫn sạch sẵn sàng. Không ai phải ra kho chung lục tìm cái đĩa vừa cỡ. <b>Nhớ nhé: slab là "giá riêng" cho từng loại đồ hay dùng, đồ trên giá luôn sẵn sàng.</b></p>
+      <p class="en-only" lang="en">The benefit is obvious: with memory dedicated to one size, fragmentation is much less of a concern, and right-sized allocations and frees are fast since no complicated search is needed. But it raises a new question: how much memory to dedicate to the specialized pool versus the general one?<span class="cite"><a href="#ref-1">1</a></span> Jeff Bonwick's slab allocator, built for the Solaris kernel, handles this nicely: at boot the kernel creates <b>object caches</b> for frequently requested kernel objects (locks, file-system inodes, and so on), each a segregated free list of one size. When a cache runs low it requests slabs from a general allocator; when every object in a slab has a reference count of zero, the general allocator can reclaim it, often when the VM system needs more memory.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span> Slab also keeps freed objects in a <b>pre-initialized</b> state, because Bonwick showed that initializing and destroying data structures is costly.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài báo gốc, Bonwick gọi kỹ thuật cốt lõi là <span lang="en">object caching</span>: giữ "trạng thái đã dựng" của đối tượng giữa các lần dùng.<span class="cite"><a href="#ref-3">3</a></span> Cùng ý tưởng ấy là lý do nhiều chương trình tái dùng đối tượng thay vì liên tục tạo và huỷ.</span>
+        <span class="easy-only">Khi một chương trình giữ lại đồ vật đã dùng xong để lần sau dùng tiếp, thay vì vứt đi rồi làm cái mới.</span>
+        <span class="en-only" lang="en">In the original paper Bonwick calls the core technique object caching: preserving an object's "constructed state" between uses.<span class="cite"><a href="#ref-3">3</a></span> The same idea is why many programs reuse objects rather than constantly creating and destroying them.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Kỹ sư giỏi thật sự giỏi"</span><span class="en-only" lang="en">"Great engineers are really great"</span></h4>
+          <p><span class="vi-only">Một mục bên lề nhân dịp nhắc tới Bonwick, người còn dẫn dắt hệ thống tệp ZFS, để nói rằng đằng sau gần như mọi sản phẩm lớn là một người hoặc một nhóm nhỏ vượt trội. Sách trích Mark Zuckerberg rằng người xuất sắc trong vai trò của mình không chỉ giỏi hơn người khá một chút, mà giỏi hơn gấp 100 lần, rồi khuyên người đọc làm việc chăm chỉ hoặc làm việc cùng những người như vậy.<span class="cite"><a href="#ref-1">1</a></span> Trang này chỉ thuật lại quan điểm của tác giả, không đánh giá con số "100 lần".</span><span class="en-only" lang="en">An aside, prompted by Bonwick (who also led the ZFS file system), argues that behind almost any great product is one person or a small group who are far above average. The book quotes Mark Zuckerberg: someone exceptional in their role is not a little better than someone pretty good, but 100 times better; it then urges readers to work hard, or to work with such people.<span class="cite"><a href="#ref-1">1</a></span> This page only reports the authors' view and does not assess the "100 times" figure.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">binary buddy allocator</span>
+      <h3>
+        <span class="standard-copy">Buddy: thiết kế xoay quanh việc gộp cho thật rẻ</span>
+        <span class="easy-only">Gấp đôi tờ giấy, mở ra là khít</span>
+        <span class="en-only" lang="en">Buddy: a design built around cheap coalescing</span>
+      </h3>
+      <p class="standard-copy">Vì gộp là việc then chốt, có những cách tiếp cận được thiết kế để gộp thật đơn giản; buddy nhị phân là ví dụ tốt, với tài liệu tham chiếu kinh điển là bài của Knowlton năm 1965.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: tìm chỗ cho 7KB trong 64KB, vùng trống bị chia 64 → 32 → 16 → 8, và khối 8KB bên trái được giao. Vì chỉ được giao khối cỡ luỹ thừa của 2, buddy có thể chịu <b>phân mảnh trong</b>.<span class="cite"><a href="#ref-1">1</a></span> Cái đẹp nằm ở lúc trả: khối 8KB kiểm tra "bạn" 8KB của nó, nếu trống thì gộp thành 16KB, rồi lặp lại lên trên cây, cho tới khi khôi phục cả vùng hoặc gặp một bạn đang được dùng. Tìm bạn dễ vì địa chỉ của hai khối bạn chỉ khác nhau <b>đúng một bit</b>, bit nào thì tuỳ tầng của cây.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn có tờ giấy 64 ô và cần 7 ô. Gấp đôi thành 32, rồi 16, rồi 8: tờ 8 ô là nhỏ nhất mà vẫn đủ, nên đưa tờ đó (thừa 1 ô). Khi tờ 8 ô được trả, nó tìm nửa kia của mình, ghép lại thành 16, rồi lại tìm nửa kia của tờ 16… Vì mỗi tờ chỉ có đúng một "bạn" ghép khít, việc tìm cực nhanh. <b>Nhớ nhé: buddy đổi một chút phí bên trong lấy việc ghép siêu nhanh.</b></p>
+      <p class="en-only" lang="en">Because coalescing is critical, some approaches are designed to make it simple; the binary buddy allocator is a good example, with Knowlton's 1965 paper as its common reference.<span class="cite"><a href="#ref-1">1</a></span> The book's example: searching for room for 7KB in 64KB divides the space 64 → 32 → 16 → 8, and the leftmost 8KB block is handed out. Since only power-of-two blocks can be given out, buddy can suffer <b>internal fragmentation</b>.<span class="cite"><a href="#ref-1">1</a></span> Its beauty shows on free: the 8KB block checks whether its 8KB "buddy" is free and, if so, merges into 16KB, repeating up the tree until the whole space is restored or a buddy is found in use. Finding the buddy is easy because the addresses of a buddy pair differ by <b>a single bit</b>, which bit depending on the level in the tree.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Nhân Linux dùng một dạng buddy để quản lý trang vật lý; bài bách khoa về <span lang="en">buddy memory allocation</span> có nhắc tới điều này cùng lịch sử của kỹ thuật.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Trong cách hệ điều hành như Linux chia bộ nhớ vật lý thành các khối lớn nhỏ gấp đôi nhau.</span>
+        <span class="en-only" lang="en">The Linux kernel uses a form of buddy allocation to manage physical pages; the encyclopaedic entry on buddy memory allocation notes this along with the technique's history.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ai nghĩ ra buddy?</span><span class="en-only" lang="en">Who invented buddy?</span></h4>
+          <p><span class="vi-only">Sách lấy bài của Knowlton (1965) làm tham chiếu chính, nhưng ghi thêm một "sự thật lạ": Knuth không ghi công ý tưởng cho Knowlton mà cho Harry Markowitz, nhà kinh tế học đoạt giải Nobel.<span class="cite"><a href="#ref-1">1</a></span> Bài bách khoa về <span lang="en">buddy memory allocation</span> cũng nói theo Knuth thì Markowitz phát minh năm 1963, còn Knowlton là người mô tả đầu tiên (công bố 1965).<span class="cite"><a href="#ref-4">4</a></span> Trang này giữ cách trình bày của sách và ghi nhận cả hai tên.</span><span class="en-only" lang="en">The book uses Knowlton's 1965 paper as its main reference but adds a "random strange fact": Knuth credits the idea not to Knowlton but to Harry Markowitz, the Nobel-winning economist.<span class="cite"><a href="#ref-1">1</a></span> The encyclopaedic entry on buddy memory allocation likewise says that, according to Knuth, Markowitz invented it in 1963 and Knowlton first described it (published 1965).<span class="cite"><a href="#ref-4">4</a></span> This page follows the book's framing and records both names.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao chỉ khác một bit</span><span class="en-only" lang="en">Why only one bit differs</span></h4>
+          <p><span class="vi-only">Diễn giải của trang này: trong vùng 64KB bắt đầu từ 0, hai khối 8KB đứng cạnh nhau ở tầng thấp nhất có địa chỉ 0 và 8K; chúng chỉ khác nhau ở bit ứng với 8K. Hai khối 16KB ở tầng trên (0 và 16K) chỉ khác ở bit ứng với 16K. Vì vậy địa chỉ của "bạn" tính được bằng cách lật đúng một bit, không cần duyệt danh sách. Đây chính là ý sách gợi ý khi bảo người đọc "nghĩ kỹ về địa chỉ".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This page's reading: in a 64KB region starting at 0, the two 8KB blocks at the bottom level sit at 0 and 8K and differ only in the 8K bit; the two 16KB blocks one level up (0 and 16K) differ only in the 16K bit. So a buddy's address is computed by flipping one bit, with no list search, which is what the book hints at when it tells readers to "think about the addresses".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">scaling · multiprocessor allocators</span>
+      <h3>
+        <span class="standard-copy">Những ý tưởng khác: cây cân bằng và bộ cấp phát cho đa lõi</span>
+        <span class="easy-only">Khi danh sách quá dài và có nhiều người cùng xin</span>
+        <span class="en-only" lang="en">Other ideas: balanced trees and multiprocessor allocators</span>
+      </h3>
+      <p class="standard-copy">Một vấn đề lớn của các cách trên là <b>khả năng mở rộng</b>: duyệt danh sách có thể rất chậm. Vì vậy các bộ cấp phát nâng cao dùng cấu trúc dữ liệu phức tạp hơn như cây nhị phân cân bằng, <span lang="en">splay tree</span> hay cây có thứ tự một phần, đổi sự đơn giản lấy hiệu năng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Máy hiện đại có nhiều bộ xử lý và chạy tải đa luồng, nên nhiều công sức đã dồn vào việc làm bộ cấp phát chạy tốt trên đa bộ xử lý. Sách nêu hai ví dụ: Hoard của Berger và cộng sự, và jemalloc của Evans.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span><span class="cite"><a href="#ref-6">6</a></span> Tổng kết của chương: bộ cấp phát có mặt khắp nơi, trong mọi chương trình C lẫn trong hệ điều hành; càng biết rõ tải thì càng tinh chỉnh được, và làm ra một bộ cấp phát nhanh, tiết kiệm chỗ, mở rộng tốt cho nhiều loại tải vẫn là thách thức đang tiếp diễn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi kho có hàng nghìn ngăn trống, đi dò từng ngăn thì quá lâu, nên người ta sắp sổ ghi chép thành dạng cây để tra nhanh hơn. Khi có nhiều thủ kho làm cùng lúc, họ cũng cần cách chia việc để không chen nhau ở một quầy. <b>Nhớ nhé: kho càng lớn, người càng đông, thì cách ghi chép càng phải khôn.</b></p>
+      <p class="en-only" lang="en">A major problem with the approaches above is <b>scaling</b>: searching lists can be quite slow. So advanced allocators use richer data structures such as balanced binary trees, splay trees, or partially-ordered trees, trading simplicity for performance.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Modern machines have multiple processors and run multi-threaded workloads, so much effort has gone into making allocators work well on multiprocessors; the book names two examples: Hoard by Berger et al. and jemalloc by Evans.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span><span class="cite"><a href="#ref-6">6</a></span> The chapter's summary: allocators are everywhere, linked into every C program and inside the OS; the more you know about the workload, the more you can tune; and building a fast, space-efficient, scalable allocator that works well across workloads remains an ongoing challenge.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong ghi chú tham khảo, sách cho biết jemalloc được dùng rộng rãi, trong FreeBSD, NetBSD, Mozilla Firefox và tại Facebook (thông tin tính tới bản in 2018).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trình duyệt và hệ điều hành bạn dùng có thể đang chạy một bộ cấp phát như jemalloc.</span>
+        <span class="en-only" lang="en">In its reference notes the book says jemalloc is in widespread use, within FreeBSD, NetBSD, Mozilla Firefox and at Facebook (as of the 2018 print).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Câu mở chương đã gợi ý lối thoát: quản lý vùng trống trở nên <i>dễ</i> khi mọi đơn vị cùng kích thước.<span class="cite"><a href="#ref-1">1</a></span> Danh sách tách riêng và buddy đều đi một phần con đường đó, bằng cách giới hạn các cỡ được phép. Chương sau, phân trang, đi trọn con đường: chia bộ nhớ thành các trang cố định cỡ.</p>
+    <p class="easy-only">Mọi rắc rối ở chương này đến từ việc các mảnh to nhỏ khác nhau. Nếu mọi mảnh đều bằng nhau thì sao? <b>Nhớ nhé: đó chính là ý tưởng của phân trang ở chương sau.</b></p>
+    <p class="en-only" lang="en">The chapter's opening already hinted at the way out: free-space management is <i>easy</i> when all units are the same size.<span class="cite"><a href="#ref-1">1</a></span> Segregated lists and buddy go part of the way by restricting the sizes allowed; the next chapter, paging, goes all the way by dividing memory into fixed-size pages.</p>
+  </aside>
+
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Còn đủ byte trống thì malloc sẽ thành công”</span>
+          <span class="en-only" lang="en">“If enough bytes are free, malloc will succeed”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> tổng chỗ trống lớn hơn yêu cầu là đủ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> yêu cầu cần một mảnh <i>liền</i>. Trong ví dụ của sách, 20 byte trống chia thành hai mảnh 10 byte vẫn không đáp ứng được 15 byte.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> total free space larger than the request is enough.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> a request needs one <i>contiguous</i> chunk. In the book's example, 20 free bytes split into two 10-byte chunks still cannot satisfy 15 bytes.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Best fit luôn là lựa chọn tốt nhất”</span>
+          <span class="en-only" lang="en">“Best fit is always the best choice”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> cái tên "best" nghĩa là nó thắng mọi chính sách khác.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> best fit tốn công duyệt toàn bộ và thường để lại mẩu vụn; sách nói rõ không có cách "tốt nhất" vì chiến lược nào cũng có thể tệ với đầu vào không hợp.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the name "best" means it beats every other policy.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> best fit pays for a full search and often leaves slivers; the book states plainly there is no "best" approach, since any strategy can do badly on the wrong inputs.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“free() chỉ việc đánh dấu là trống”</span>
+          <span class="en-only" lang="en">“free() just marks the chunk as free”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> trả bộ nhớ chỉ là thêm mảnh vào danh sách trống.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> không gộp các mảnh liền kề thì cả heap có thể trống mà trông như bị phân mảnh, và các yêu cầu lớn thất bại. <code>free()</code> còn phải đọc header để biết kích thước.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> freeing memory just adds the chunk to the free list.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> without coalescing adjacent chunks, an entirely free heap can look fragmented and large requests fail; <code>free()</code> must also read the header to learn the size.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm quản lý vùng trống</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped free-space management</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn hiểu vì sao các yêu cầu có kích thước tuỳ ý khó phục vụ, và vì sao chương sau chọn các trang cùng cỡ.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why variable-sized requests are hard to serve, and why the next chapter turns to fixed-size pages.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Phân biệt phân mảnh ngoài và phân mảnh trong. Vì sao một yêu cầu 15 byte thất bại trong heap 30 byte có 20 byte trống?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao thư viện <code>malloc</code> trong C không thể nén bộ nhớ, còn hệ điều hành dùng phân đoạn thì có thể?</p>
+      </li>
+      <li>
+        <p>Mô tả tách và gộp. Điều gì xảy ra với danh sách trống nếu bỏ qua gộp?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao danh sách sắp theo địa chỉ làm việc gộp dễ hơn?</p>
+      </li>
+      <li>
+        <p>Vì sao <code>free()</code> không cần tham số kích thước? Xin 100 byte với header 8 byte thì bộ cấp phát thật sự lấy bao nhiêu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: số magic dùng để làm gì, và vì sao danh sách trống phải nằm ngay trong vùng trống?</p>
+      </li>
+      <li>
+        <p>Với danh sách 10 → 30 → 20 và yêu cầu 15, best fit, worst fit, first fit cho ra danh sách nào? Cái nào duyệt ít nhất?</p>
+        <p class="deep-only">Gợi ý sâu hơn: next fit khác first fit ở đâu, và Wilson thận trọng điều gì về nó?</p>
+      </li>
+      <li>
+        <p>Trong buddy nhị phân, xin 7KB từ 64KB thì nhận khối bao nhiêu? Vì sao tìm "bạn" lại rẻ?</p>
+        <p class="deep-only">Gợi ý sâu hơn: slab giải bài toán "dành bao nhiêu cho vùng chuyên biệt" thế nào, và vì sao giữ đối tượng ở trạng thái đã khởi tạo?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao còn 20 chỗ trống mà vẫn không cho được ai 15 chỗ?</p></li>
+      <li><p>"Tách" và "gộp" là gì? Quên gộp thì sao?</p></li>
+      <li><p>Tấm "nhãn" trước mỗi mảnh bộ nhớ ghi điều gì?</p></li>
+      <li><p>Bốn cách chọn chỗ trống là gì, cách nào nhanh nhất?</p></li>
+      <li><p>Gấp đôi tờ giấy (buddy) giúp ghép lại nhanh như thế nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Distinguish external from internal fragmentation. Why does a 15-byte request fail in a 30-byte heap with 20 bytes free?</p></li>
+      <li><p>Describe splitting and coalescing. What happens to the free list if coalescing is skipped?</p></li>
+      <li><p>Why does <code>free()</code> need no size argument? With an 8-byte header, how much does a 100-byte request really consume?</p></li>
+      <li><p>Given the list 10 → 30 → 20 and a 15-byte request, what list do best, worst, and first fit produce? Which searches least?</p></li>
+      <li><p>In binary buddy, what block does a 7KB request from 64KB receive? Why is finding a buddy cheap?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Khi các yêu cầu có kích thước tuỳ ý, kẻ thù là <span class="closing-accent">phân mảnh ngoài</span>: đủ chỗ cộng lại mà không đủ một chỗ liền. Bộ cấp phát chống lại nó bằng <span class="closing-accent">tách, gộp và header</span>, dựng danh sách trống ngay trong vùng trống, rồi chọn chỗ bằng một chính sách. Nhưng <span class="closing-accent">không có chính sách nào tốt nhất</span>: biết rõ tải thì mới tinh chỉnh được, và một bộ cấp phát nhanh, gọn, mở rộng tốt vẫn là thách thức đang mở.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Kho bộ nhớ hay bị <span class="closing-accent">vụn thành mẩu nhỏ</span>. Người giữ kho phải <span class="closing-accent">cắt cho vừa, ghép khi trả và dán nhãn ghi cỡ</span>, rồi chọn chỗ theo một luật nào đó, mà <span class="closing-accent">không luật nào thắng mọi lúc</span>. <b>Nhớ nhé: nếu mọi mảnh đều bằng nhau thì đỡ vụn hẳn, và đó là ý tưởng của chương sau.</b></p>
+    <p class="en-only" lang="en">With variable-sized requests, the enemy is <span class="closing-accent">external fragmentation</span>: enough room in total but none contiguous. Allocators fight it with <span class="closing-accent">splitting, coalescing and headers</span>, build the free list inside the free space, and pick placements by policy. Yet <span class="closing-accent">no policy is best</span>: knowing the workload is what allows tuning, and a fast, space-efficient, scalable allocator remains an open challenge.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-16-segmentation.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 16 · Phân đoạn</span>
+    <span class="nav-title en-only" lang="en">Chapter 16 · Segmentation</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-18-paging-introduction.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 18 · Phân trang: Nhập môn</span>
+    <span class="nav-title en-only" lang="en">Chapter 18 · Paging: Introduction</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 17, “Free-Space Management” (tr. 167–184 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 17, “Free-Space Management” (pp. 167–184 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 17 “Free-Space Management” (per-chapter PDF, now labelled Version 1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-freespace.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-freespace.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Paul R. Wilson, Mark S. Johnstone, Michael Neely &amp; David Boles, “Dynamic Storage Allocation: A Survey and Critical Review”, International Workshop on Memory Management, 1995 (cited by the book as [W+95]). — <a href="https://www.cs.hmc.edu/~oneill/gc-library/Wilson-Alloc-Survey-1995.pdf" target="_blank" rel="noopener noreferrer">cs.hmc.edu/~oneill/gc-library/Wilson-Alloc-Survey-1995.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Jeff Bonwick, “The Slab Allocator: An Object-Caching Kernel Memory Allocator”, USENIX Summer 1994 (cited by the book as [B94]). — <a href="https://www.usenix.org/legacy/publications/library/proceedings/bos94/full_papers/bonwick.a" target="_blank" rel="noopener noreferrer">usenix.org/legacy/…/bos94/full_papers/bonwick.a</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Buddy memory allocation”, Wikipedia (Markowitz 1963 per Knuth; Knowlton 1965; use in Linux). — <a href="https://en.wikipedia.org/wiki/Buddy_memory_allocation" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Buddy_memory_allocation</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Emery D. Berger, Kathryn S. McKinley, Robert D. Blumofe &amp; Paul R. Wilson, “Hoard: A Scalable Memory Allocator for Multithreaded Applications”, ASPLOS-IX, 2000 (cited by the book as [B+00]). — <a href="https://people.cs.umass.edu/~emery/pubs/berger-asplos2000.pdf" target="_blank" rel="noopener noreferrer">people.cs.umass.edu/~emery/pubs/berger-asplos2000.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Jason Evans, “A Scalable Concurrent malloc(3) Implementation for FreeBSD”, BSDCan 2006 (cited by the book as [E06]). — <a href="https://people.freebsd.org/~jasone/jemalloc/bsdcan2006/jemalloc.pdf" target="_blank" rel="noopener noreferrer">people.freebsd.org/~jasone/jemalloc/bsdcan2006/jemalloc.pdf</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-16-segmentation.html">chapter 16</a>
+      <a href="chapter-18-paging-introduction.html">chapter 18</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

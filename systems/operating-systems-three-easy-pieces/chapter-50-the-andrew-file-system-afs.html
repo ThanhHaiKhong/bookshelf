@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 50 · Hệ thống tệp Andrew (AFS) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 50 “The Andrew File System (AFS)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): cache nguyên tệp, hai nút thắt của AFSv1, callback và FID của AFSv2, nhất quán khi đóng tệp và “người đóng cuối thắng”, phục hồi sau sự cố, so sánh hiệu năng với NFS. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.50";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 50 · The Andrew File System (AFS)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 50 · Hệ thống tệp Andrew (AFS)</span>
+      <span class="en-only" lang="en">Chapter 50 · The Andrew File System (AFS)</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">AFS: muốn một máy chủ phục vụ thật nhiều máy khách, hãy bớt bắt nó trả lời</span>
+      <span class="easy-only">AFS: làm sao để một máy chủ lo được cho thật nhiều máy khách</span>
+      <span class="en-only" lang="en">AFS: to let one server serve many clients, stop making it answer so often</span>
+    </h1>
+
+    <p class="standard-copy">Chương cuối của phần phân tán kể về <b>Andrew File System</b>, ra đời ở Đại học Carnegie-Mellon vào thập niên 1980 dưới sự dẫn dắt của giáo sư M. Satyanarayanan. Mục tiêu của dự án rất đơn giản: <b>khả năng mở rộng</b> (<span lang="en">scale</span>), tức là thiết kế sao cho một máy chủ phục vụ được càng nhiều máy khách càng tốt.<span class="cite"><a href="#ref-1">1</a></span> Hai tác giả cho rằng yếu tố quyết định là <i>giao thức</i> giữa máy khách và máy chủ. Với NFS, máy khách phải định kỳ hỏi máy chủ xem bản cache còn mới không, và mỗi câu hỏi tiêu tốn CPU lẫn băng thông của máy chủ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy hình dung một thủ thư phải phục vụ cả trăm độc giả. Nếu mỗi độc giả cứ vài phút lại chạy lên hỏi "cuốn sách tôi đang đọc có bản mới chưa?", thủ thư sẽ chẳng làm được việc gì khác. AFS đổi cách chơi: thủ thư hứa "khi nào có bản mới, tôi sẽ báo bạn", thế là độc giả cứ yên tâm đọc. <b>Nhớ nhé: AFS mở rộng được vì nó bớt số lần máy khách phải làm phiền máy chủ.</b></p>
+    <p class="en-only" lang="en">The final chapter of the distribution part tells the story of the <b>Andrew File System</b>, born at Carnegie-Mellon University in the 1980s under Professor M. Satyanarayanan. The project's goal was simple: <b>scale</b>, that is, design a distributed file system so that one server can support as many clients as possible.<span class="cite"><a href="#ref-1">1</a></span> The authors argue the decisive factor is the client/server <i>protocol</i>. In NFS, clients must periodically check with the server whether cached contents changed, and each check consumes server CPU and network bandwidth.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Về phiên bản: trang này đọc theo bản v1.00 (2018) của sách. Bản PDF từng chương hiện trên trang tác giả mang nhãn v1.10. So từng chữ hai bản, nội dung chương gần như trùng khớp: bản mới chỉ sửa vài lỗi chính tả ("OK to used" thành "OK to use", "more scalable that" thành "more scalable than"), đổi chữ "establish callback" thành "setup callback" và "content and FID" thành "content/FID" trong Hình 50.2, và cập nhật dòng bản quyền 2008–18 thành 2008–23.<span class="cite"><a href="#ref-1">1</a></span> Không có con số hay lập luận nào thay đổi.</span><span class="en-only" lang="en">On versions: this page follows the book's v1.00 (2018). The per-chapter PDF now on the authors' site is labelled v1.10. A word-by-word comparison shows the chapter is nearly identical: the newer copy only fixes a few typos ("OK to used" becomes "OK to use", "more scalable that" becomes "more scalable than"), changes "establish callback" to "setup callback" and "content and FID" to "content/FID" in Figure 50.2, and updates the copyright line from 2008–18 to 2008–23.<span class="cite"><a href="#ref-1">1</a></span> No figure or argument changes.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> bằng <b>cache nguyên tệp</b> trên đĩa cục bộ của máy khách và <b>callback</b> (máy chủ hứa sẽ báo khi tệp đổi), AFS giảm tối đa số lần tương tác với máy chủ. Nhờ vậy mỗi máy chủ phục vụ được nhiều máy khách hơn, và mô hình nhất quán trở nên dễ hiểu: mở tệp thì thường nhận được bản nhất quán mới nhất. Cái giá phải trả là trạng thái ở máy chủ, khiến việc phục hồi sau sự cố phức tạp hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> AFS chép cả tệp về máy bạn, rồi để máy chủ tự báo khi tệp có thay đổi. Máy chủ đỡ mệt nên lo được nhiều người hơn, còn bạn đọc ghi nhanh như trên máy mình. Đổi lại, máy chủ phải nhớ ai đang giữ tệp nào, và khi nó "ngất" thì mọi người phải kiểm tra lại. <b>Nhớ nhé: chép cả tệp, chờ được báo, và chấp nhận phải nhớ nhiều hơn.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> through <b>whole-file caching</b> on the client's local disk and <b>callbacks</b> (the server promises to say when a file changes), AFS minimizes server interactions. Each server can therefore support more clients, and the consistency model becomes easy to grasp: on open, a client generally gets the latest consistent copy. The price is server state, which makes crash recovery more involved.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: AFS ở trung tâm, xoay quanh ba ý: cache nguyên tệp trên đĩa máy khách, callback từ máy chủ thay cho việc hỏi liên tục, và định danh tệp FID thay cho đường dẫn đầy đủ. Diagram: AFS at the centre, surrounded by three ideas: whole-file caching on the client disk, server callbacks instead of constant polling, and file identifiers (FIDs) instead of full pathnames.">
+    <div class="core">
+      <b>AFS · scale</b>
+      <small class="standard-copy">Giảm tối đa tương tác với máy chủ để một máy chủ phục vụ nhiều máy khách</small>
+      <small class="easy-only">Bớt làm phiền máy chủ để nó lo được cho nhiều người</small>
+      <small class="en-only" lang="en">Minimize server interactions so one server serves many clients</small>
+    </div>
+
+    <div class="node">
+      <b>whole-file caching</b>
+      <small class="standard-copy">open() tải cả tệp về đĩa cục bộ; read/write chạy tại chỗ; close() đẩy bản sửa lên</small>
+      <small class="easy-only">Mở là chép cả tệp về máy, đóng là gửi lại nếu có sửa</small>
+      <small class="en-only" lang="en">open() fetches the whole file to local disk; reads/writes stay local; close() flushes changes</small>
+    </div>
+
+    <div class="node">
+      <b>callback</b>
+      <small class="standard-copy">Máy chủ hứa sẽ báo khi tệp đang được cache bị sửa: ngắt thay cho hỏi vòng</small>
+      <small class="easy-only">Máy chủ hứa "có gì mới tôi báo", nên bạn không phải hỏi</small>
+      <small class="en-only" lang="en">The server promises to report when a cached file changes: interrupts instead of polling</small>
+    </div>
+
+    <div class="node">
+      <b>FID</b>
+      <small class="standard-copy">Volume + số tệp + "uniquifier"; máy khách tự đi đường dẫn từng bước</small>
+      <small class="easy-only">Mỗi tệp có một mã số, máy chủ không phải dò đường nữa</small>
+      <small class="en-only" lang="en">Volume + file number + "uniquifier"; the client walks the path itself</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#afs-phien-ban-1">
+    <span>01</span>
+    <b class="standard-copy">AFSv1: cache nguyên tệp, và hai nút thắt đo được</b>
+    <b class="easy-only">Phiên bản đầu: chép cả tệp, nhưng máy chủ quá tải</b>
+    <b class="en-only" lang="en">AFSv1: whole-file caching, and two measured bottlenecks</b>
+  </a>
+  <a href="#afs-callback">
+    <span>02</span>
+    <b class="standard-copy">AFSv2: callback, FID và mô hình nhất quán</b>
+    <b class="easy-only">Phiên bản hai: máy chủ hứa sẽ báo tin</b>
+    <b class="en-only" lang="en">AFSv2: callbacks, FIDs, and the consistency model</b>
+  </a>
+  <a href="#afs-cai-gia">
+    <span>03</span>
+    <b class="standard-copy">Cái giá và thành quả: phục hồi sau sự cố, hiệu năng so với NFS</b>
+    <b class="easy-only">Được gì, mất gì so với NFS</b>
+    <b class="en-only" lang="en">Costs and payoffs: crash recovery, performance versus NFS</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="afs-phien-ban-1" aria-labelledby="afs-phien-ban-1-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="afs-phien-ban-1-title">
+      <span class="standard-copy">AFSv1: ý tưởng nền đúng, nhưng máy chủ vẫn nghẹt</span>
+      <span class="easy-only">Phiên bản đầu: ý hay, nhưng máy chủ vẫn quá bận</span>
+      <span class="en-only" lang="en">AFSv1: the right foundation, yet the server still choked</span>
+    </h2>
+    <p class="standard-copy">Sách bàn hai phiên bản AFS. Phiên bản đầu, sách gọi là AFSv1 (hệ thống gốc thật ra mang tên <span lang="en">ITC distributed file system</span>), đã có phần lớn thiết kế cơ bản nhưng không mở rộng được như mong muốn. Điều đó dẫn tới một lần thiết kế lại, cho ra giao thức cuối cùng mà sách gọi là AFSv2, hay đơn giản là AFS.<span class="cite"><a href="#ref-1">1</a></span> Muốn hiểu AFSv2 vì sao như vậy, phải xem AFSv1 hỏng ở đâu.</p>
+    <p class="easy-only">Giống như làm bánh lần đầu: công thức gần đúng, nhưng lò quá nhỏ nên mỗi mẻ chỉ được vài cái. Người ta đo xem chậm ở khâu nào rồi mới sửa. AFS cũng có "lần làm đầu" như vậy trước khi có bản tốt. <b>Nhớ nhé: AFSv2 ra đời từ những chỗ hỏng đã đo được của AFSv1.</b></p>
+    <p class="en-only" lang="en">The book covers two versions of AFS. The first, which it calls AFSv1 (the original system was actually named the ITC distributed file system), had much of the basic design in place but did not scale as desired. That led to a redesign and the final protocol, which the book calls AFSv2, or just AFS.<span class="cite"><a href="#ref-1">1</a></span> To understand why AFSv2 looks the way it does, you have to see where AFSv1 broke.</p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Cache nguyên tệp</b> (<span lang="en">whole-file caching</span>) là nguyên tắc chung của mọi phiên bản AFS: khi <code>open()</code>, toàn bộ tệp được tải từ máy chủ về và lưu thành một tệp trên <i>đĩa cục bộ</i> của máy khách; các lệnh <code>read()</code> và <code>write()</code> sau đó chuyển sang hệ thống tệp cục bộ, không cần mạng; khi <code>close()</code>, nếu tệp đã bị sửa thì cả tệp được đẩy về máy chủ.<span class="cite"><a href="#ref-1">1</a></span> Phần mã phía máy khách được gọi là <b>Venus</b>, nhóm máy chủ tệp là <b>Vice</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mượn sách ở thư viện về nhà: bạn mang cả cuốn về, đọc và ghi chú thoải mái ở nhà, không phải chạy lên thư viện mỗi trang. Khi trả, nếu có sửa, bạn nộp lại cả cuốn. <b>Nhớ nhé: mở là chép cả tệp về, đóng là gửi cả tệp lên.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Whole-file caching</b> is the basic tenet of every AFS version: on <code>open()</code>, the entire file is fetched from the server and stored as a file on the client's <i>local disk</i>; subsequent <code>read()</code> and <code>write()</code> calls are redirected to the local file system with no network traffic; on <code>close()</code>, if the file was modified, the whole file is flushed back to the server.<span class="cite"><a href="#ref-1">1</a></span> The client-side code is called <b>Venus</b>; the group of file servers is called <b>Vice</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">open() → Fetch(đường dẫn đầy đủ)<br>&nbsp;&nbsp;&nbsp;↓ cả tệp về đĩa cục bộ<br>read()/write() → tại chỗ<br>close() → Store (nếu có sửa)<br>mở lại → TestAuth: "đổi chưa?"<br>&nbsp;&nbsp;&nbsp;↓ đo đạc<br>⇒ nghẽn: dò đường + quá nhiều TestAuth</p>
+      <p class="easy-only">mượn cả cuốn<br>&nbsp;&nbsp;→ đọc ở nhà<br>&nbsp;&nbsp;→ trả cả cuốn<br>&nbsp;&nbsp;→ lần sau: hỏi "có bản mới chưa?"<br>&nbsp;&nbsp;→ hỏi nhiều quá, thủ thư mệt</p>
+      <p class="en-only" lang="en">open() → Fetch(full pathname)<br>&nbsp;&nbsp;&nbsp;↓ whole file to local disk<br>read()/write() → local<br>close() → Store (if modified)<br>re-open → TestAuth: "changed?"<br>&nbsp;&nbsp;&nbsp;↓ measurement<br>⇒ bottlenecks: path walks + too many TestAuths</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">whole-file caching</span>
+      <h3>
+        <span class="standard-copy">Cache nguyên tệp — tệp, không phải khối; đĩa, không phải RAM</span>
+        <span class="easy-only">Chép cả tệp về đĩa của mình</span>
+        <span class="en-only" lang="en">Whole-file caching — files, not blocks; disk, not memory</span>
+      </h3>
+      <p class="standard-copy">Sách nhấn mạnh hai điểm tương phản với NFS: NFS cache theo <i>khối</i> (chứ không phải cả tệp, dù về lý thuyết có thể cache mọi khối của một tệp) và cache trong <i>bộ nhớ</i> máy khách (chứ không phải đĩa cục bộ).<span class="cite"><a href="#ref-1">1</a></span> Vì <code>read()</code> và <code>write()</code> của AFS hoạt động y như trên hệ thống tệp cục bộ, các khối đã truy cập cũng có thể nằm trong bộ nhớ máy khách; nghĩa là AFS dùng cả RAM để cache những khối nó đã có trên đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">NFS giống như photo từng trang sách khi cần và để trên bàn (bàn nhỏ, đầy là phải bỏ bớt). AFS mang cả cuốn về cất trong tủ (tủ to hơn bàn nhiều), và trang nào đang đọc thì vẫn bày trên bàn cho tiện. <b>Nhớ nhé: AFS cache cả tệp trên đĩa, NFS cache từng khối trong bộ nhớ.</b></p>
+      <p class="en-only" lang="en">The book stresses two contrasts with NFS: NFS caches <i>blocks</i> (not whole files, although it could of course cache every block of a file) and does so in client <i>memory</i> (not local disk).<span class="cite"><a href="#ref-1">1</a></span> Because AFS <code>read()</code> and <code>write()</code> behave just like calls to a local file system, accessed blocks may also be cached in client memory; that is, AFS also uses RAM to cache blocks it holds on local disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ý tưởng "tải về, sửa tại chỗ, đẩy lên khi xong" gợi nhớ cách nhiều thư mục đồng bộ trên máy tính để bàn hoạt động ngày nay (đây là liên hệ của trang này, không phải của sách).</span>
+        <span class="easy-only">Khi bạn tải tài liệu về máy, sửa xong rồi mới gửi lại cho bạn bè.</span>
+        <span class="en-only" lang="en">The "download, edit locally, upload when done" pattern recalls how many desktop sync folders behave today (this page's analogy, not the book's).</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">Fetch · Store · TestAuth</span>
+      <h3>
+        <span class="standard-copy">Giao thức AFSv1 — đường dẫn đầy đủ và câu hỏi "đổi chưa?"</span>
+        <span class="easy-only">Phiên bản đầu: gửi cả địa chỉ, và hay hỏi "có gì mới chưa?"</span>
+        <span class="en-only" lang="en">The AFSv1 protocol — full pathnames and the "changed yet?" question</span>
+      </h3>
+      <p class="standard-copy">Hình 50.1 liệt kê các thông điệp chính: <span lang="en">TestAuth</span> (kiểm tra tệp đã đổi chưa), <span lang="en">GetFileStat</span>, <span lang="en">Fetch</span>, <span lang="en">Store</span>, <span lang="en">SetFileStat</span>, <span lang="en">ListDir</span>.<span class="cite"><a href="#ref-1">1</a></span> Khi mở tệp lần đầu, Venus gửi <span lang="en">Fetch</span> kèm <i>toàn bộ</i> đường dẫn (ví dụ <code>/home/remzi/notes.txt</code>); máy chủ tự dò đường, tìm tệp và gửi cả tệp về. Lần mở sau, máy khách gửi <span lang="en">TestAuth</span> hỏi tệp có đổi không; nếu không, dùng bản cache. Phiên bản này chỉ cache nội dung tệp; thư mục chỉ nằm trên máy chủ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi lần mượn sách, bạn đưa thủ thư cả địa chỉ dài "tầng 3, dãy B, kệ 7, ngăn 2". Thủ thư phải tự đi bộ tới đó. Lần sau, bạn lại hỏi "cuốn này có bản mới chưa?" dù hầu như lúc nào câu trả lời cũng là "chưa". <b>Nhớ nhé: AFSv1 bắt máy chủ vừa dò đường vừa trả lời quá nhiều câu hỏi.</b></p>
+      <p class="en-only" lang="en">Figure 50.1 lists the main messages: TestAuth (test whether a file has changed), GetFileStat, Fetch, Store, SetFileStat, ListDir.<span class="cite"><a href="#ref-1">1</a></span> On first open, Venus sends a Fetch carrying the <i>entire</i> pathname (e.g. <code>/home/remzi/notes.txt</code>); the server walks the path, finds the file, and ships it all back. On a later open, the client sends TestAuth to ask whether the file changed; if not, it uses the cached copy. This version cached only file contents; directories were kept only at the server.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách ví <span lang="en">TestAuth</span> của AFSv1 với "sự dư thừa" các thông điệp <span lang="en">GETATTR</span> của NFS ở chương trước: cùng một kiểu hỏi đi hỏi lại.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như đứa trẻ trên xe hỏi "tới chưa?" mỗi phút một lần.</span>
+        <span class="en-only" lang="en">The book likens AFSv1's TestAuth to NFS's "overabundance" of GETATTR messages from the previous chapter: the same ask-again-and-again pattern.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">measure then build</span>
+      <h3>
+        <span class="standard-copy">Đo rồi mới xây — hai vấn đề AFSv1 mà phép đo phơi ra</span>
+        <span class="easy-only">Đo trước, sửa sau</span>
+        <span class="en-only" lang="en">Measure then build — the two AFSv1 problems that measurement exposed</span>
+      </h3>
+      <p class="standard-copy">Các nhà thiết kế AFS dành nhiều thời gian đo nguyên mẫu và thấy hai vấn đề chính. Một, <b>chi phí dò đường dẫn quá cao</b>: với mỗi <span lang="en">Fetch</span>/<span lang="en">Store</span>, máy chủ phải đi từ thư mục gốc xuống từng cấp, và với nhiều máy khách cùng lúc, CPU máy chủ tốn phần lớn thời gian chỉ để đi dọc thư mục. Hai, <b>quá nhiều thông điệp <span lang="en">TestAuth</span></b>, mà phần lớn câu trả lời là "tệp chưa đổi".<span class="cite"><a href="#ref-1">1</a></span> Kết quả: CPU máy chủ thành nút cổ chai, mỗi máy chủ chỉ phục vụ được 20 máy khách trước khi quá tải.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trước khi sửa nhà, bạn đo xem chỗ nào dột thật, thay vì đoán. Đội AFS cũng vậy: đo xong mới biết máy chủ mệt vì hai việc, đi dò đường và trả lời câu "có gì mới chưa?". Mỗi máy chủ chỉ lo được khoảng 20 người. <b>Nhớ nhé: có số liệu thì mới biết sửa đúng chỗ.</b></p>
+      <p class="en-only" lang="en">The AFS designers spent a great deal of time measuring their prototype and found two main problems. First, <b>path-traversal costs were too high</b>: for each Fetch/Store the server walked down from the root, level by level, and with many clients at once the server CPU spent much of its time just walking directory paths. Second, <b>too many TestAuth messages</b>, most of them answered "the file hasn't changed".<span class="cite"><a href="#ref-1">1</a></span> The result: server CPU became the bottleneck, and each server could service only 20 clients before overloading.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mục "Mẹo" mà sách gọi là <b>định luật Patterson</b>: hãy đo một hệ thống và chứng minh vấn đề trước khi xây hệ mới để sửa nó, theo lời khuyên của David Patterson.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mỗi khi ai đó dùng số liệu, chứ không phải cảm giác, để chọn chỗ cần sửa.</span>
+        <span class="en-only" lang="en">In the Tip the book calls <b>Patterson's Law</b>: measure a system and demonstrate a problem before building a new one to fix it, as advised by David Patterson.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hai vấn đề sách gác lại</span><span class="en-only" lang="en">Two problems the book sets aside</span></h4>
+          <p><span class="vi-only">AFSv1 còn hai vấn đề nữa: tải không cân bằng giữa các máy chủ, và mỗi máy khách có một tiến trình riêng ở máy chủ, gây chi phí chuyển ngữ cảnh. Vấn đề đầu được giải bằng <b>volume</b>, đơn vị mà quản trị viên có thể di chuyển giữa các máy chủ để cân tải; vấn đề sau được giải trong AFSv2 bằng cách dùng luồng thay cho tiến trình. Sách chỉ tập trung vào hai vấn đề giao thức chính.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc gọi các luồng ấy là <span lang="en">Lightweight Processes</span> (LWP) chạy trong một tiến trình.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">AFSv1 had two more problems: load was not balanced across servers, and the server used a distinct process per client, inducing context switches and other overheads. The first was solved with <b>volumes</b>, which an administrator can move across servers to balance load; the second was solved in AFSv2 by building the server with threads instead of processes. The book focuses only on the two main protocol problems.<span class="cite"><a href="#ref-1">1</a></span> The original paper calls those threads Lightweight Processes (LWPs) within one process.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Con số 20 và mục tiêu 50</span><span class="en-only" lang="en">The 20 and the target of 50</span></h4>
+          <p><span class="vi-only">Con số "20 máy khách mỗi máy chủ" là cách sách tóm tắt giới hạn của nguyên mẫu.<span class="cite"><a href="#ref-1">1</a></span> Bài báo của Howard và cộng sự đặt mục tiêu thiết kế lại là hỗ trợ <i>ít nhất</i> 50 máy khách mỗi máy chủ, và cho biết hệ thống hướng tới quy mô hơn 5000 máy trạm ở Carnegie Mellon.<span class="cite"><a href="#ref-2">2</a></span> Trang này giữ con số của sách trong phần chính và chỉ dùng bài báo để bổ sung bối cảnh.</span><span class="en-only" lang="en">"20 clients per server" is the book's summary of the prototype's limit.<span class="cite"><a href="#ref-1">1</a></span> The paper by Howard et al. states the redesign's goal as supporting <i>at least</i> 50 clients per server, and says the system was meant to eventually span more than 5000 workstations at Carnegie Mellon.<span class="cite"><a href="#ref-2">2</a></span> This page keeps the book's figure in the main text and uses the paper only for context.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Vấn đề được gói lại thành "điểm mấu chốt" (<span lang="en">the crux</span>) của chương: thiết kế lại giao thức thế nào để giảm số lần tương tác với máy chủ, tức là giảm số <span lang="en">TestAuth</span>, và làm cho những tương tác còn lại hiệu quả hơn?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Câu hỏi lớn bây giờ là: làm sao để máy khách ít hỏi hơn, và mỗi lần hỏi thì máy chủ làm ít việc hơn? <b>Nhớ nhé: AFSv2 trả lời đúng hai câu hỏi đó.</b></p>
+    <p class="en-only" lang="en">The problem is packaged as the chapter's crux: how should the protocol be redesigned to minimize the number of server interactions, that is, reduce TestAuth messages, and to make the remaining interactions efficient?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="afs-callback" aria-labelledby="afs-callback-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="afs-callback-title">
+      <span class="standard-copy">AFSv2: thêm trạng thái ở máy chủ để máy khách khỏi phải hỏi</span>
+      <span class="easy-only">Phiên bản hai: máy chủ ghi nhớ và tự báo tin</span>
+      <span class="en-only" lang="en">AFSv2: add server state so clients need not ask</span>
+    </h2>
+    <p class="standard-copy">AFSv2 trả lời điểm mấu chốt bằng hai công cụ: <b>callback</b> để cắt bớt số câu hỏi, và <b>FID</b> để máy chủ không phải dò đường dẫn. Hệ quả kéo theo là một mô hình nhất quán đơn giản, dễ mô tả, khác hẳn NFS vốn phụ thuộc vào các tham số thời gian chờ của cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thủ thư mới làm hai việc: ghi sổ "ai đang mượn cuốn nào" để báo khi có bản mới, và dán mã số lên mỗi cuốn để khỏi phải đi tìm theo địa chỉ dài. <b>Nhớ nhé: callback bớt câu hỏi, FID bớt việc dò đường.</b></p>
+    <p class="en-only" lang="en">AFSv2 answers the crux with two tools: <b>callbacks</b> to cut the number of questions, and <b>FIDs</b> so the server no longer walks pathnames. A simple, easily described consistency model follows, quite unlike NFS, whose behaviour depends on client cache timeout settings.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Callback</b> là một lời hứa của máy chủ với máy khách: máy chủ sẽ báo cho máy khách khi một tệp mà máy khách đang cache bị sửa. Có trạng thái này, máy khách coi tệp là hợp lệ cho tới khi được báo khác. Sách chỉ ra sự tương đồng với <b>hỏi vòng</b> (<span lang="en">polling</span>) so với <b>ngắt</b> (<span lang="en">interrupts</span>).<span class="cite"><a href="#ref-1">1</a></span> <b>FID</b> (<span lang="en">file identifier</span>), tương tự <span lang="en">file handle</span> của NFS, gồm định danh volume, định danh tệp và một "<span lang="en">uniquifier</span>" để có thể tái sử dụng hai số kia khi tệp bị xoá.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thay vì bạn gọi điện hỏi tiệm "đồ của tôi xong chưa?" mỗi giờ, tiệm hứa "xong tôi gọi". Đó là callback. Còn FID giống mã vạch trên mỗi cuốn sách: quét là ra ngay, không phải đọc địa chỉ kệ. <b>Nhớ nhé: callback là "tôi sẽ báo bạn", FID là "mã số của tệp".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>callback</b> is a promise from the server to the client that the server will inform the client when a file the client is caching has been modified. With this state, the client assumes the file is valid until told otherwise. The book points out the analogy to <b>polling</b> versus <b>interrupts</b>.<span class="cite"><a href="#ref-1">1</a></span> An <b>FID</b> (file identifier), similar to the NFS file handle, consists of a volume identifier, a file identifier, and a "uniquifier" that enables reuse of the volume and file IDs when a file is deleted.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">mỗi Fetch (thư mục/tệp)<br>&nbsp;&nbsp;&nbsp;→ lập callback<br>truy cập sau: callback còn hợp lệ?<br>&nbsp;&nbsp;&nbsp;có → dùng bản cục bộ, 0 thông điệp<br>&nbsp;&nbsp;&nbsp;không → Fetch lại<br>close() bản đã sửa → Store<br>&nbsp;&nbsp;&nbsp;→ máy chủ "phá" callback của người khác</p>
+      <p class="easy-only">mượn sách → thủ thư ghi sổ<br>&nbsp;&nbsp;→ chưa được báo: cứ đọc<br>&nbsp;&nbsp;→ có người trả bản mới<br>&nbsp;&nbsp;→ thủ thư báo mọi người</p>
+      <p class="en-only" lang="en">each Fetch (dir/file)<br>&nbsp;&nbsp;&nbsp;→ establish callback<br>later access: callback valid?<br>&nbsp;&nbsp;&nbsp;yes → use local copy, 0 messages<br>&nbsp;&nbsp;&nbsp;no → Fetch again<br>close() of a modified file → Store<br>&nbsp;&nbsp;&nbsp;→ server "breaks" others' callbacks</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">callback</span>
+      <h3>
+        <span class="standard-copy">Callback — từ "hỏi vòng" sang "ngắt"</span>
+        <span class="easy-only">Callback: "xong tôi gọi bạn"</span>
+        <span class="en-only" lang="en">Callback — from polling to interrupts</span>
+      </h3>
+      <p class="standard-copy">Điểm khác then chốt so với NFS: mỗi lần tải một thư mục hay một tệp, máy khách AFS lập một callback với máy chủ. Lần truy cập đầu tới <code>/home/remzi/notes.txt</code> sinh ra nhiều thông điệp, nhưng nó cũng lập callback cho mọi thư mục trên đường đi lẫn chính tệp, nên các lần truy cập sau hoàn toàn cục bộ, không cần máy chủ. Trong trường hợp phổ biến là tệp đã có trong cache, AFS hành xử gần như hệt một hệ thống tệp trên đĩa cục bộ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Lần đầu đi thư viện, bạn phải hỏi đường qua từng tầng, từng dãy. Nhưng thủ thư ghi sổ cho bạn ở mọi chặng, nên lần sau bạn cứ thế đọc ở nhà, không phải hỏi ai, cho tới khi có người báo "đã có bản mới". <b>Nhớ nhé: lần đầu tốn công, các lần sau nhanh như trên máy mình.</b></p>
+      <p class="en-only" lang="en">The key difference from NFS: with each fetch of a directory or file, the AFS client establishes a callback with the server. The first access to <code>/home/remzi/notes.txt</code> generates many messages, but it also sets up callbacks for every directory on the way and for the file, so later accesses are entirely local with no server interaction. In the common case of a cached file, AFS behaves nearly identically to a local disk-based file system.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách tự gợi ra phép so sánh với hỏi vòng và ngắt.<span class="cite"><a href="#ref-1">1</a></span> Đối lập ấy quen thuộc từ chương thiết bị I/O (Chương 36): CPU hỏi vòng thiết bị hay để thiết bị phát ngắt. Callback là "ngắt" ở tầng hệ thống tệp phân tán.</span>
+        <span class="easy-only">Khi app giao hàng tự báo "đơn của bạn đã tới" thay vì bạn phải mở app kiểm tra liên tục.</span>
+        <span class="en-only" lang="en">The book itself draws the analogy to polling versus interrupts.<span class="cite"><a href="#ref-1">1</a></span> The contrast is familiar from the I/O-devices chapter (Chapter 36): the CPU polls a device or lets it raise an interrupt. A callback is the "interrupt" of the distributed file system.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hình 50.2: đọc một tệp, từng bước</span><span class="en-only" lang="en">Figure 50.2: reading a file, step by step</span></h4>
+          <p><span class="vi-only">Giả sử <code>home</code> là thư mục AFS được gắn vào <code>/</code> cục bộ. Máy khách lần lượt gửi Fetch(FID của <code>home</code>, "remzi"), ghi <code>remzi</code> vào cache đĩa và ghi nhận callback; rồi Fetch(FID của <code>remzi</code>, "notes.txt"), cache tệp, ghi nhận callback, mở bản cục bộ và trả về bộ mô tả tệp. Ở lần <code>open()</code> sau, với mỗi thư mục trên đường đi, nếu callback còn hợp lệ thì tra cứu cục bộ, không thì Fetch lại; tệp cũng vậy.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Suppose <code>home</code> is the AFS directory mounted onto the local <code>/</code>. The client sends Fetch(home's FID, "remzi"), writes <code>remzi</code> to the local-disk cache and records the callback; then Fetch(remzi's FID, "notes.txt"), caches the file, records the callback, opens the local copy and returns a file descriptor. On a later <code>open()</code>, for each directory on the path, if its callback is valid the lookup is local, otherwise it is fetched again; the same goes for the file.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá của callback, theo bài báo gốc</span><span class="en-only" lang="en">The cost of callbacks, per the original paper</span></h4>
+          <p><span class="vi-only">Howard và cộng sự viết rằng callback giảm mạnh số yêu cầu kiểm tra cache, nhưng làm hệ thống phức tạp hơn vì cả máy chủ lẫn Venus giờ phải giữ thông tin trạng thái callback, và có nguy cơ không nhất quán nếu trạng thái đó lệch nhau; dù vậy họ vẫn tin callback là quan trọng.<span class="cite"><a href="#ref-2">2</a></span> Đây cũng chính là cái giá mà sách nói tới ở phần phục hồi sau sự cố.</span><span class="en-only" lang="en">Howard et al. write that callbacks dramatically reduce cache validation requests but complicate the system, since both the server and Venus now maintain callback state, with a potential for inconsistency if that state diverges; they nonetheless remain convinced of callbacks' importance.<span class="cite"><a href="#ref-2">2</a></span> This is the same price the book returns to under crash recovery.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">file identifier (FID)</span>
+      <h3>
+        <span class="standard-copy">FID — máy khách tự đi đường, máy chủ chỉ tra số</span>
+        <span class="easy-only">FID: mỗi tệp một mã số</span>
+        <span class="en-only" lang="en">FID — the client walks the path, the server just looks up a number</span>
+      </h3>
+      <p class="standard-copy">Thay vì gửi cả đường dẫn để máy chủ tự dò, máy khách AFSv2 tự đi đường dẫn từng thành phần một, mỗi lần gửi FID của thư mục cha cùng tên thành phần kế tiếp, và cache kết quả lại. Nhờ vậy việc dò đường chuyển từ máy chủ sang máy khách, và vì kết quả được cache nên tải máy chủ có thể giảm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trước đây bạn đọc cho thủ thư cả địa chỉ dài rồi chờ họ đi tìm. Giờ bạn tự đi tới từng kệ, chỉ hỏi thủ thư "trong ngăn mã số 12, cuốn tên X có mã gì?". Đi một lần rồi nhớ luôn. <b>Nhớ nhé: FID đưa việc dò đường từ máy chủ sang máy khách.</b></p>
+      <p class="en-only" lang="en">Instead of sending the whole pathname for the server to walk, the AFSv2 client walks the path itself one component at a time, each time sending the parent directory's FID plus the next component name, and caches the results. Path walking thus moves from server to client, and because results are cached, server load can drop.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách tự so FID với <span lang="en">file handle</span> của NFS: cả hai đều là cách gọi tên tệp bằng một định danh thay vì bằng đường dẫn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như số căn cước: gọi theo số thì không nhầm người, dù người đó chuyển nhà.</span>
+        <span class="en-only" lang="en">The book itself compares the FID to the NFS file handle: both name a file by an identifier rather than by a path.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">FID trong bài báo gốc</span><span class="en-only" lang="en">The FID in the original paper</span></h4>
+          <p><span class="vi-only">Bài báo mô tả FID dài 96 bit với ba thành phần 32 bit: số volume, số <span lang="en">vnode</span> và <span lang="en">uniquifier</span>; FID không chứa thông tin vị trí, nên có thể chuyển volume giữa các máy chủ mà không đổi tên tệp.<span class="cite"><a href="#ref-2">2</a></span> Sách gọi thành phần giữa là "định danh tệp"; bài báo gọi là "vnode number". Hai cách gọi chỉ cùng một thứ.</span><span class="en-only" lang="en">The paper describes a 96-bit FID with three 32-bit components: a volume number, a vnode number, and a uniquifier; the FID carries no location information, so volumes can move between servers without renaming files.<span class="cite"><a href="#ref-2">2</a></span> The book calls the middle part a "file identifier"; the paper calls it a "vnode number". Both name the same thing.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao "uniquifier" cần thiết</span><span class="en-only" lang="en">Why the uniquifier is needed</span></h4>
+          <p><span class="vi-only">Theo sách, <span lang="en">uniquifier</span> cho phép tái sử dụng số volume và số tệp sau khi tệp bị xoá.<span class="cite"><a href="#ref-1">1</a></span> Diễn giải của trang này: nếu không có nó, một máy khách còn giữ FID cũ có thể vô tình trỏ tới một tệp mới tình cờ được cấp lại đúng số ấy.</span><span class="en-only" lang="en">Per the book, the uniquifier lets volume and file IDs be reused after a file is deleted.<span class="cite"><a href="#ref-1">1</a></span> This page's reading: without it, a client still holding an old FID could accidentally reach a new file that happened to be given the same number.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">last writer (closer) wins</span>
+      <h3>
+        <span class="standard-copy">Nhất quán khi đóng tệp — và "người đóng cuối thắng"</span>
+        <span class="easy-only">Ai đóng tệp sau cùng thì bản của người đó được giữ</span>
+        <span class="en-only" lang="en">Consistency at close — and "the last closer wins"</span>
+      </h3>
+      <p class="standard-copy">Giữa các máy khác nhau, AFS làm cho bản cập nhật hiện ra ở máy chủ và vô hiệu hoá các bản cache <i>cùng lúc</i>: khi tệp được đóng. Lúc đó máy chủ "phá" callback của mọi máy khách đang giữ bản cache, nên lần mở sau ở các máy ấy phải tải lại bản mới.<span class="cite"><a href="#ref-1">1</a></span> Giữa các tiến trình <i>trên cùng một máy</i>, AFS có ngoại lệ: thay đổi hiện ra ngay cho tiến trình cục bộ khác, đúng ngữ nghĩa UNIX.<span class="cite"><a href="#ref-1">1</a></span> Khi hai máy cùng sửa một tệp, ai gọi <code>close()</code> sau cùng sẽ "thắng"; kết quả là một tệp do trọn vẹn một máy tạo ra, không phải hỗn hợp khối như có thể xảy ra với NFS.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai bạn cùng mượn một bản vẽ về nhà sửa. Bạn nào nộp lại sau cùng thì bản của bạn ấy được treo lên; bản kia bị thay. Nhưng ít ra bản treo lên là một bức hoàn chỉnh, không phải nửa này của bạn A ghép nửa kia của bạn B. <b>Nhớ nhé: với AFS, người đóng tệp cuối cùng thắng, và thắng trọn cả tệp.</b></p>
+      <p class="en-only" lang="en">Between different machines, AFS makes updates visible at the server and invalidates cached copies <i>at the same time</i>: when the updated file is closed. The server then "breaks" callbacks for every client holding a cached copy, so subsequent opens there must re-fetch the new version.<span class="cite"><a href="#ref-1">1</a></span> Between processes <i>on the same machine</i>, AFS makes an exception: writes are immediately visible to other local processes, following UNIX semantics.<span class="cite"><a href="#ref-1">1</a></span> When two machines modify a file at once, whoever calls <code>close()</code> last "wins"; the result is a file generated entirely by one client, not the block-level mix that can arise under NFS.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lấy ví dụ một ảnh JPEG bị hai máy khách sửa từng mảnh: hỗn hợp các lần ghi khó có thể còn là một tệp JPEG hợp lệ, và đó là lý do kết quả "trọn tệp" của AFS có giá trị.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hai người cùng sửa một tấm ảnh: thà giữ bản của một người còn hơn được một tấm ảnh vỡ.</span>
+        <span class="en-only" lang="en">The book's example is a JPEG modified in pieces by two clients: the mix of writes is unlikely to be a valid JPEG, which is why AFS's whole-file outcome matters.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc Hình 50.3</span><span class="en-only" lang="en">Reading Figure 50.3</span></h4>
+          <p><span class="vi-only">Dòng thời gian trong sách có hai tiến trình P1, P2 trên Client1, một tiến trình P3 trên Client2, và một tệp F. Khi P1 ghi B mà chưa đóng, P2 cùng máy đọc thấy B ngay, còn P3 ở máy kia vẫn đọc A "cho tới khi <code>close()</code> diễn ra". Ở cuối, P1 ghi D và P3 ghi C; P3 đóng trước nên máy chủ có C, rồi P1 đóng sau nên máy chủ có D: "người ghi cuối thắng", không may cho P3.<span class="cite"><a href="#ref-1">1</a></span> Sách gợi ý gọi đúng hơn là "<span lang="en">last closer wins</span>".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's timeline has two processes P1 and P2 on Client1, one process P3 on Client2, and a file F. When P1 writes B without closing, P2 on the same machine reads B at once, while P3 on the other machine still reads A "until close() has taken place". At the end, P1 writes D and P3 writes C; P3 closes first so the server holds C, then P1 closes so the server holds D: "the last writer wins", unfortunately for P3.<span class="cite"><a href="#ref-1">1</a></span> The book suggests it might better be called "last closer wins".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Nhất quán cache không phải thuốc tiên</span><span class="en-only" lang="en">Cache consistency is not a panacea</span></h4>
+          <p><span class="vi-only">Một mục "Bên lề" của sách cảnh báo: mức nhất quán nền này chủ yếu phục vụ việc dùng thông thường, như đăng nhập vào máy khác và thấy một phiên bản hợp lý của tệp mình. Ứng dụng thật sự quan tâm tới cập nhật đồng thời, chẳng hạn một kho mã nguồn nhiều người <span lang="en">check-in</span>, phải tự dùng khoá mức tệp hoặc cơ chế xử lý xung đột riêng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">An Aside in the book warns that this baseline consistency mainly serves casual use, such as logging into another client and finding a reasonable version of your files. Applications that truly care about concurrent updates, such as a code repository with many check-ins, must add explicit file-level locking or their own conflict handling.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Callback và cache nguyên tệp cho AFS một mô hình nhất quán dễ mô tả, nhưng chúng cũng biến máy chủ thành nơi <i>giữ trạng thái</i>: nó phải nhớ máy khách nào đang cache tệp nào. Trạng thái ấy là cái lợi khi mọi thứ chạy tốt, và là gánh nặng khi có máy sập.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thủ thư giờ phải giữ một cuốn sổ ghi "ai đang mượn gì". Sổ còn thì mọi việc trơn tru; lỡ mất sổ thì rắc rối to. <b>Nhớ nhé: nhớ nhiều thì nhanh, nhưng quên là phiền.</b></p>
+    <p class="en-only" lang="en">Callbacks and whole-file caching give AFS an easily described consistency model, but they also make the server a <i>stateful</i> party: it must remember which client caches which file. That state is a boon while things work and a burden when a machine crashes.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="afs-cai-gia" aria-labelledby="afs-cai-gia-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="afs-cai-gia-title">
+      <span class="standard-copy">Cái giá và thành quả: phục hồi khó hơn, mở rộng tốt hơn, và mọi thứ tuỳ tải công việc</span>
+      <span class="easy-only">Được gì, mất gì</span>
+      <span class="en-only" lang="en">Costs and payoffs: harder recovery, better scale, and everything depends on the workload</span>
+    </h2>
+    <p class="standard-copy">Phần cuối chương cân đo thiết kế AFS: phục hồi sau sự cố phức tạp hơn NFS; khả năng mở rộng tốt hơn nhiều; hiệu năng so với NFS lúc ngang, lúc hơn, lúc kém, tuỳ vào tải công việc; và một loạt cải tiến giúp AFS dễ dùng, dễ quản trị.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Không có thiết kế nào thắng ở mọi mặt. AFS giỏi khi bạn đọc cả tệp nhiều lần, nhưng vụng khi bạn chỉ cần một mẩu nhỏ trong tệp lớn. <b>Nhớ nhé: tốt hay dở còn tuỳ bạn dùng tệp thế nào.</b></p>
+    <p class="en-only" lang="en">The chapter's last part weighs the AFS design: crash recovery is more involved than with NFS; scalability is much better; performance versus NFS is sometimes equal, sometimes better, sometimes worse, depending on the workload; and a set of improvements makes AFS easier to use and manage.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Trong phân tích hiệu năng của sách, tệp nhỏ có N<sub>s</sub> khối, tệp vừa N<sub>m</sub> khối, tệp lớn N<sub>L</sub> khối; tệp nhỏ và vừa vừa bộ nhớ máy khách, tệp lớn vừa đĩa cục bộ nhưng không vừa bộ nhớ. Truy cập một khối qua mạng tốn L<sub>net</sub>, bộ nhớ cục bộ L<sub>mem</sub>, đĩa cục bộ L<sub>disk</sub>, với giả định L<sub>net</sub> &gt; L<sub>disk</sub> &gt; L<sub>mem</sub>. Lần truy cập đầu không trúng cache nào; các lần đọc lại trúng cache nếu cache đủ chỗ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Lấy đồ từ bàn (bộ nhớ) nhanh nhất, từ tủ (đĩa) chậm hơn, phải ra cửa hàng (mạng) là chậm nhất. Tệp nhỏ để vừa trên bàn; tệp lớn chỉ vừa trong tủ. <b>Nhớ nhé: bàn nhanh hơn tủ, tủ nhanh hơn ra cửa hàng.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> In the book's performance analysis, small files have N<sub>s</sub> blocks, medium files N<sub>m</sub>, large files N<sub>L</sub>; small and medium files fit in client memory, large files fit on local disk but not in memory. A network block access costs L<sub>net</sub>, local memory L<sub>mem</sub>, local disk L<sub>disk</sub>, assuming L<sub>net</sub> &gt; L<sub>disk</sub> &gt; L<sub>mem</sub>. First accesses hit no cache; re-reads hit if the relevant cache has capacity.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">tỷ lệ AFS / NFS (Hình 50.4):<br>đọc lần đầu, ghi tệp mới → 1<br>đọc lại tệp lớn → L<sub>disk</sub> / L<sub>net</sub> (AFS nhanh hơn)<br>ghi đè tuần tự tệp lớn → 2<br>đọc một mẩu trong tệp lớn → N<sub>L</sub><br>ghi một mẩu trong tệp lớn → 2 · N<sub>L</sub></p>
+      <p class="easy-only">đọc cả tệp → ngang nhau<br>đọc lại tệp to → AFS lấy từ tủ, nhanh hơn<br>ghi đè tệp to → AFS tốn gấp đôi<br>chỉ cần một mẩu → AFS vẫn chở cả tệp</p>
+      <p class="en-only" lang="en">AFS / NFS ratio (Figure 50.4):<br>first reads, new-file writes → 1<br>large-file re-read → L<sub>disk</sub> / L<sub>net</sub> (AFS faster)<br>large sequential overwrite → 2<br>single read in a large file → N<sub>L</sub><br>single write in a large file → 2 · N<sub>L</sub></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">crash recovery</span>
+      <h3>
+        <span class="standard-copy">Phục hồi sau sự cố — khi cuốn sổ callback biến mất</span>
+        <span class="easy-only">Máy chủ "ngất" thì sao?</span>
+        <span class="en-only" lang="en">Crash recovery — when the callback ledger vanishes</span>
+      </h3>
+      <p class="standard-copy">Khi một máy khách khởi động lại, nó có thể đã lỡ các thông điệp thu hồi callback; vì thế nó phải coi <i>toàn bộ</i> cache là đáng ngờ và, ở lần truy cập sau, hỏi máy chủ bằng <span lang="en">TestAuth</span> xem bản cache còn hợp lệ không.<span class="cite"><a href="#ref-1">1</a></span> Khi máy chủ sập thì còn nặng hơn: callback chỉ nằm trong bộ nhớ, nên khởi động lại xong máy chủ không biết máy khách nào giữ tệp nào. Mọi máy khách phải nhận ra máy chủ đã sập và coi cache là đáng ngờ, nếu không sẽ có nguy cơ đọc tệp cũ. Cách làm có thể là máy chủ gửi thông điệp "đừng tin cache!" tới từng máy khách, hoặc máy khách định kỳ gửi <span lang="en">heartbeat</span> để kiểm tra máy chủ còn sống.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu thủ thư bị mất cuốn sổ "ai đang mượn gì", thì không ai còn chắc sách mình đang giữ có phải bản mới nhất. Mọi người phải hỏi lại cho chắc trước khi đọc tiếp. <b>Nhớ nhé: máy chủ quên trạng thái thì mọi máy khách phải kiểm tra lại cache.</b></p>
+      <p class="en-only" lang="en">When a client reboots, it may have missed callback recall messages, so it must treat <i>all</i> its cache contents as suspect and, on the next access, ask the server via TestAuth whether its cached copy is still valid.<span class="cite"><a href="#ref-1">1</a></span> A server crash is worse: callbacks are kept in memory, so after a reboot the server has no idea which client holds which files. Every client must realize the server crashed and treat its cache as suspect, or risk reading a stale file. Options include the server sending a "don't trust your cache contents!" message to each client, or clients periodically checking that the server is alive with a heartbeat.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đối chiếu với chương NFS ngay trước: sách kết luận rằng với NFS, máy khách hầu như không nhận ra máy chủ vừa sập. Đó là cái giá của một mô hình cache dễ mở rộng và hợp lý hơn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như khi nhóm chat bị mất lịch sử: ai cũng phải hỏi lại "chốt kế hoạch là gì nhỉ?".</span>
+        <span class="en-only" lang="en">Contrast with the preceding NFS chapter: the book concludes that with NFS, clients hardly noticed a server crash. That is the cost of a more scalable and sensible caching model.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">AFS vs. NFS</span>
+      <h3>
+        <span class="standard-copy">Hiệu năng so với NFS — câu trả lời luôn là "tuỳ tải công việc"</span>
+        <span class="easy-only">AFS nhanh hơn hay chậm hơn NFS? Tuỳ!</span>
+        <span class="en-only" lang="en">Performance versus NFS — the answer is always "it depends on the workload"</span>
+      </h3>
+      <p class="standard-copy">Với giao thức mới, mỗi máy chủ AFSv2 phục vụ được khoảng 50 máy khách thay vì 20, và hiệu năng phía máy khách thường gần bằng cục bộ.<span class="cite"><a href="#ref-1">1</a></span> So với NFS (Hình 50.4): đọc lần đầu và ghi tệp mới thì ngang nhau, vì ghi ra đĩa cục bộ được cache trang của hệ điều hành che đi; <b>đọc lại tệp lớn</b> thì AFS nhanh hơn, vì NFS chỉ cache trong bộ nhớ nên phải tải lại cả tệp; <b>ghi đè tuần tự</b> thì AFS chậm hơn, vì phải tải bản cũ về trước rồi mới ghi đè; <b>đọc hay ghi một mẩu nhỏ trong tệp lớn</b> thì NFS hơn hẳn, vì AFS chở cả tệp đi và, nếu có sửa, chở cả tệp về.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn cần cả cuốn sách và đọc nhiều lần, mượn về nhà (AFS) là khôn. Nếu bạn chỉ cần tra một dòng trong cuốn từ điển dày, mượn cả cuốn về thì quá phí; chụp đúng trang đó (NFS) nhanh hơn nhiều. <b>Nhớ nhé: AFS hợp với "cả tệp", NFS hợp với "một mẩu".</b></p>
+      <p class="en-only" lang="en">With the new protocol, each AFSv2 server supported about 50 clients instead of 20, and client-side performance often came close to local.<span class="cite"><a href="#ref-1">1</a></span> Versus NFS (Figure 50.4): first reads and new-file writes are about equal, since local-disk writes are hidden by the OS page cache; a <b>large-file re-read</b> favours AFS, because NFS caches only in memory and must re-fetch the whole file; a <b>sequential overwrite</b> favours NFS, because AFS first fetches the old file only to overwrite it; and <b>a small read or write inside a large file</b> strongly favours NFS, because AFS ships the whole file in and, if modified, the whole file back.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mục "Bên lề" về tầm quan trọng của tải công việc: AFS giả định phần lớn tệp ít được chia sẻ và được đọc tuần tự trọn vẹn; một ứng dụng thỉnh thoảng nối vài dòng vào một tệp log lớn, hay cập nhật ngẫu nhiên trong cơ sở dữ liệu giao dịch, là những tải khó cho AFS.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một tệp nhật ký to mà mỗi lần chỉ thêm một dòng: AFS phải chở cả tệp qua lại.</span>
+        <span class="en-only" lang="en">The Aside on the importance of workload: AFS assumed most files are rarely shared and read sequentially in full; an application periodically appending to a large log, or random updates in a transaction database, are hard workloads for AFS.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao đọc lại tệp lớn là L<sub>disk</sub>/L<sub>net</sub></span><span class="en-only" lang="en">Why the large re-read ratio is L<sub>disk</sub>/L<sub>net</sub></span></h4>
+          <p><span class="vi-only">Tệp lớn không vừa bộ nhớ, nên NFS đọc lại phải đi qua mạng: N<sub>L</sub> · L<sub>net</sub>. AFS có bản trên đĩa cục bộ: N<sub>L</sub> · L<sub>disk</sub>. Tỷ lệ AFS/NFS là L<sub>disk</sub>/L<sub>net</sub>, nhỏ hơn 1 nếu mạng thật sự chậm hơn đĩa. Sách lưu ý thêm rằng NFS trong trường hợp này còn làm tăng tải máy chủ, tức ảnh hưởng tới khả năng mở rộng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">A large file does not fit in memory, so an NFS re-read goes over the network: N<sub>L</sub> · L<sub>net</sub>. AFS has a local-disk copy: N<sub>L</sub> · L<sub>disk</sub>. The AFS/NFS ratio is L<sub>disk</sub>/L<sub>net</sub>, below 1 if remote access is indeed slower than local disk. The book adds that NFS here also raises server load, which affects scale.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Các giả định ngầm của phép so sánh</span><span class="en-only" lang="en">The comparison's hidden assumptions</span></h4>
+          <p><span class="vi-only">Chú thích của sách nói rõ: ở trường hợp ghi đè, giả định các lần ghi NFS có kích thước và căn lề đúng bằng khối (nếu không, NFS cũng phải đọc khối trước); và tệp không được mở với cờ <code>O_TRUNC</code>, vì nếu có, lần mở của AFS sẽ không tải nội dung sắp bị cắt bỏ.<span class="cite"><a href="#ref-1">1</a></span> Đây là phân tích định tính, không phải số đo thực nghiệm.</span><span class="en-only" lang="en">The book's footnote is explicit: for the overwrite case it assumes NFS writes are block-sized and block-aligned (otherwise NFS would also read the block first), and that the file was not opened with <code>O_TRUNC</code>, in which case AFS's open would not fetch the soon-to-be-truncated contents.<span class="cite"><a href="#ref-1">1</a></span> This is a qualitative analysis, not an experimental measurement.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">global namespace · ACLs · volumes</span>
+      <h3>
+        <span class="standard-copy">Các cải tiến khác — và số phận của AFS</span>
+        <span class="easy-only">Những điểm cộng khác của AFS</span>
+        <span class="en-only" lang="en">Other improvements — and the fate of AFS</span>
+      </h3>
+      <p class="standard-copy">AFS cung cấp một <b>không gian tên toàn cục</b> thật sự, để mọi tệp được gọi cùng một tên trên mọi máy khách, trong khi NFS cho phép mỗi máy khách gắn máy chủ theo ý mình. AFS coi trọng bảo mật (xác thực người dùng, giữ tệp riêng tư), có <b>kiểm soát truy cập linh hoạt do người dùng quản lý</b>, và có công cụ giúp quản trị máy chủ đơn giản hơn; sách viết rằng về quản trị hệ thống, AFS "đi trước cả năm ánh sáng".<span class="cite"><a href="#ref-1">1</a></span> Dù vậy, sách nhận định AFS có lẽ đang thoái trào: NFS trở thành chuẩn mở được nhiều hãng hỗ trợ và cùng CIFS thống lĩnh thị trường; ảnh hưởng lâu dài của AFS có lẽ nằm ở ý tưởng của nó, và NFSv4 nay thêm trạng thái ở máy chủ (ví dụ thông điệp "open"), ngày càng giống giao thức AFS.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">AFS giống một hệ thống thư viện nơi cuốn sách nào cũng có đúng một địa chỉ, ở chi nhánh nào cũng vậy, và bạn tự quyết ai được mượn sách của mình. Nhưng thư viện đối thủ (NFS) phổ biến hơn vì ai cũng làm theo được. <b>Nhớ nhé: AFS có thể ít người dùng hơn, nhưng ý tưởng của nó vẫn sống trong NFS mới.</b></p>
+      <p class="en-only" lang="en">AFS provides a true <b>global namespace</b>, so all files are named the same way on all clients, whereas NFS lets each client mount servers as it pleases. AFS takes security seriously (authenticating users, keeping files private), offers <b>flexible user-managed access control</b>, and adds tools for simpler server management; the book says that in system management AFS was "light years ahead of the field".<span class="cite"><a href="#ref-1">1</a></span> Still, the book judges AFS likely on the decline: NFS became an open standard supported by many vendors and, with CIFS, dominates the market; AFS's lasting influence will likely be its ideas, and NFSv4 now adds server state (e.g. an "open" message), increasingly resembling the AFS protocol.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách ghi rằng thỉnh thoảng vẫn thấy hệ AFS ở các cơ sở giáo dục, kể cả Wisconsin.<span class="cite"><a href="#ref-1">1</a></span> Ngày nay có OpenAFS, bản mã nguồn mở ra đời sau khi IBM công bố mở mã sản phẩm AFS thương mại vào năm 2000.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Ở một số trường đại học, thư mục cá nhân của sinh viên vẫn nằm trên AFS.</span>
+        <span class="en-only" lang="en">The book notes AFS installations still turn up in educational institutions, including Wisconsin.<span class="cite"><a href="#ref-1">1</a></span> Today there is OpenAFS, the open-source line that followed IBM's 2000 announcement that it would release its commercial AFS product as open source.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao gọi là "Andrew"</span><span class="en-only" lang="en">Why "Andrew"</span></h4>
+          <p><span class="vi-only">Trong phần tham khảo, sách giải thích tên "Andrew" là để tưởng nhớ hai người cùng tên Andrew: Andrew Carnegie và Andrew Mellon, những người lập ra hai viện mà về sau sáp nhập thành Carnegie Mellon.<span class="cite"><a href="#ref-1">1</a></span> Bách khoa toàn thư cũng ghi như vậy, và cho biết hệ thống ban đầu mang tên "Vice".<span class="cite"><a href="#ref-3">3</a></span> Sách còn có chú thích vui về dấu gạch nối: vì AFS bắt nguồn từ đầu thập niên 80, sách dùng tên cũ "Carnegie-Mellon".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In its references the book explains that "Andrew" honours two people named Andrew, Andrew Carnegie and Andrew Mellon, who founded the two institutes that later merged into Carnegie Mellon.<span class="cite"><a href="#ref-1">1</a></span> The encyclopaedic entry says the same and notes the system was originally named "Vice".<span class="cite"><a href="#ref-3">3</a></span> The book also has a playful footnote about the hyphen: because AFS dates from the early 80s, it uses the older form "Carnegie-Mellon".<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tự chạy mô phỏng</span><span class="en-only" lang="en">Run the simulator yourself</span></h4>
+          <p><span class="vi-only">Phần bài tập dùng <code>afs.py</code>, một trình mô phỏng AFS đơn giản: dự đoán giá trị mỗi máy khách đọc được, thời điểm máy chủ phát callback, trạng thái cache từng bước, và giá trị cuối cùng của tệp dưới các lịch chạy khác nhau.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> Bài tập 6 là cách tốt để tự thấy "người đóng cuối thắng".</span><span class="en-only" lang="en">The homework uses <code>afs.py</code>, a simple AFS simulator: predict the values each client reads, when the server issues callbacks, the cache state at each step, and a file's final value under different schedules.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> Question 6 is a good way to see "last closer wins" for yourself.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tóm lại: thiết kế giao thức của AFS là phần quan trọng nhất. Bằng cách giảm tương tác với máy chủ qua cache nguyên tệp và callback, mỗi máy chủ phục vụ được nhiều máy khách, nên một cơ sở cần ít máy chủ hơn; mô hình nhất quán thì dễ hiểu và không sinh ra những hành vi kỳ quặc thỉnh thoảng thấy ở NFS.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bài học lớn: cách hai máy nói chuyện với nhau quyết định một máy chủ lo được bao nhiêu người. <b>Nhớ nhé: thiết kế giao thức chính là thiết kế khả năng mở rộng.</b></p>
+    <p class="en-only" lang="en">The book sums up: AFS's protocol design matters most. By minimizing server interactions through whole-file caching and callbacks, each server supports many clients, so a site needs fewer servers; and the consistency model is simple to reason about, without the occasional weird behaviour seen in NFS.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Cache nguyên tệp lên đĩa thì chắc chậm hơn NFS”</span>
+          <span class="en-only" lang="en">“Caching whole files on disk must be slower than NFS”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> vì AFS ghi bản cache ra đĩa cục bộ, lần đọc đầu và các lần đọc lại phải chậm hơn NFS.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trong nhiều trường hợp hai hệ gần như ngang nhau, vì việc ghi và đọc ở đĩa cục bộ được cache bộ nhớ của hệ điều hành máy khách che đi; với đọc lại tệp lớn, AFS còn nhanh hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> because AFS writes its cached copy to local disk, first reads and re-reads must be slower than NFS.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> in many cases the two are roughly equal, since local-disk reads and writes are hidden by the client OS's memory cache; for large-file re-reads AFS is even faster.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Nhất quán cache nghĩa là không cần khoá”</span>
+          <span class="en-only" lang="en">“Cache consistency means no locking needed”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> AFS đã bảo đảm nhất quán, nên nhiều máy cùng sửa một tệp là an toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> với cập nhật đồng thời, người đóng tệp cuối cùng sẽ thắng và thay đổi của người kia mất; ứng dụng thật sự quan tâm phải tự dùng khoá mức tệp hoặc cơ chế xử lý xung đột.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> AFS guarantees consistency, so several machines editing one file is safe.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> under concurrent updates the last closer wins and the other's changes are lost; applications that truly care must add explicit file-level locking or conflict handling.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Callback chỉ có lợi, không có hại”</span>
+          <span class="en-only" lang="en">“Callbacks are all upside”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> callback chỉ đơn giản là bớt thông điệp, không tốn gì.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> callback là trạng thái nằm trong bộ nhớ máy chủ; khi máy chủ sập, trạng thái ấy mất và mọi máy khách phải coi cache là đáng ngờ, trong khi với NFS máy khách hầu như không nhận ra sự cố.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> callbacks simply save messages at no cost.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> callbacks are state held in server memory; when the server crashes that state is lost and every client must treat its cache as suspect, whereas NFS clients hardly notice a server crash.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cách AFS mở rộng</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasp how AFS scales</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã thấy giao thức quyết định khả năng mở rộng ra sao, và đã có thể so AFS với NFS ở Chương 49.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you see how a protocol determines scale, and you can compare AFS with NFS from Chapter 49.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Mô tả điều xảy ra ở <code>open()</code>, <code>read()</code>/<code>write()</code> và <code>close()</code> dưới cơ chế cache nguyên tệp. Cache của AFS khác cache của NFS ở hai điểm nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao AFS vẫn dùng bộ nhớ máy khách dù cache nằm trên đĩa?</p>
+      </li>
+      <li>
+        <p>Hai vấn đề chính nào khiến AFSv1 không mở rộng được, và AFSv2 giải từng vấn đề bằng công cụ gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: hai vấn đề phụ (cân tải, tiến trình mỗi máy khách) được giải ra sao?</p>
+      </li>
+      <li>
+        <p>Theo Hình 50.3, khi nào một tiến trình ở máy khác thấy được thay đổi của bạn? Còn tiến trình trên cùng máy thì sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao "last closer wins" cho ra tệp trọn vẹn, còn NFS có thể cho ra tệp hỗn hợp?</p>
+      </li>
+      <li>
+        <p>Vì sao máy chủ AFS sập lại là "sự kiện lớn", còn máy chủ NFS sập thì máy khách hầu như không nhận ra?</p>
+        <p class="deep-only">Gợi ý sâu hơn: so sánh hai cách phục hồi mà sách gợi ý, thông điệp từ máy chủ và heartbeat từ máy khách.</p>
+      </li>
+      <li>
+        <p>Nêu một tải công việc AFS thắng NFS và hai tải công việc AFS thua NFS theo Hình 50.4. Giả định tải công việc nào làm thiết kế AFS hợp lý?</p>
+        <p class="deep-only">Gợi ý sâu hơn: suy ra tỷ lệ 2 · N<sub>L</sub> cho trường hợp ghi một mẩu trong tệp lớn.</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Khi mở một tệp AFS, cái gì được chép về máy bạn?</p></li>
+      <li><p>Vì sao máy chủ AFS phiên bản đầu bị quá tải?</p></li>
+      <li><p>Callback giống lời hứa gì giữa máy chủ và máy khách?</p></li>
+      <li><p>Hai người cùng sửa một tệp: bản của ai được giữ lại?</p></li>
+      <li><p>Khi nào nên mượn cả cuốn sách, khi nào chỉ cần chụp một trang?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Describe what happens on <code>open()</code>, <code>read()</code>/<code>write()</code>, and <code>close()</code> under whole-file caching. In which two ways does AFS caching differ from NFS caching?</p></li>
+      <li><p>Which two main problems kept AFSv1 from scaling, and which tool does AFSv2 use against each?</p></li>
+      <li><p>Per Figure 50.3, when does a process on another machine see your changes? What about a process on the same machine?</p></li>
+      <li><p>Why is an AFS server crash a "big event", while NFS clients hardly notice a server crash?</p></li>
+      <li><p>Name one workload where AFS beats NFS and two where it loses, per Figure 50.4. Which workload assumptions make the AFS design sensible?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">AFS cho thấy hệ thống tệp phân tán có thể được xây rất khác NFS. <span class="closing-accent">Cache nguyên tệp</span> đưa mọi thao tác đọc ghi về đĩa cục bộ; <span class="closing-accent">callback</span> thay việc hỏi đi hỏi lại bằng một lời hứa báo tin; và nhờ đó <span class="closing-accent">một máy chủ phục vụ được nhiều máy khách hơn</span>. Cái giá là trạng thái ở máy chủ và phục hồi sau sự cố khó hơn. Còn câu hỏi thiết kế nào tốt hơn, như mọi khi, là <span class="closing-accent">câu hỏi về tải công việc</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">AFS <span class="closing-accent">chép cả tệp về máy bạn</span>, rồi <span class="closing-accent">để máy chủ tự báo khi có bản mới</span>, nên máy chủ đỡ mệt và lo được nhiều người. Đổi lại, máy chủ phải nhớ nhiều hơn, và tốt hay dở còn <span class="closing-accent">tuỳ cách bạn dùng tệp</span>. <b>Nhớ nhé: bớt hỏi thì máy chủ lo được nhiều người hơn.</b></p>
+    <p class="en-only" lang="en">AFS shows that distributed file systems can be built quite differently from NFS. <span class="closing-accent">Whole-file caching</span> moves reads and writes onto the local disk; <span class="closing-accent">callbacks</span> replace constant checking with a promise to notify; and so <span class="closing-accent">one server can support many more clients</span>. The price is server state and harder crash recovery. Whether the design is better is, as always, <span class="closing-accent">a question of workload</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-49-suns-network-file-system-nfs.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 49 · Hệ thống tệp mạng của Sun (NFS)</span>
+    <span class="nav-title en-only" lang="en">Chapter 49 · Sun's Network File System (NFS)</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-51-summary-dialogue-on-distribution.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 51 · Đối thoại tổng kết phần Phân tán</span>
+    <span class="nav-title en-only" lang="en">Chapter 51 · Summary Dialogue on Distribution</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 50, “The Andrew File System (AFS)” (từ tr. 639 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả (bản trực tuyến hiện là v1.10).<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 50, “The Andrew File System (AFS)” (from p. 639 per the book's table of contents), freely available as a per-chapter PDF on the authors' site (the online copy is now v1.10).<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 50 “The Andrew File System (AFS)” (per-chapter PDF; online copy v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/dist-afs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/dist-afs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">John H. Howard, Michael L. Kazar, Sherri G. Menees, David A. Nichols, M. Satyanarayanan, Robert N. Sidebotham, Michael J. West, “Scale and Performance in a Distributed File System”, ACM Transactions on Computer Systems 6(1), February 1988 (cited by the book as [H+88]). — <a href="https://www.cs.cmu.edu/~satya/docdir/howard-tocs-afs-1988.pdf" target="_blank" rel="noopener noreferrer">cs.cmu.edu/~satya/docdir/howard-tocs-afs-1988.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Andrew File System”, Wikipedia (origin of the name, original name "Vice", IBM's 2000 release leading to OpenAFS). — <a href="https://en.wikipedia.org/wiki/Andrew_File_System" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Andrew_File_System</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">Remzi H. Arpaci-Dusseau, <i>ostep-homework</i>, “dist-afs” (the <code>afs.py</code> simulator used in the chapter's homework). — <a href="https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/dist-afs" target="_blank" rel="noopener noreferrer">github.com/remzi-arpacidusseau/ostep-homework/tree/master/dist-afs</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-49-suns-network-file-system-nfs.html">chapter 49</a>
+      <a href="chapter-51-summary-dialogue-on-distribution.html">chapter 51</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

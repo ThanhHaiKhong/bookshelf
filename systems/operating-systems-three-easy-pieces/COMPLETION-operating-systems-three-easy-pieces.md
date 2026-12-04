@@ -1,5 +1,35 @@
 # COMPLETION — Operating Systems: Three Easy Pieces (VI/EN companion)
 
+## Wave 2 — full book, all 57 chapters (2026-12-04)
+
+**Claim.** The companion now covers every numbered chapter of OSTEP (1–57): 40 content chapters,
+12 dialogue chapters (1, 3, 11, 12, 24, 25, 34, 35, 46, 47, 51, 52) and the Security part
+(53–57, by Peter Reiher, present only in the v1.10 online edition).
+**Why.** The 22-chapter genesis wave left 18 content chapters, every dialogue and the Security part out;
+the user asked for the whole book.
+**What.** 35 new pages; cover rebuilt with Intro + Parts I–V (2 + 22 + 10 + 12 + 5 + 6 = 57 cards,
+dialogues tagged "Đối thoại / Dialogue"); strict nav chain index → 1 → … → 57 (57 next disabled);
+footer scope sentence on the 40 older pages updated from "40 content chapters, omitting dialogues"
+to "all 57 chapters (per v1.10)"; shelf card updated 22/22 → 57/57.
+**Evidence.** book-fidelity-auditor verdict **PASS**:
+- `book-qa`: 58/58 pages ALL CHECKS PASS (cover `--kind cover`, chapters against ch. 13; shelf hub `--kind shelf` PASS).
+- Whole-site sweep: 0 dead internal links, 0 dangling anchors, 0 broken cites, 0 refs without an external URL.
+- Bilingual: 0 of ~6,400 `en-only` nodes missing `lang="en"`; keys `ostep-lang` / `ostep-reading-mode` / `ostep-theme` on all 58 pages.
+- Stale scope text ("22 core", "40 chapters", "omits dialogue", "Security not included"): 0 left.
+- Faithfulness spot-check: 36 specifics across 13 newly added pages (1, 3, 9, 17, 25, 41, 48, 52, 53, 54, 55, 56, 57)
+  against the source PDFs and live external sources: 0 invented or mis-cited.
+**Bound.** Spot-check, not exhaustive: 22 of 58 pages sampled across both waves. Body text follows v1.00
+except dialogue/Security pages that exist only as v1.10 PDFs (each says so in a deep-only note and its footer).
+Non-blocking: ch. 54 cites NIST SP 800-63B (2017), superseded by SP 800-63-4 (2025-08-01); figures are true
+of the cited version. Footer scope sentences on 22 older pages and three in-body asides (ch. 26, 40, 42)
+were edited outside the NAV fence by the integration pass; content verified correct. `index.html` is
+1218 lines, over the 1000-line `line-budget` cap, because of the 57-card roster.
+
+---
+
+## Wave 1 — genesis, 22 core chapters (2026-12-02)
+
+
 Book: Remzi H. Arpaci-Dusseau & Andrea C. Arpaci-Dusseau, *Operating Systems: Three Easy Pieces*,
 Arpaci-Dusseau Books, Version 1.00 (August 2018). Free per-chapter PDFs: <https://pages.cs.wisc.edu/~remzi/OSTEP/>
 Shelf: systems · Wave: genesis + all 22 core chapters (2026-12-02).

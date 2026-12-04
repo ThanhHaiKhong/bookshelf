@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 49 · Hệ thống tệp mạng của Sun (NFS) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 49 “Sun’s Network File System (NFS)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): giao thức phi trạng thái để phục hồi nhanh khi máy chủ sập, file handle, LOOKUP/READ/WRITE, thao tác idempotent và gửi lại, bộ đệm phía khách, flush-on-close, GETATTR và bộ đệm thuộc tính, ghi bền ở máy chủ. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.49";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 49 · Sun’s Network File System (NFS)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 49 · Hệ thống tệp mạng của Sun (NFS)</span>
+      <span class="en-only" lang="en">Chapter 49 · Sun's Network File System (NFS)</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">NFS: phục hồi sau sự cố thật nhanh nhờ một máy chủ không ghi nhớ gì về khách</span>
+      <span class="easy-only">Một máy chủ "đãng trí" nhưng sập rồi dậy lại rất nhanh</span>
+      <span class="en-only" lang="en">NFS: fast crash recovery from a server that remembers nothing about its clients</span>
+    </h1>
+
+    <p class="standard-copy">Chương này mở đầu bằng một bối cảnh quen thuộc: nhiều máy khách và một (hoặc vài) máy chủ; máy chủ giữ dữ liệu trên đĩa, máy khách gửi thông điệp giao thức qua mạng để đọc ghi tệp. Lợi ích chính là <b>chia sẻ dữ liệu</b> dễ dàng giữa các máy; lợi ích phụ là <b>quản trị tập trung</b> (chẳng hạn sao lưu từ vài máy chủ) và có thể cả <b>an ninh</b>, khi máy chủ nằm trong một phòng máy khoá kín.<span class="cite"><a href="#ref-1">1</a></span> Từ đó hai tác giả mổ xẻ một hệ thống cụ thể, <span lang="en">Sun's Network File System</span> (NFS), ở phiên bản giao thức kinh điển NFSv2, mà họ gọi là "vừa tuyệt vời vừa đáng bực".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một thư viện chung cho cả khu phố. Sách nằm ở thư viện (máy chủ), còn mỗi nhà (máy khách) gọi điện hỏi mượn trang nào thì thư viện đọc cho nghe. Ở nhà nào bạn cũng thấy đúng một kho sách như nhau. Chương này kể cách Sun thiết kế "thư viện" ấy sao cho nếu thủ thư lăn ra ngủ rồi tỉnh dậy, mọi việc vẫn chạy tiếp như chưa có gì. <b>Nhớ nhé: NFS là hệ thống tệp nằm ở máy khác mà ta dùng như ở máy mình.</b></p>
+    <p class="en-only" lang="en">The chapter opens on a familiar setup: many client machines and one (or a few) servers; the server keeps the data on its disks, and clients send protocol messages across a network to read and write files. The main benefit is easy <b>sharing</b> of data across machines; secondary benefits are <b>centralized administration</b> (backups from a few servers, for instance) and possibly <b>security</b>, with servers in a locked machine room.<span class="cite"><a href="#ref-1">1</a></span> From there the authors dissect one concrete system, Sun's Network File System (NFS), in its classic NFSv2 protocol, which they call "both wonderful and frustrating".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Vì sao máy chủ lại sập? Mục "Aside" của sách kể ra: mất điện; phần mềm hàng trăm nghìn đến hàng triệu dòng thì kiểu gì cũng có lỗi; rò rỉ bộ nhớ dù nhỏ cũng có ngày làm cạn bộ nhớ; và trong hệ phân tán, mạng bị phân mảnh có thể khiến một máy <i>trông như</i> đã sập, dù nó chỉ tạm thời không liên lạc được.<span class="cite"><a href="#ref-1">1</a></span> Điểm cuối này quan trọng: với máy khách, "máy chủ sập" và "mạng chập chờn" khó phân biệt, nên thiết kế tốt phải xử lý được cả hai bằng cùng một cách.</span><span class="en-only" lang="en">Why do servers crash at all? The book's aside lists the reasons: power outages; software of hundreds of thousands to millions of lines inevitably has bugs; even a small memory leak eventually exhausts memory; and in a distributed system a partitioned network can make a machine <i>look</i> crashed when it is merely unreachable.<span class="cite"><a href="#ref-1">1</a></span> That last point matters: from the client's side, "server crashed" and "network misbehaving" are hard to tell apart, so a good design must handle both the same way.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> NFSv2 đặt mục tiêu hàng đầu là <b>phục hồi nhanh và đơn giản khi máy chủ sập</b>. Nó đạt được điều đó bằng một giao thức <b>phi trạng thái</b> (<span lang="en">stateless</span>), trong đó mỗi yêu cầu mang đủ thông tin để tự hoàn tất, và bằng các thao tác <b>idempotent</b> để máy khách cứ việc gửi lại. Bộ đệm phía khách làm hệ thống nhanh, nhưng kéo theo bài toán <b>nhất quán bộ đệm</b> mà NFS giải theo kiểu kỹ thuật, hơi "tuỳ cơ ứng biến".<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> máy chủ NFS không cần nhớ ai đang làm gì. Mỗi lời nhờ của máy khách đều ghi đủ "tệp nào, chỗ nào, bao nhiêu". Nếu không nghe trả lời, máy khách cứ hỏi lại, và hỏi lại cũng không sao. <b>Nhớ nhé: không nhớ gì + hỏi lại vô hại = sập rồi dậy rất nhanh.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> NFSv2's overriding goal is <b>simple and fast server crash recovery</b>. It gets there through a <b>stateless</b> protocol, where every request carries all the information needed to complete it, and through <b>idempotent</b> operations that a client can simply retry. Client-side caching makes it fast but raises a <b>cache consistency</b> problem, which NFS solves in an engineering, somewhat ad hoc way.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: máy chủ phi trạng thái ở giữa, nối với ba ý: file handle định danh tệp, thao tác idempotent cho phép gửi lại, và bộ đệm phía khách kiểm tra bằng GETATTR. Diagram: a stateless server at the centre, linked to three ideas: the file handle that names a file, idempotent operations that allow retry, and a client cache validated with GETATTR.">
+    <div class="core">
+      <b>stateless server</b>
+      <small class="standard-copy">Máy chủ không theo dõi khách; mỗi yêu cầu tự chứa đủ thông tin</small>
+      <small class="easy-only">Thủ thư không cần nhớ ai đang đọc gì</small>
+      <small class="en-only" lang="en">The server tracks nothing about clients; each request is self-contained</small>
+    </div>
+
+    <div class="node">
+      <b>file handle</b>
+      <small class="standard-copy">Volume + inode + generation: tên duy nhất của một tệp</small>
+      <small class="easy-only">"Mã số" ghi rõ cuốn sách nào trên kệ nào</small>
+      <small class="en-only" lang="en">Volume + inode + generation: a file's unique name</small>
+    </div>
+
+    <div class="node">
+      <b>idempotent retry</b>
+      <small class="standard-copy">Hết giờ chờ thì gửi lại; làm nhiều lần cũng như làm một lần</small>
+      <small class="easy-only">Không nghe trả lời thì hỏi lại, chẳng hỏng gì</small>
+      <small class="en-only" lang="en">On timeout, resend; doing it many times equals doing it once</small>
+    </div>
+
+    <div class="node">
+      <b>client cache</b>
+      <small class="standard-copy">Nhanh, nhưng cần flush-on-close và GETATTR để giữ nhất quán</small>
+      <small class="easy-only">Chép tạm về nhà cho nhanh, nhưng phải hỏi xem bản gốc đã đổi chưa</small>
+      <small class="en-only" lang="en">Fast, but needs flush-on-close and GETATTR to stay consistent</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#phi-trang-thai">
+    <span>01</span>
+    <b class="standard-copy">Hệ thống tệp phân tán và chìa khoá phi trạng thái</b>
+    <b class="easy-only">Vì sao máy chủ nên "đãng trí"</b>
+    <b class="en-only" lang="en">Distributed file systems and the key of statelessness</b>
+  </a>
+  <a href="#giao-thuc-idempotent">
+    <span>02</span>
+    <b class="standard-copy">Giao thức NFSv2: file handle, LOOKUP/READ/WRITE và thao tác idempotent</b>
+    <b class="easy-only">Lời nhờ ghi đủ thông tin, hỏi lại cũng không sao</b>
+    <b class="en-only" lang="en">The NFSv2 protocol: file handles, LOOKUP/READ/WRITE, and idempotent operations</b>
+  </a>
+  <a href="#bo-dem-nhat-quan">
+    <span>03</span>
+    <b class="standard-copy">Bộ đệm, nhất quán bộ đệm và ghi bền ở máy chủ</b>
+    <b class="easy-only">Chép tạm cho nhanh, nhưng đừng đọc nhầm bản cũ</b>
+    <b class="en-only" lang="en">Caching, cache consistency, and durable writes at the server</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="phi-trang-thai" aria-labelledby="phi-trang-thai-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="phi-trang-thai-title">
+      <span class="standard-copy">Hệ thống tệp phân tán: khi máy chủ sập, cả hệ thống sập theo</span>
+      <span class="easy-only">Một thư viện cho cả khu phố: thủ thư nghỉ là cả phố phải chờ</span>
+      <span class="en-only" lang="en">Distributed file systems: as the server goes, so goes the whole system</span>
+    </h2>
+    <p class="standard-copy">Một hệ thống tệp phân tán khách/chủ có hai mảnh phần mềm chính: <b>hệ thống tệp phía khách</b> (<span lang="en">client-side file system</span>) và <b>máy chủ tệp</b> (<span lang="en">file server</span>). Ứng dụng vẫn gọi <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code>, <code>mkdir()</code> như với đĩa cục bộ; hệ thống tệp phía khách đổi các lời gọi đó thành thông điệp gửi tới máy chủ. Với ứng dụng, mọi thứ trông như hệ thống tệp cục bộ, có lẽ chỉ trừ hiệu năng: đó là <b>truy cập trong suốt</b> (<span lang="en">transparent access</span>).<span class="cite"><a href="#ref-1">1</a></span> Với NFSv2, mục tiêu thiết kế chính là phục hồi nhanh khi máy chủ sập, vì trong môi trường nhiều khách một chủ, mỗi phút máy chủ ngừng là mọi máy khách đều đứng hình.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ở nhà, bạn vẫn mở sách, lật trang, ghi chú như thường. Bạn không cần biết là mỗi lần lật trang, có một người chạy ra thư viện hỏi giúp. Nhưng vì cả phố dùng chung một thư viện, nếu thư viện đóng cửa thì không ai đọc được gì. Thế nên điều quan trọng nhất là thư viện phải mở cửa lại thật nhanh. <b>Nhớ nhé: ứng dụng không biết tệp ở xa, và máy chủ phải hồi phục thật nhanh khi gặp sự cố.</b></p>
+    <p class="en-only" lang="en">A client/server distributed file system has two key pieces of software: the <b>client-side file system</b> and the <b>file server</b>. Applications still call <code>open()</code>, <code>read()</code>, <code>write()</code>, <code>close()</code>, <code>mkdir()</code> as with a local disk; the client-side file system turns those calls into messages to the server. To the application it looks like a local file system, except perhaps for performance: that is <b>transparent access</b>.<span class="cite"><a href="#ref-1">1</a></span> For NFSv2 the main design goal is fast crash recovery, because in a multiple-client, single-server setting every minute the server is down leaves all clients stuck.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một giao thức <b>phi trạng thái</b> (<span lang="en">stateless protocol</span>) là giao thức trong đó máy chủ, theo thiết kế, <i>không theo dõi gì</i> về việc từng máy khách đang làm: không biết khách nào đang đệm khối nào, tệp nào đang mở, con trỏ tệp đang ở đâu. Thay vào đó, mỗi yêu cầu mang theo <b>tất cả thông tin cần thiết</b> để hoàn tất chính nó.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thủ thư không ghi sổ "ai đang đọc cuốn nào, tới trang mấy". Ai muốn gì thì nói đủ: "cuốn số 42, trang 10, đọc 3 trang". Thủ thư làm xong là quên. <b>Nhớ nhé: phi trạng thái nghĩa là mỗi lời nhờ tự đủ nghĩa, máy chủ không cần trí nhớ.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>stateless protocol</b> is one in which the server, by design, <i>tracks nothing</i> about what each client is doing: not which client caches which blocks, which files are open, or where the file pointer is. Instead, each request carries <b>all the information needed</b> to complete it.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">có trạng thái (stateful)<br>&nbsp;&nbsp;open → fd ở máy chủ<br>&nbsp;&nbsp;máy chủ sập → fd mất<br>&nbsp;&nbsp;⇒ cần giao thức phục hồi<br><br>phi trạng thái (stateless)<br>&nbsp;&nbsp;mỗi yêu cầu = đủ thông tin<br>&nbsp;&nbsp;máy chủ sập → khởi động lại<br>&nbsp;&nbsp;⇒ khách chỉ cần gửi lại</p>
+      <p class="easy-only">thủ thư nhớ sổ<br>&nbsp;&nbsp;→ ngủ quên là mất sổ<br><br>thủ thư không cần sổ<br>&nbsp;&nbsp;→ tỉnh dậy là làm tiếp</p>
+      <p class="en-only" lang="en">stateful<br>&nbsp;&nbsp;open → fd held at server<br>&nbsp;&nbsp;server crashes → fd lost<br>&nbsp;&nbsp;⇒ recovery protocol needed<br><br>stateless<br>&nbsp;&nbsp;each request = full info<br>&nbsp;&nbsp;server crashes → just reboot<br>&nbsp;&nbsp;⇒ client simply retries</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">open protocol</span>
+      <h3>
+        <span class="standard-copy">Giao thức mở — Sun bán đặc tả, không bán hộp kín</span>
+        <span class="easy-only">Giao thức mở — ai cũng được làm "thư viện" theo cùng luật</span>
+        <span class="en-only" lang="en">Open protocol — Sun published a spec, not a closed box</span>
+      </h3>
+      <p class="standard-copy">Sun chọn một cách làm khác thường: thay vì xây một hệ thống đóng và độc quyền, họ công bố một <b>giao thức mở</b>, chỉ quy định chính xác định dạng thông điệp mà khách và chủ dùng để nói chuyện. Nhờ vậy nhiều nhóm có thể tự viết máy chủ NFS và cạnh tranh trong một "thị trường NFS" mà vẫn tương thích với nhau.<span class="cite"><a href="#ref-1">1</a></span> Sách ghi rằng cách làm ấy hiệu quả: nhiều công ty bán máy chủ NFS (Oracle/Sun, NetApp, EMC, IBM…), và thành công của NFS nhiều khả năng đến từ cách tiếp cận "thị trường mở" này.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống như luật chơi cờ vua được in công khai: hãng nào cũng làm được bàn cờ, và bàn của hãng này vẫn chơi được với quân của hãng kia. Sun in công khai "luật nói chuyện" giữa máy khách và máy chủ, nên nhiều hãng cùng làm máy chủ NFS. <b>Nhớ nhé: NFS thành công phần lớn vì luật chơi được công khai cho mọi người.</b></p>
+      <p class="en-only" lang="en">Sun took an unusual approach: instead of a proprietary, closed system, it published an <b>open protocol</b> that simply specified the exact message formats clients and servers use. Different groups could then build their own NFS servers and compete in an "NFS marketplace" while staying interoperable.<span class="cite"><a href="#ref-1">1</a></span> The book says it worked: many companies sell NFS servers (Oracle/Sun, NetApp, EMC, IBM, and others), and NFS's widespread success is likely due to this "open market" approach.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đặc tả NFSv2 được công bố dưới dạng RFC 1094 năm 1989, tài liệu mà chính sách dẫn là [Sun89].<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Luật nói chuyện của NFS được in thành một tài liệu công khai mà ai cũng tải về đọc được.</span>
+        <span class="en-only" lang="en">The NFSv2 specification was published as RFC 1094 in 1989, the document the book cites as [Sun89].<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">distributed state</span>
+      <h3>
+        <span class="standard-copy">Trạng thái chia sẻ — vì sao <code>open()</code> qua mạng là rắc rối</span>
+        <span class="easy-only">Tấm phiếu mượn sách mà thủ thư lỡ làm mất</span>
+        <span class="en-only" lang="en">Shared state — why <code>open()</code> over the network is trouble</span>
+      </h3>
+      <p class="standard-copy">Sách lấy ví dụ một giao thức <i>có</i> trạng thái: máy khách gửi "mở tệp foo và trả cho tôi một bộ mô tả", máy chủ mở tệp và trả về <code>fd</code>; các lần đọc sau chỉ gửi <code>fd</code>. Lúc này <code>fd</code> là <b>trạng thái chia sẻ</b> giữa khách và chủ (Ousterhout gọi là <span lang="en">distributed state</span>).<span class="cite"><a href="#ref-1">1</a></span> Nếu máy chủ sập sau lần đọc đầu, khi dậy lại nó không biết <code>fd</code> chỉ tệp nào, vì thông tin ấy nằm trong bộ nhớ và đã mất. Muốn sửa, hai bên phải có một giao thức phục hồi phức tạp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn mượn sách, thủ thư đưa phiếu "số 7" và ghi vào sổ: "số 7 là cuốn Toán". Hôm sau bạn đưa phiếu số 7, nhưng thủ thư đã làm mất sổ. Phiếu số 7 giờ chẳng còn nghĩa gì! <b>Nhớ nhé: thứ mà hai bên cùng phải nhớ sẽ thành rắc rối khi một bên quên.</b></p>
+      <p class="en-only" lang="en">The book's example of a <i>stateful</i> protocol: the client sends "open file foo and give me back a descriptor", the server opens it and returns <code>fd</code>, and later reads just send <code>fd</code>. Now <code>fd</code> is <b>shared state</b> between client and server (Ousterhout calls it distributed state).<span class="cite"><a href="#ref-1">1</a></span> If the server crashes after the first read, on reboot it has no idea which file <code>fd</code> refers to, because that information lived in memory and is gone. Fixing it requires the two sides to run some kind of recovery protocol.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Đoạn mã của hình 49.3: một <code>open()</code>, nhiều <code>read(fd, buffer, MAX)</code> liên tiếp, rồi <code>close()</code>. Ở máy cục bộ thì bình thường; nếu <code>fd</code> sống ở máy chủ thì mỗi lần máy chủ sập là một lần mất dấu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mở tệp một lần rồi đọc nhiều lần: quen thuộc ở máy mình, nhưng nguy hiểm nếu "con số tệp" do máy khác giữ.</span>
+        <span class="en-only" lang="en">The code in Figure 49.3: one <code>open()</code>, several <code>read(fd, buffer, MAX)</code> calls, then <code>close()</code>. Fine locally; if <code>fd</code> lives at the server, every server crash loses track of it.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">statelessness</span>
+      <h3>
+        <span class="standard-copy">Phi trạng thái — không cần phục hồi cầu kỳ</span>
+        <span class="easy-only">Thủ thư không sổ sách: tỉnh dậy là làm tiếp</span>
+        <span class="en-only" lang="en">Statelessness — no fancy crash recovery needed</span>
+      </h3>
+      <p class="standard-copy">Còn tệ hơn: máy chủ có trạng thái còn phải đối phó với việc <i>máy khách</i> sập. Một khách mở tệp rồi sập thì không bao giờ gửi <code>close()</code>; máy chủ phải tự phát hiện khách đã chết mới dám đóng tệp.<span class="cite"><a href="#ref-1">1</a></span> Vì những lý do đó, những người thiết kế NFS chọn phi trạng thái: mỗi thao tác của khách chứa đủ thông tin; máy chủ sập thì chỉ việc chạy lại, còn khách tệ nhất là phải gửi lại một yêu cầu.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc của Sandberg nói cùng ý: khi máy chủ sập, khách cứ gửi lại cho tới khi có trả lời, máy chủ không phải phục hồi gì; khi khách sập, không bên nào phải phục hồi.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <p class="easy-only">Nếu thủ thư phải nhớ ai đang mượn gì, thì khi một người mượn rồi biến mất, thủ thư cứ phải giữ chỗ mãi. Thủ thư NFS không giữ sổ nên chẳng có gì phải dọn: ai cần thì nói lại đủ thông tin. <b>Nhớ nhé: không giữ trạng thái thì cả khách lẫn chủ sập cũng không phải dọn dẹp.</b></p>
+      <p class="en-only" lang="en">It gets worse: a stateful server must also cope with <i>client</i> crashes. A client that opens a file and crashes never sends <code>close()</code>; the server has to notice the client died before it can close the file.<span class="cite"><a href="#ref-1">1</a></span> For these reasons NFS's designers chose statelessness: every client operation carries all needed information; a crashed server just starts running again, and a client at worst has to retry a request.<span class="cite"><a href="#ref-1">1</a></span> Sandberg's original paper says the same: when a server crashes the client resends until it gets a response and the server does no crash recovery; when a client crashes, neither side needs recovery.<span class="cite"><a href="#ref-2">2</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sandberg còn ghi một hệ quả thú vị: với giao thức phi trạng thái, máy khách không phân biệt được một máy chủ vừa sập rồi dậy lại với một máy chủ chỉ chạy chậm.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Với máy khách, thủ thư "vừa ngủ gật" hay "đang bận" thì cũng như nhau: cứ chờ rồi hỏi lại.</span>
+        <span class="en-only" lang="en">Sandberg notes a striking consequence: with a stateless protocol, a client cannot tell a server that crashed and recovered from one that is merely slow.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">"Phi trạng thái" không có nghĩa là không có dữ liệu</span><span class="en-only" lang="en">"Stateless" does not mean "no data"</span></h4>
+          <p><span class="vi-only">Máy chủ NFS dĩ nhiên vẫn giữ tệp, thư mục và nội dung của chúng trên đĩa. Đặc tả RFC 1094 nói rõ: NFS làm việc với những đối tượng vốn có trạng thái (tệp mà không giữ nội dung thì để làm gì), và mục tiêu là máy chủ không cần giữ <i>trạng thái giao thức</i> về từng khách để hoạt động đúng.<span class="cite"><a href="#ref-3">3</a></span> "Trạng thái" bị loại bỏ là thứ như bảng tệp đang mở hay vị trí con trỏ của từng khách, không phải dữ liệu bền.</span><span class="en-only" lang="en">An NFS server of course still keeps files, directories and their contents on disk. RFC 1094 is explicit: NFS deals with objects that inherently have state (what good is a file that doesn't keep its contents), and the goal is that the server need not keep <i>protocol state</i> about its clients to function correctly.<span class="cite"><a href="#ref-3">3</a></span> The "state" removed is things like per-client open-file tables or file pointers, not durable data.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá được đẩy sang máy khách</span><span class="en-only" lang="en">The cost moves to the client</span></h4>
+          <p><span class="vi-only">Trạng thái không biến mất mà dời chỗ. Bảng tệp đang mở, ánh xạ từ <code>fd</code> sang file handle và vị trí đọc hiện tại đều nằm ở hệ thống tệp phía khách.<span class="cite"><a href="#ref-1">1</a></span> Nếu khách sập, trạng thái ấy mất cùng với chính các ứng dụng đang dùng nó, nên không ai khác phải dọn dẹp. Đây là một cách đặt trạng thái ở nơi mà việc mất nó ít gây hại nhất.</span><span class="en-only" lang="en">State does not vanish; it moves. The open-file table, the mapping from <code>fd</code> to file handle, and the current read position all live in the client-side file system.<span class="cite"><a href="#ref-1">1</a></span> If the client crashes, that state dies together with the applications using it, so no one else has to clean up. It is a way of placing state where losing it does the least harm.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây ta có mục tiêu (phục hồi nhanh) và chìa khoá (phi trạng thái). Câu hỏi tiếp theo, cũng là "crux" thứ hai của chương: làm sao định nghĩa một giao thức vừa phi trạng thái, vừa hỗ trợ được API tệp POSIX vốn có <code>open()</code>, <code>read()</code>, <code>close()</code>?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ta đã biết thủ thư không nên giữ sổ. Nhưng ứng dụng vẫn quen "mở sách, đọc tiếp, đóng sách". Làm sao nối hai thói quen này lại? <b>Nhớ nhé: câu trả lời nằm ở cách viết từng lời nhờ.</b></p>
+    <p class="en-only" lang="en">We now have a goal (fast recovery) and a key (statelessness). The next question, the chapter's second crux: how do you define a protocol that is stateless yet supports the POSIX file API with its <code>open()</code>, <code>read()</code>, and <code>close()</code>?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="giao-thuc-idempotent" aria-labelledby="giao-thuc-idempotent-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="giao-thuc-idempotent-title">
+      <span class="standard-copy">Giao thức NFSv2: mỗi yêu cầu tự đủ nghĩa, và gửi lại thì vô hại</span>
+      <span class="easy-only">Lời nhờ ghi đủ thông tin, hỏi lại bao nhiêu lần cũng được</span>
+      <span class="en-only" lang="en">The NFSv2 protocol: every request self-contained, every retry harmless</span>
+    </h2>
+    <p class="standard-copy">Chìa khoá để hiểu giao thức là <b>file handle</b>: định danh duy nhất của tệp hoặc thư mục mà một thao tác nhắm tới, có mặt trong phần lớn yêu cầu. Hệ thống tệp phía khách theo dõi các tệp đang mở và dịch lời gọi của ứng dụng thành thông điệp giao thức; máy chủ chỉ việc trả lời từng thông điệp, mỗi thông điệp chứa đủ thông tin để hoàn tất.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi cuốn sách có một "mã số" riêng. Khi nhờ thủ thư, bạn luôn đọc mã số đó kèm trang muốn đọc. Còn chuyện "mình đang đọc tới đâu" thì bạn tự nhớ ở nhà. <b>Nhớ nhé: khách tự nhớ mình đang ở đâu, chủ chỉ cần làm đúng việc được nhờ.</b></p>
+    <p class="en-only" lang="en">The key to understanding the protocol is the <b>file handle</b>: the unique identifier of the file or directory an operation targets, present in most requests. The client-side file system tracks open files and translates application calls into protocol messages; the server simply responds to each message, every one of which contains all it needs to complete.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Một thao tác là <b>idempotent</b> khi thực hiện nó nhiều lần cho cùng kết quả như thực hiện một lần. Ghi một giá trị vào một ô nhớ ba lần cũng như ghi một lần, nên "ghi giá trị" là idempotent; tăng một bộ đếm ba lần thì khác tăng một lần, nên "tăng bộ đếm" thì không.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Bấm nút "tắt đèn" ba lần thì đèn vẫn chỉ tắt. Nhưng bỏ ba đồng xu vào ống heo thì khác hẳn bỏ một đồng. Thao tác kiểu "tắt đèn" gọi là idempotent. <b>Nhớ nhé: idempotent là làm lại bao nhiêu lần cũng như làm một lần.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> An operation is <b>idempotent</b> when performing it multiple times has the same effect as performing it once. Storing a value to a memory location three times equals storing it once, so "store value" is idempotent; incrementing a counter three times differs from once, so "increment counter" is not.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">file handle =<br>&nbsp;&nbsp;volume id + inode + generation<br><br>LOOKUP(dir FH, tên) → FH<br>READ(FH, offset, count) → dữ liệu<br>WRITE(FH, offset, count, data)<br>GETATTR(FH) → thuộc tính<br><br>hết giờ chờ ⇒ gửi lại<br>&nbsp;&nbsp;(an toàn vì idempotent)</p>
+      <p class="easy-only">mã sách = kệ + số + "đời"<br><br>tìm sách theo tên → mã sách<br>đọc: mã, trang, bao nhiêu<br>ghi: mã, trang, nội dung<br><br>không nghe trả lời<br>&nbsp;&nbsp;→ hỏi lại</p>
+      <p class="en-only" lang="en">file handle =<br>&nbsp;&nbsp;volume id + inode + generation<br><br>LOOKUP(dir FH, name) → FH<br>READ(FH, offset, count) → data<br>WRITE(FH, offset, count, data)<br>GETATTR(FH) → attributes<br><br>timeout ⇒ resend<br>&nbsp;&nbsp;(safe because idempotent)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">file handle</span>
+      <h3>
+        <span class="standard-copy">File handle — ba thành phần cho một cái tên duy nhất</span>
+        <span class="easy-only">Mã số sách: kệ nào, cuốn nào, "đời" thứ mấy</span>
+        <span class="en-only" lang="en">File handle — three parts for one unique name</span>
+      </h3>
+      <p class="standard-copy">Sách mô tả file handle gồm ba thành phần: <b>định danh volume</b> cho máy chủ biết yêu cầu nhắm vào hệ thống tệp nào (một máy chủ có thể xuất nhiều hệ thống tệp); <b>số inode</b> cho biết tệp nào trong phân vùng ấy; và <b>số thế hệ</b> (<span lang="en">generation number</span>), được tăng mỗi khi một số inode được dùng lại, để một khách cầm handle cũ không vô tình truy cập tệp mới được cấp phát.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mã số sách ghi: kệ số mấy, vị trí số mấy, và đây là cuốn "đời" thứ mấy ở vị trí đó. Nếu cuốn cũ bị bỏ đi và cuốn mới đặt vào đúng chỗ, số "đời" tăng lên, nên ai cầm mã cũ sẽ không lấy nhầm cuốn mới. <b>Nhớ nhé: số thế hệ ngăn handle cũ trỏ nhầm sang tệp mới.</b></p>
+      <p class="en-only" lang="en">The book describes a file handle as three components: a <b>volume identifier</b> telling the server which file system the request refers to (a server can export more than one); an <b>inode number</b> naming the file within that partition; and a <b>generation number</b>, incremented whenever an inode number is reused, so a client holding an old handle can't accidentally reach a newly-allocated file.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bài báo của Sandberg nhấn mạnh file handle là <i>mờ</i> (<span lang="en">opaque</span>): máy khách không bao giờ nhìn vào bên trong, chỉ cầm nó đưa lại cho máy chủ; và việc thêm số thế hệ vào inode là một sửa đổi họ phải làm trong UNIX để hiện thực máy chủ.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Máy khách không cần hiểu mã số viết gì, chỉ cần đọc lại đúng mã đó cho thủ thư.</span>
+        <span class="en-only" lang="en">Sandberg's paper stresses that the file handle is <i>opaque</i>: the client never looks inside, it just hands it back to the server; and adding a generation number to the inode was one change they had to make to UNIX for their server.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">LOOKUP · READ · WRITE · GETATTR</span>
+      <h3>
+        <span class="standard-copy">Từ giao thức tới hệ thống tệp — khách giữ con trỏ, chủ chỉ trả lời</span>
+        <span class="easy-only">Khách tự nhớ trang đang đọc, chủ chỉ đọc giúp</span>
+        <span class="en-only" lang="en">From protocol to file system — the client keeps the pointer, the server just answers</span>
+      </h3>
+      <p class="standard-copy"><code>LOOKUP</code> nhận một file handle của thư mục và một tên, trả về file handle (cùng thuộc tính) của tệp đó. Handle của thư mục gốc có được qua giao thức mount, sách không đi sâu.<span class="cite"><a href="#ref-1">1</a></span> Hình 49.5 theo dõi một ứng dụng đọc tệp: khi <code>open("/foo")</code>, khách gửi <code>LOOKUP</code>, cất handle của foo vào bảng tệp mở cùng vị trí hiện tại 0; mỗi <code>read()</code> được dịch thành <code>READ(FH, offset, count)</code> và vị trí được cập nhật ở phía khách; còn <code>close()</code> chỉ dọn cấu trúc cục bộ, <b>không cần nói chuyện với máy chủ</b>.<span class="cite"><a href="#ref-1">1</a></span> Một đường dẫn dài như <code>/home/remzi/foo.txt</code> cần ba lần <code>LOOKUP</code>, mỗi lần một thành phần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Khi bạn "mở sách", người giúp việc chạy ra hỏi mã số cuốn đó rồi ghi vào sổ tay ở nhà: "đang ở trang 0". Mỗi lần bạn đọc, người ấy nhờ thủ thư "mã X, từ trang 0, đọc 10 trang", rồi tự ghi "giờ ở trang 10". Khi "đóng sách", chỉ việc xoá dòng trong sổ tay, chẳng cần báo thư viện. <b>Nhớ nhé: đóng tệp trong NFS không cần gọi máy chủ.</b></p>
+      <p class="en-only" lang="en"><code>LOOKUP</code> takes a directory file handle and a name and returns that file's handle (plus attributes). The root directory's handle comes from the mount protocol, which the book leaves aside.<span class="cite"><a href="#ref-1">1</a></span> Figure 49.5 traces an application reading a file: on <code>open("/foo")</code> the client sends <code>LOOKUP</code> and stores foo's handle in its open-file table with current position 0; each <code>read()</code> becomes <code>READ(FH, offset, count)</code> and the position is updated on the client; <code>close()</code> only cleans up local structures, with <b>no need to talk to the server</b>.<span class="cite"><a href="#ref-1">1</a></span> A long path like <code>/home/remzi/foo.txt</code> takes three <code>LOOKUP</code>s, one per component.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy"><code>GETATTR</code> trả về thuộc tính của tệp, tức cùng loại siêu dữ liệu mà bạn nhận được khi gọi <code>stat()</code>: thời điểm tạo, lần sửa cuối, kích thước, chủ sở hữu, quyền. Sách hứa sẽ cho thấy vì sao lời gọi khiêm tốn này lại quan trọng khi bàn tới bộ đệm.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Hỏi "cuốn sách này sửa lần cuối khi nào?" là một câu hỏi nhỏ nhưng rất có ích về sau.</span>
+        <span class="en-only" lang="en"><code>GETATTR</code> returns a file's attributes, the same kind of metadata you get from <code>stat()</code>: creation time, last modification time, size, ownership, permissions. The book promises to show why this humble call matters once caching enters.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản: hình 49.4</span><span class="en-only" lang="en">Version difference: Figure 49.4</span></h4>
+          <p><span class="vi-only">Trang này theo bản v1.00 (2018). Trong bản v1.00, bảng tóm tắt giao thức ghi <code>NFSPROC_CREATE</code> trả về "nothing" và <code>LOOKUP</code> chỉ trả về file handle. Bản PDF trực tuyến hiện tại (v1.10) sửa lại: <code>LOOKUP</code>, <code>CREATE</code> và <code>MKDIR</code> đều trả về file handle cùng thuộc tính, và đoạn văn thêm rằng <code>READ</code>/<code>WRITE</code> cũng trả về thuộc tính cập nhật.<span class="cite"><a href="#ref-1">1</a></span> Bản sửa khớp với đặc tả: trong RFC 1094, <code>LOOKUP</code>, <code>CREATE</code> và <code>MKDIR</code> cùng trả về cấu trúc <code>diropres</code>, gồm một file handle mới và thuộc tính của tệp.<span class="cite"><a href="#ref-3">3</a></span></span><span class="en-only" lang="en">This page follows v1.00 (2018). In v1.00 the protocol summary lists <code>NFSPROC_CREATE</code> as returning "nothing" and <code>LOOKUP</code> as returning just a file handle. The current online PDF (v1.10) corrects this: <code>LOOKUP</code>, <code>CREATE</code>, and <code>MKDIR</code> all return a file handle plus attributes, and the prose adds that <code>READ</code>/<code>WRITE</code> also return up-to-date attributes.<span class="cite"><a href="#ref-1">1</a></span> The correction matches the spec: in RFC 1094, <code>LOOKUP</code>, <code>CREATE</code>, and <code>MKDIR</code> all return a <code>diropres</code> structure carrying a new file handle and the file's attributes.<span class="cite"><a href="#ref-3">3</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao READ phải mang offset</span><span class="en-only" lang="en">Why READ must carry an offset</span></h4>
+          <p><span class="vi-only">Lời gọi <code>read()</code> của ứng dụng không nêu offset; offset ngầm nằm trong con trỏ tệp. Nếu con trỏ ấy sống ở máy chủ, nó là trạng thái và sẽ mất khi máy chủ sập. NFS đưa con trỏ về phía khách và bắt mỗi <code>READ</code> ghi rõ offset, nên máy chủ xử lý mọi yêu cầu mà không cần biết yêu cầu trước đó.<span class="cite"><a href="#ref-1">1</a></span> Đây cũng chính là điều khiến <code>WRITE</code> trở nên idempotent ở thẻ tiếp theo.</span><span class="en-only" lang="en">An application's <code>read()</code> does not name an offset; it is implicit in the file pointer. If that pointer lived at the server it would be state, lost on a crash. NFS keeps the pointer at the client and makes every <code>READ</code> spell out the offset, so the server can serve each request with no knowledge of earlier ones.<span class="cite"><a href="#ref-1">1</a></span> The same choice is what makes <code>WRITE</code> idempotent in the next card.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">idempotent retry</span>
+      <h3>
+        <span class="standard-copy">Gửi lại khi hết giờ — một cách xử lý cho mọi kiểu thất bại</span>
+        <span class="easy-only">Không nghe trả lời? Cứ hỏi lại</span>
+        <span class="en-only" lang="en">Retry on timeout — one answer to every kind of failure</span>
+      </h3>
+      <p class="standard-copy">Khi gửi yêu cầu mà không nhận được trả lời, nguyên nhân có thể là yêu cầu bị mất trên mạng, máy chủ đang sập, hoặc trả lời bị mất trên đường về (ba trường hợp của hình 49.6). NFSv2 xử lý tất cả theo một cách duy nhất: đặt đồng hồ, hết giờ mà chưa có trả lời thì <b>gửi lại</b>.<span class="cite"><a href="#ref-1">1</a></span> Điều này an toàn vì phần lớn yêu cầu NFS là idempotent. <code>LOOKUP</code> và <code>READ</code> chỉ đọc nên hiển nhiên idempotent; thú vị hơn, <code>WRITE</code> cũng vậy, vì thông điệp mang dữ liệu, số byte và <b>offset chính xác</b>, nên ghi lại cho đúng kết quả như ghi một lần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhắn "ghi chữ A vào ô số 5" mà không thấy hồi âm. Có thể tin nhắn lạc, có thể người kia đang ngủ, có thể hồi âm bị lạc. Bạn không cần biết là trường hợp nào: cứ nhắn lại. Ô số 5 ghi chữ A hai lần thì vẫn là chữ A. <b>Nhớ nhé: vì lời nhờ ghi rõ "ô số mấy", nhắn lại bao nhiêu lần cũng không sai.</b></p>
+      <p class="en-only" lang="en">When a request gets no reply, the cause may be a request lost in the network, a server that is down, or a reply lost on the way back (the three cases of Figure 49.6). NFSv2 handles all of them one way: set a timer and, if it fires before a reply arrives, <b>resend</b>.<span class="cite"><a href="#ref-1">1</a></span> That is safe because most NFS requests are idempotent. <code>LOOKUP</code> and <code>READ</code> only read, so they are trivially idempotent; more interestingly, <code>WRITE</code> is too, because the message carries the data, the count, and the <b>exact offset</b>, so repeating it yields the same outcome as doing it once.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sandberg kể rằng NFS khi ấy chạy trên UDP, một giao thức gói tin không tin cậy nên gói có thể mất; nhưng vì giao thức phi trạng thái và yêu cầu idempotent, khách chỉ cần gửi lại cho tới khi gói tới nơi.<span class="cite"><a href="#ref-2">2</a></span></span>
+        <span class="easy-only">Mạng có thể làm rơi tin nhắn, nhưng nếu tin nhắn nào gửi lại cũng vô hại thì chẳng sợ.</span>
+        <span class="en-only" lang="en">Sandberg recounts that NFS then ran over UDP, an unreliable datagram protocol where packets can be lost; but because the protocol is stateless and requests are idempotent, the client just retries until the packet gets through.<span class="cite"><a href="#ref-2">2</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ngoại lệ: <code>mkdir</code></span><span class="en-only" lang="en">The exception: <code>mkdir</code></span></h4>
+          <p><span class="vi-only">Không phải thao tác nào cũng dễ làm cho idempotent. Tạo một thư mục đã tồn tại thì báo lỗi. Nếu máy chủ thực hiện <code>MKDIR</code> thành công nhưng trả lời bị mất, khách gửi lại và nhận lỗi, dù thật ra thao tác đã thành công ở lần đầu.<span class="cite"><a href="#ref-1">1</a></span> Sách thừa nhận gọn: "cuộc đời không hoàn hảo".</span><span class="en-only" lang="en">Not every operation is easy to make idempotent. Making a directory that already exists fails. If the server executes <code>MKDIR</code> successfully but the reply is lost, the client retries and gets an error, even though the operation actually succeeded the first time.<span class="cite"><a href="#ref-1">1</a></span> The book admits it plainly: life is not perfect.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Định luật Voltaire"</span><span class="en-only" lang="en">"Voltaire's Law"</span></h4>
+          <p><span class="vi-only">Mục "Tip" của sách rút ra bài học: có thể thiết kế lại ngữ nghĩa của <code>mkdir</code> để nó idempotent, nhưng cần gì? Triết lý NFS phủ được những trường hợp quan trọng và giữ thiết kế sạch, đơn giản trước thất bại. Chấp nhận đời không hoàn hảo mà vẫn xây hệ thống là dấu hiệu của kỹ thuật tốt. Sách gắn ý này với câu của Voltaire, "cái tốt nhất là kẻ thù của cái tốt", và gọi nó là định luật Voltaire.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's tip draws the lesson: one could redesign <code>mkdir</code>'s semantics to make it idempotent, but why bother? The NFS philosophy covers the important cases and keeps the design clean and simple with regard to failure; accepting that life isn't perfect and still building the system is a sign of good engineering. The book ties this to Voltaire's line that "the best is the enemy of the good" and calls it Voltaire's Law.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Phi trạng thái cộng idempotent cho NFS một điều quý: mất thông điệp và máy chủ sập được xử lý <b>cùng một cách</b>, bằng việc gửi lại.<span class="cite"><a href="#ref-1">1</a></span> Nhưng một hệ thống mà mọi lần đọc ghi đều phải đi qua mạng thì chậm. Để nhanh, NFS phải đệm dữ liệu ở máy khách, và đó là lúc rắc rối mới bắt đầu.</p>
+    <p class="easy-only">Giờ thì thủ thư có ngủ gật cũng không sao. Nhưng nếu lần nào đọc sách cũng phải gọi điện ra thư viện thì rất chậm. Người ta bèn photo vài trang về nhà. <b>Nhớ nhé: bản photo nhanh, nhưng có thể đã cũ.</b></p>
+    <p class="en-only" lang="en">Statelessness plus idempotency gives NFS something precious: lost messages and server crashes are handled <b>the same way</b>, by retrying.<span class="cite"><a href="#ref-1">1</a></span> But a system where every read and write crosses the network is slow. To be fast, NFS must cache data at the client, and that is where new trouble begins.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="bo-dem-nhat-quan" aria-labelledby="bo-dem-nhat-quan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="bo-dem-nhat-quan-title">
+      <span class="standard-copy">Bộ đệm và nhất quán: khi chi tiết hiện thực định nghĩa luôn ngữ nghĩa</span>
+      <span class="easy-only">Bản photo ở nhà: nhanh, nhưng có thể đã lỗi thời</span>
+      <span class="en-only" lang="en">Caching and consistency: when implementation details define the semantics</span>
+    </h2>
+    <p class="standard-copy">Mạng thường không nhanh, nhất là so với bộ nhớ hay đĩa cục bộ. Câu trả lời của NFS là <b>bộ đệm phía khách</b>: dữ liệu (và siêu dữ liệu) đọc từ máy chủ được giữ trong bộ nhớ của khách, nên lần truy cập đầu đắt, các lần sau rất nhanh. Bộ đệm còn là nơi <b>đệm ghi</b>: <code>write()</code> của ứng dụng trả về ngay, dữ liệu chỉ được gửi lên máy chủ sau.<span class="cite"><a href="#ref-1">1</a></span> Nhưng khi nhiều khách cùng có bộ đệm riêng, xuất hiện <b>bài toán nhất quán bộ đệm</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thay vì gọi điện hỏi từng trang, bạn photo cả chương về nhà và đọc thoải mái. Bạn cũng viết nháp vào bản photo trước, lát nữa mới mang ra thư viện sửa bản gốc. Rất nhanh! Nhưng nếu nhà hàng xóm cũng photo cùng chương, ai đang cầm bản mới nhất? <b>Nhớ nhé: nhiều bản sao thì phải lo chuyện bản nào là mới.</b></p>
+    <p class="en-only" lang="en">Networks generally aren't fast, especially compared with local memory or disk. NFS's answer is <b>client-side caching</b>: data (and metadata) read from the server are kept in client memory, so the first access is expensive and later ones are quick. The cache also serves as a <b>write buffer</b>: the application's <code>write()</code> returns at once and the data reach the server only later.<span class="cite"><a href="#ref-1">1</a></span> But once several clients each have their own cache, the <b>cache consistency problem</b> appears.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Bài toán nhất quán bộ đệm có hai mặt. <b>Khả kiến của cập nhật</b> (<span lang="en">update visibility</span>): khi nào thay đổi của một khách trở nên thấy được ở các khách khác. <b>Bộ đệm cũ</b> (<span lang="en">stale cache</span>): máy chủ đã có bản mới, nhưng một khách vẫn đọc bản cũ trong bộ đệm của mình.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Vấn đề thứ nhất: bạn sửa bản photo nhưng chưa mang ra thư viện, nên người khác vẫn mượn bản cũ. Vấn đề thứ hai: thư viện đã có bản mới, nhưng bạn vẫn đọc bản photo cũ ở nhà. <b>Nhớ nhé: một là chưa gửi cái mới đi, hai là chưa bỏ cái cũ đi.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The cache consistency problem has two sides. <b>Update visibility</b>: when do one client's updates become visible at other clients? <b>Stale cache</b>: the server has the new version, but a client still reads the old one from its own cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">C1: đệm F[v1]&nbsp;&nbsp;C2: ghi F[v2]&nbsp;&nbsp;C3: trống<br><br>khả kiến → flush-on-close<br>&nbsp;&nbsp;(đóng tệp ⇒ đẩy lên máy chủ)<br>bộ đệm cũ → GETATTR<br>&nbsp;&nbsp;(sửa sau lúc đệm ⇒ bỏ bản đệm)<br>quá nhiều GETATTR<br>&nbsp;&nbsp;→ attribute cache (vd. 3 giây)</p>
+      <p class="easy-only">sửa xong, đóng sách<br>&nbsp;&nbsp;→ mang bản sửa ra thư viện<br>trước khi đọc bản photo<br>&nbsp;&nbsp;→ hỏi "đã sửa chưa?"<br>hỏi nhiều quá<br>&nbsp;&nbsp;→ tin câu trả lời trong vài giây</p>
+      <p class="en-only" lang="en">C1: caches F[v1]&nbsp;&nbsp;C2: writes F[v2]&nbsp;&nbsp;C3: empty<br><br>visibility → flush-on-close<br>&nbsp;&nbsp;(close ⇒ push to server)<br>stale cache → GETATTR<br>&nbsp;&nbsp;(modified after cached ⇒ invalidate)<br>too many GETATTRs<br>&nbsp;&nbsp;→ attribute cache (e.g. 3 s)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">flush-on-close · GETATTR</span>
+      <h3>
+        <span class="standard-copy">Đóng thì đẩy lên, dùng thì hỏi trước — hai cách vá của NFSv2</span>
+        <span class="easy-only">Đóng sách là mang bản sửa đi, mở bản photo là hỏi bản gốc</span>
+        <span class="en-only" lang="en">Flush on close, check before use — NFSv2's two fixes</span>
+      </h3>
+      <p class="standard-copy">Để giải khả kiến của cập nhật, các khách NFSv2 dùng ngữ nghĩa <b>flush-on-close</b> (còn gọi là <span lang="en">close-to-open</span>): khi ứng dụng ghi rồi đóng tệp, khách đẩy mọi trang bẩn lên máy chủ, nên một lần mở sau đó từ máy khác sẽ thấy bản mới nhất.<span class="cite"><a href="#ref-1">1</a></span> Để giải bộ đệm cũ, trước khi dùng một khối đã đệm, khách gửi <code>GETATTR</code> lấy thuộc tính; nếu thời điểm sửa trên máy chủ mới hơn lúc tệp được đưa vào bộ đệm, khách vô hiệu hoá tệp trong bộ đệm và đọc lại từ máy chủ; nếu không, khách dùng luôn bản đệm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Luật một: hễ "đóng sách" sau khi sửa là mang ngay bản sửa ra thư viện. Luật hai: trước khi đọc bản photo, gọi hỏi "cuốn này sửa lần cuối lúc nào?". Nếu sửa sau lúc mình photo thì vứt bản photo đi và lấy bản mới. <b>Nhớ nhé: đóng là gửi đi, đọc là hỏi trước.</b></p>
+      <p class="en-only" lang="en">For update visibility, NFSv2 clients implement <b>flush-on-close</b> (a.k.a. close-to-open) semantics: when an application writes to a file and then closes it, the client flushes all dirty pages to the server, so a subsequent open from another node sees the latest version.<span class="cite"><a href="#ref-1">1</a></span> For stale caches, before using a cached block the client sends <code>GETATTR</code> for the file's attributes; if the server's modification time is newer than when the file was fetched into the cache, the client invalidates it and rereads from the server; otherwise it uses the cached copy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ví dụ của sách: bạn đăng nhập máy C2, sửa tệp F, rồi sang máy C3 đọc và nhận… bản cũ, vì thay đổi vẫn nằm trong bộ nhớ của C2. Flush-on-close sinh ra để tránh đúng cảnh bực mình này.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Sửa bài ở máy này, sang máy khác mở ra lại thấy bài cũ: rất bực mình!</span>
+        <span class="en-only" lang="en">The book's example: you log into C2, update F, then log into C3 and read it, only to get the old copy, because the change still sits in C2's memory. Flush-on-close exists to prevent exactly this frustration.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản: "hai" hay "ba" máy khách</span><span class="en-only" lang="en">Version difference: "two" or "three" clients</span></h4>
+          <p><span class="vi-only">Bản v1.00 mở mục 49.9 bằng câu bài toán "được minh hoạ rõ nhất với hai máy khách và một máy chủ", nhưng ví dụ ngay sau dùng ba khách C1, C2, C3. Bản PDF trực tuyến (v1.10) sửa thành "ba máy khách".<span class="cite"><a href="#ref-1">1</a></span> Trang này mô tả theo ví dụ ba khách, vốn giống nhau ở cả hai bản.</span><span class="en-only" lang="en">v1.00 opens §49.9 saying the problem "is best illustrated with two clients and a single server", yet the example that follows uses three clients, C1, C2, and C3. The online PDF (v1.10) corrects this to "three clients".<span class="cite"><a href="#ref-1">1</a></span> This page follows the three-client example, which is the same in both versions.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá của flush-on-close</span><span class="en-only" lang="en">The price of flush-on-close</span></h4>
+          <p><span class="vi-only">Flush-on-close được thêm vào cho "hợp lý", nhưng gây ra một vấn đề hiệu năng: một tệp tạm sống ngắn, tạo ra rồi xoá ngay, vẫn bị đẩy lên máy chủ. Một hiện thực lý tưởng hơn có thể giữ những tệp như thế trong bộ nhớ cho tới khi bị xoá, bỏ hẳn lượt nói chuyện với máy chủ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Flush-on-close was added to "make sense", but it introduced a performance problem: a short-lived temporary file, created and soon deleted, is still forced to the server. A more ideal implementation might keep such files in memory until deleted and skip the server interaction entirely.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">attribute cache</span>
+      <h3>
+        <span class="standard-copy">Bộ đệm thuộc tính — bớt GETATTR, thêm khó đoán</span>
+        <span class="easy-only">Tin câu trả lời cũ trong vài giây cho đỡ phải hỏi</span>
+        <span class="en-only" lang="en">Attribute cache — fewer GETATTRs, less predictability</span>
+      </h3>
+      <p class="standard-copy">Khi nhóm Sun hiện thực cách kiểm tra trên, máy chủ NFS bỗng bị ngập trong <code>GETATTR</code>. Trường hợp phổ biến là một tệp chỉ được một khách dùng, vậy mà khách vẫn phải liên tục hỏi "có ai sửa tệp này chưa?", trong khi phần lớn thời gian chẳng ai sửa.<span class="cite"><a href="#ref-1">1</a></span> Cách vá (một phần) là thêm <b>bộ đệm thuộc tính</b> ở mỗi khách: thuộc tính được đưa vào bộ đệm khi tệp được truy cập lần đầu và hết hạn sau một khoảng thời gian, sách lấy ví dụ 3 giây; trong khoảng đó, mọi truy cập dùng thẳng bản đệm mà không cần liên lạc với máy chủ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu mỗi lần lật trang bạn đều gọi điện hỏi "đã sửa chưa?", thư viện sẽ bị réo cháy máy. Thế là bạn quyết định: hỏi một lần rồi tin câu trả lời trong 3 giây. Đỡ cho thư viện, nhưng trong 3 giây ấy, có thể bạn đang đọc bản cũ mà không biết. <b>Nhớ nhé: bớt hỏi thì nhanh hơn, nhưng đôi khi đọc phải bản cũ.</b></p>
+      <p class="en-only" lang="en">When the Sun team implemented that check, the NFS server was suddenly flooded with <code>GETATTR</code>s. The common case was a file accessed by a single client, yet the client kept asking "has anyone changed this file?" when most of the time no one had.<span class="cite"><a href="#ref-1">1</a></span> The (partial) remedy was an <b>attribute cache</b> at each client: attributes are cached when the file is first accessed and time out after some period, the book's example being 3 seconds; during that window all accesses use the cached file with no server communication.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách nhận xét rằng bộ đệm thuộc tính làm cho rất khó biết mình đang nhận phiên bản nào của tệp: lúc thì bản mới nhất, lúc thì bản cũ chỉ vì thuộc tính chưa hết hạn. Phần lớn thời gian không sao, nhưng điều này "đã và vẫn" thỉnh thoảng gây hành vi lạ.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Có lúc bạn thấy bản mới, có lúc lại thấy bản cũ, chỉ vì bạn "tin" câu trả lời cũ thêm vài giây.</span>
+        <span class="en-only" lang="en">The book observes that the attribute cache makes it very hard to know which version of a file you are getting: sometimes the latest, sometimes an old one simply because the cached attributes have not yet timed out. Usually fine, it would (and still does!) occasionally lead to odd behavior.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hiện thực định nghĩa ngữ nghĩa</span><span class="en-only" lang="en">Implementation defines semantics</span></h4>
+          <p><span class="vi-only">Kết luận đáng nhớ nhất của mục 49.10: bộ đệm phía khách của NFS là một ví dụ mà <b>chi tiết hiện thực quy định ngữ nghĩa mà người dùng quan sát được</b>, thay vì ngược lại.<span class="cite"><a href="#ref-1">1</a></span> Không ai ngồi viết đặc tả "bạn có thể thấy bản cũ trong tối đa vài giây"; hành vi ấy nảy ra từ một miếng vá hiệu năng.</span><span class="en-only" lang="en">The most memorable conclusion of §49.10: NFS client caching is an example where <b>details of an implementation define user-observable semantics</b>, instead of the other way around.<span class="cite"><a href="#ref-1">1</a></span> No one sat down and specified "you may see a stale version for up to a few seconds"; that behavior fell out of a performance patch.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Thiết kế cho trường hợp phổ biến</span><span class="en-only" lang="en">Design for the common case</span></h4>
+          <p><span class="vi-only">Sách dùng nguyên tắc "thiết kế cho trường hợp phổ biến và làm nó chạy tốt" để chẩn đoán cơn lũ <code>GETATTR</code>: kiểm tra mỗi lần dùng là đúng cho trường hợp hiếm (nhiều khách cùng sửa), nhưng làm khổ trường hợp thường gặp (một khách dùng lặp lại).<span class="cite"><a href="#ref-1">1</a></span> Bộ đệm thuộc tính là một thoả hiệp nghiêng về trường hợp thường gặp, và cái giá là sự rõ ràng của ngữ nghĩa.</span><span class="en-only" lang="en">The book uses the principle "design for the common case, and make it work well" to diagnose the <code>GETATTR</code> flood: checking on every use is correct for the rare case (many clients sharing a file) but punishes the common one (a single client using it repeatedly).<span class="cite"><a href="#ref-1">1</a></span> The attribute cache is a compromise tilted toward the common case, paid for in clarity of semantics.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">stable storage</span>
+      <h3>
+        <span class="standard-copy">Ghi bền ở máy chủ — không được báo "xong" khi chưa xuống đĩa</span>
+        <span class="easy-only">Thủ thư chỉ được nói "đã ghi" khi thật sự đã chép vào sổ</span>
+        <span class="en-only" lang="en">Durable writes at the server — never say "done" before it is on disk</span>
+      </h3>
+      <p class="standard-copy">Máy chủ NFS cũng có bộ đệm, và đọc từ bộ nhớ thì vô hại. Nhưng với ghi, máy chủ <b>tuyệt đối không được</b> trả "thành công" cho một <code>WRITE</code> trước khi dữ liệu đã nằm trên lưu trữ bền.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách: ba lần ghi lần lượt điền khối 1 bằng chữ a, khối 2 bằng b, khối 3 bằng c, lên một tệp vốn chứa x, y, z. Nếu máy chủ báo thành công cho lần ghi thứ hai khi nó mới nằm trong bộ nhớ rồi sập, sau khi khởi động lại nó vẫn nhận lần ghi thứ ba. Với khách, mọi yêu cầu đều thành công, nhưng tệp lại thành a, <b>y</b>, c: một khối cũ bị bỏ lại giữa tệp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn nhờ thủ thư chép ba trang. Thủ thư nói "xong trang 2 rồi" nhưng thật ra mới nhớ trong đầu, chưa chép, rồi ngủ gật. Tỉnh dậy, thủ thư chép tiếp trang 3. Bạn tưởng cả ba trang đều xong, nhưng trang 2 vẫn là nội dung cũ! <b>Nhớ nhé: máy chủ chỉ được nói "xong" khi dữ liệu đã nằm an toàn trên đĩa.</b></p>
+      <p class="en-only" lang="en">NFS servers cache too, and reads from memory are harmless. But for writes, a server <b>absolutely may not</b> return success on a <code>WRITE</code> before the data reach stable storage.<span class="cite"><a href="#ref-1">1</a></span> The book's example: three writes fill block 1 with a's, block 2 with b's, block 3 with c's, over a file that held x's, y's, and z's. If the server acknowledges the second write while it is only in memory and then crashes, after rebooting it still receives the third. To the client every request succeeded, yet the file reads a, <b>y</b>, c: an old chunk left in the middle.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Yêu cầu này biến tốc độ ghi thành nút thắt chính của máy chủ NFS. Sách kể có những công ty (như Network Appliance) ra đời chỉ để làm máy chủ NFS ghi nhanh: đặt ghi vào bộ nhớ có pin dự phòng để trả lời ngay mà không sợ mất dữ liệu, và dùng một hệ thống tệp được thiết kế để ghi xuống đĩa nhanh.<span class="cite"><a href="#ref-1">1</a></span> Bài báo WAFL của Hitz và cộng sự mô tả việc dùng NVRAM để ghi nhật ký các yêu cầu NFS kể từ điểm nhất quán gần nhất.<span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Có hãng làm hẳn những "thư viện" chuyên ghi nhanh, nhờ một cuốn sổ nháp có pin không bao giờ mất chữ.</span>
+        <span class="en-only" lang="en">This requirement makes write performance the main bottleneck of an NFS server. The book notes that companies such as Network Appliance came into existence just to build NFS servers that write quickly: put writes in battery-backed memory so they can reply at once without fear of loss, and use a file system designed to write to disk quickly.<span class="cite"><a href="#ref-1">1</a></span> The WAFL paper by Hitz et al. describes using NVRAM to log NFS requests since the last consistency point.<span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao đây là một phần của "phi trạng thái"</span><span class="en-only" lang="en">Why this is part of statelessness</span></h4>
+          <p><span class="vi-only">Ghi đồng bộ xuống lưu trữ bền là điều cho phép khách phát hiện máy chủ sập trong lúc ghi và gửi lại cho tới khi thành công.<span class="cite"><a href="#ref-1">1</a></span> RFC 1094 coi đây là một phần quan trọng của tính phi trạng thái: khi <code>WRITE</code> trả về, khách có thể bỏ dữ liệu đã ghi; nếu máy chủ trì hoãn việc đẩy xuống đĩa, khách sẽ phải giữ các yêu cầu để gửi lại khi máy chủ sập.<span class="cite"><a href="#ref-3">3</a></span> Sandberg thêm rằng với máy chủ UNIX, không chỉ khối dữ liệu mà cả khối gián tiếp và khối chứa inode bị sửa đều phải được đẩy xuống đĩa trước khi trả lời.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">Synchronous writes to stable storage are what let a client detect a server crash during a write and retry until it succeeds.<span class="cite"><a href="#ref-1">1</a></span> RFC 1094 calls this a very important part of the server's statelessness: when a <code>WRITE</code> returns, the client may discard the data; if the server delayed flushing, the client would have to save requests to resend after a server crash.<span class="cite"><a href="#ref-3">3</a></span> Sandberg adds that for UNIX servers not only the data block but any modified indirect blocks and the inode block must be flushed before returning.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Di sản lâu bền nhất: VFS/vnode</span><span class="en-only" lang="en">The most lasting legacy: VFS/vnode</span></h4>
+          <p><span class="vi-only">Mục "Aside" của sách nhắc rằng để đưa NFS vào hệ điều hành, Sun giới thiệu giao diện <span lang="en">Virtual File System</span> / <span lang="en">vnode</span>: tầng VFS gồm các thao tác trên cả hệ thống tệp (mount, unmount, thống kê, đẩy ghi bẩn), tầng vnode gồm các thao tác trên một tệp (open, close, read, write…). Sách ghi rằng nhiều hệ thống hiện đại có một dạng tầng như thế, gồm Linux, các biến thể BSD, macOS và cả Windows.<span class="cite"><a href="#ref-1">1</a></span> Bài báo của Kleiman mô tả kiến trúc này như cách "cắm" nhiều hệ thống tệp, cục bộ hay từ xa, vào nhân Sun UNIX, giống như thêm trình điều khiển thiết bị.<span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en">The book's aside notes that to fit NFS into the OS, Sun introduced the Virtual File System / vnode interface: the VFS layer holds whole-file-system operations (mount, unmount, statistics, forcing dirty writes), the vnode layer holds per-file operations (open, close, read, write…). The book says many modern systems have some form of it, including Linux, BSD variants, macOS, and even Windows.<span class="cite"><a href="#ref-1">1</a></span> Kleiman's paper describes the architecture as a way to "plug" multiple file systems, local or remote, into the Sun UNIX kernel, much as device drivers are added.<span class="cite"><a href="#ref-4">4</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Điều chương chưa bàn: an ninh</span><span class="en-only" lang="en">What the chapter leaves out: security</span></h4>
+          <p><span class="vi-only">Phần tóm tắt thừa nhận an ninh của các bản NFS đầu "lỏng lẻo đáng kể": người dùng trên một máy khách khá dễ giả làm người khác để truy cập hầu như mọi tệp. Việc tích hợp với các dịch vụ xác thực nghiêm túc hơn như Kerberos về sau đã khắc phục những thiếu sót đó.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The summary admits that security in early NFS implementations was remarkably lax: a user on a client could rather easily masquerade as others and reach virtually any file. Later integration with more serious authentication services such as Kerberos addressed these deficiencies.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tóm lại: NFS xoay quanh phục hồi nhanh và đơn giản khi máy chủ sập, đạt được nhờ thiết kế giao thức cẩn thận, trong đó idempotent là cốt lõi. Bộ đệm làm mọi thứ phức tạp hơn; NFS giải nhất quán bộ đệm theo kiểu hơi tuỳ tiện nên đôi khi lộ ra hành vi kỳ quặc; và ở máy chủ, ghi phải xuống lưu trữ bền trước khi báo thành công.<span class="cite"><a href="#ref-1">1</a></span> Chương tiếp theo, về AFS, chọn một lời giải khác cho đúng những câu hỏi này.</p>
+    <p class="easy-only">Thủ thư không cần sổ, lời nhờ nào cũng gửi lại được, bản photo phải được kiểm tra, và chữ "xong" chỉ được nói khi đã chép thật. <b>Nhớ nhé: NFS đổi một chút "rõ ràng" lấy rất nhiều "nhanh và bền".</b></p>
+    <p class="en-only" lang="en">The book sums up: NFS centres on simple and fast recovery from server failure, achieved through careful protocol design with idempotency at its core. Caching complicates things; NFS resolves cache consistency in a slightly ad hoc fashion that occasionally shows weird behavior; and at the server, writes must reach stable storage before success is returned.<span class="cite"><a href="#ref-1">1</a></span> The next chapter, on AFS, answers these same questions differently.</p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Phi trạng thái nghĩa là máy chủ không lưu gì”</span>
+          <span class="en-only" lang="en">“Stateless means the server stores nothing”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> máy chủ NFS phi trạng thái thì không giữ dữ liệu nào cả.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> máy chủ vẫn giữ tệp trên đĩa; thứ nó không giữ là trạng thái <i>về khách</i>: tệp nào đang mở, con trỏ ở đâu, ai đệm khối nào.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a stateless NFS server keeps no data at all.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the server still keeps files on disk; what it does not keep is state <i>about clients</i>: which files are open, where pointers are, who caches which blocks.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Gửi lại thì luôn vô hại”</span>
+          <span class="en-only" lang="en">“Retrying is always harmless”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mọi thao tác NFS đều idempotent nên gửi lại không bao giờ đổi kết quả.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> <i>phần lớn</i> thao tác là idempotent; <code>MKDIR</code> thì không, và một lần gửi lại có thể báo lỗi cho thao tác thật ra đã thành công.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> every NFS operation is idempotent, so a retry never changes the outcome.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> <i>most</i> operations are idempotent; <code>MKDIR</code> is not, and a retry can report failure for an operation that in fact succeeded.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“NFS luôn cho tôi bản mới nhất”</span>
+          <span class="en-only" lang="en">“NFS always gives me the latest version”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nhờ <code>GETATTR</code>, khách NFS không bao giờ đọc phải bản cũ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> bộ đệm thuộc tính khiến khách có thể dùng bản đệm cũ cho tới khi thuộc tính hết hạn; sách gọi đó là nguồn của hành vi lạ thỉnh thoảng xảy ra.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> thanks to <code>GETATTR</code>, an NFS client never reads a stale version.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the attribute cache lets a client use an old cached copy until the attributes time out; the book calls this a source of occasional odd behavior.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cách NFS sống sót qua sự cố</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasp how NFS survives failure</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nắm vì sao NFS chọn phi trạng thái, vì sao gửi lại là an toàn, và bộ đệm đã đổi gì lấy gì. Đó là nền để so sánh với AFS ở Chương 50.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you grasp why NFS chose statelessness, why retrying is safe, and what caching traded for what: the groundwork for comparing it with AFS in Chapter 50.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao một <code>fd</code> do máy chủ cấp lại làm việc phục hồi sau sự cố khó đi, theo cả hai chiều: máy chủ sập và máy khách sập?</p>
+        <p class="deep-only">Gợi ý sâu hơn: trạng thái ấy chuyển đi đâu trong NFS, và vì sao mất nó ở đó lại ít hại hơn?</p>
+      </li>
+      <li>
+        <p>File handle gồm những thành phần nào? Số thế hệ ngăn chặn lỗi gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao file handle được coi là "mờ" đối với máy khách?</p>
+      </li>
+      <li>
+        <p>Vì sao <code>WRITE</code> trong NFS là idempotent, còn <code>MKDIR</code> thì không? Nhờ idempotent, khách xử lý ba trường hợp mất mát của hình 49.6 như thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: nếu <code>WRITE</code> chỉ "nối vào cuối tệp" thay vì mang offset, chuyện gì xảy ra khi gửi lại?</p>
+      </li>
+      <li>
+        <p>Phân biệt "khả kiến của cập nhật" và "bộ đệm cũ". Flush-on-close và <code>GETATTR</code> lần lượt giải mặt nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao bộ đệm thuộc tính khiến "chi tiết hiện thực định nghĩa ngữ nghĩa"?</p>
+      </li>
+      <li>
+        <p>Trong ví dụ a/b/c ghi đè x/y/z, vì sao máy chủ báo thành công quá sớm lại để tệp thành a, y, c? Các nhà sản xuất máy chủ NFS giảm cái giá của ghi đồng bộ bằng cách nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: liên hệ với hệ thống tệp cấu trúc nhật ký ở Chương 43.</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao thủ thư không nên giữ sổ "ai đang đọc gì"?</p></li>
+      <li><p>Mã số của một cuốn sách gồm những gì?</p></li>
+      <li><p>Vì sao nhắn lại "ghi chữ A vào ô số 5" không làm hỏng gì?</p></li>
+      <li><p>Đọc bản photo cũ ở nhà thì có rủi ro gì, và NFS hỏi lại thư viện bằng cách nào?</p></li>
+      <li><p>Vì sao thủ thư chỉ được nói "xong" khi đã chép thật?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why does a server-issued <code>fd</code> make crash recovery hard in both directions: server crash and client crash?</p></li>
+      <li><p>What are a file handle's components? What error does the generation number prevent?</p></li>
+      <li><p>Why is NFS <code>WRITE</code> idempotent while <code>MKDIR</code> is not? How does idempotency let a client handle the three loss cases of Figure 49.6?</p></li>
+      <li><p>Distinguish update visibility from a stale cache. Which does flush-on-close address, and which <code>GETATTR</code>?</p></li>
+      <li><p>In the a/b/c over x/y/z example, why does a premature success leave the file as a, y, c? How do NFS server vendors reduce the cost of synchronous writes?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">NFSv2 đặt cược vào một ý đơn giản: <span class="closing-accent">máy chủ không cần nhớ gì về khách</span>. Mỗi yêu cầu tự mang file handle và offset, và vì phần lớn thao tác <span class="closing-accent">làm nhiều lần cũng như làm một lần</span>, máy khách đối phó với mất gói và máy chủ sập bằng cùng một động tác: gửi lại. Bộ đệm mang lại tốc độ nhưng cũng mang theo <span class="closing-accent">những phiên bản cũ khó đoán</span>, còn máy chủ chỉ được nói "xong" khi dữ liệu đã nằm trên lưu trữ bền.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thủ thư NFS <span class="closing-accent">không cần sổ ghi nhớ</span>. Lời nhờ nào cũng ghi đủ thông tin và <span class="closing-accent">nhắn lại bao lần cũng được</span>. Bản photo ở nhà thì nhanh nhưng <span class="closing-accent">đôi khi đã cũ</span>. <b>Nhớ nhé: không nhớ gì, hỏi lại vô hại, và chỉ nói "xong" khi đã chép thật.</b></p>
+    <p class="en-only" lang="en">NFSv2 bets on a simple idea: <span class="closing-accent">the server need remember nothing about its clients</span>. Every request carries its own file handle and offset, and because most operations <span class="closing-accent">have the same effect done many times as done once</span>, a client handles lost packets and crashed servers with one move: retry. Caching brings speed but also <span class="closing-accent">hard-to-predict stale versions</span>, and the server may say "done" only once data sit on stable storage.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-48-distributed-systems.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 48 · Hệ phân tán</span>
+    <span class="nav-title en-only" lang="en">Chapter 48 · Distributed Systems</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-50-the-andrew-file-system-afs.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 50 · Hệ thống tệp Andrew (AFS)</span>
+    <span class="nav-title en-only" lang="en">Chapter 50 · The Andrew File System (AFS)</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 49, “Sun’s Network File System (NFS)” (tr. 621–638 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả (bản trực tuyến là v1.10; các khác biệt được ghi ở mức Đầy đủ).<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 49, “Sun’s Network File System (NFS)” (pp. 621–638 per the book's table of contents), freely available as a per-chapter PDF on the authors' site (the online copy is v1.10; differences are noted at the Deep level).<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 49 “Sun’s Network File System (NFS)” (per-chapter PDF, online copy v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/dist-nfs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/dist-nfs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Russel Sandberg, “The Sun Network Filesystem: Design, Implementation and Experience”, USENIX Summer 1986 (cited by the book as [S86]). — <a href="https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf" target="_blank" rel="noopener noreferrer">cs.ucf.edu/~eurip/papers/sandbergnfs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Sun Microsystems, Inc., “NFS: Network File System Protocol Specification”, RFC 1094, March 1989 (cited by the book as [Sun89]). — <a href="https://www.rfc-editor.org/rfc/rfc1094" target="_blank" rel="noopener noreferrer">rfc-editor.org/rfc/rfc1094</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">S. R. Kleiman, “Vnodes: An Architecture for Multiple File System Types in Sun UNIX”, USENIX Summer 1986 (cited by the book as [K86]). — <a href="http://www.cs.fsu.edu/~awang/courses/cop5611_s2024/vnode.pdf" target="_blank" rel="noopener noreferrer">cs.fsu.edu/~awang/courses/cop5611_s2024/vnode.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">Dave Hitz, James Lau &amp; Michael Malcolm, “File System Design for an NFS File Server Appliance”, USENIX Winter 1994 (cited by the book as [HLM94]). — <a href="https://www.usenix.org/legacy/publications/library/proceedings/sf94/full_papers/hitz.a" target="_blank" rel="noopener noreferrer">usenix.org/legacy/…/sf94/full_papers/hitz.a</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-48-distributed-systems.html">chapter 48</a>
+      <a href="chapter-50-the-andrew-file-system-afs.html">chapter 50</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 23 · Hệ thống bộ nhớ ảo hoàn chỉnh — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 23 “Complete Virtual Memory Systems” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): VAX/VMS với trang 512 byte, bảng trang trong bộ nhớ ảo của nhân, trang 0 không hợp lệ, FIFO phân đoạn và danh sách cơ hội thứ hai, gom ghi, cấp phát trang 0 theo yêu cầu, sao-khi-ghi; Linux với địa chỉ logic và ảo của nhân, bảng trang bốn cấp, trang lớn, bộ đệm trang hợp nhất và 2Q; và an ninh: NX, ROP, ASLR, Meltdown, Spectre, KPTI. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.23";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 23 · Complete Virtual Memory Systems</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="mo-dau" aria-labelledby="mo-dau-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 23 · Hệ thống bộ nhớ ảo hoàn chỉnh</span>
+      <span class="en-only" lang="en">Chapter 23 · Complete Virtual Memory Systems</span>
+    </p>
+
+    <h1 id="mo-dau-title">
+      <span class="standard-copy">Lắp mọi mảnh ghép lại: một hệ thống bộ nhớ ảo thật trông ra sao?</span>
+      <span class="easy-only">Từ từng viên gạch đến cả ngôi nhà bộ nhớ ảo</span>
+      <span class="en-only" lang="en">Putting the pieces together: what does a real virtual memory system look like?</span>
+    </h1>
+
+    <p class="standard-copy">Các chương trước đã cho ta từng viên gạch: nhiều kiểu bảng trang, TLB, và các chính sách chọn trang để giữ hay đuổi. Chương 23 lùi lại một bước để xem cả ngôi nhà. Câu hỏi then chốt của hai tác giả là: một hệ thống bộ nhớ ảo <i>hoàn chỉnh</i> cần những tính năng gì, và mỗi tính năng cải thiện hiệu năng, an ninh hay chức năng ra sao?<span class="cite"><a href="#ref-1">1</a></span> Ông bà trả lời qua hai hệ thống: <b>VAX/VMS</b> — một trong những trình quản lý bộ nhớ ảo "hiện đại" sớm nhất, phát triển trong thập niên 1970 và đầu 1980 — và <b>Linux</b>, hệ thống chạy từ điện thoại tới trung tâm dữ liệu.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bạn đã học cách làm gạch, làm cửa, làm mái. Giờ là lúc đi tham quan hai ngôi nhà thật: một ngôi nhà cổ xây từ gần 50 năm trước nhưng vẫn rất khéo, và một ngôi nhà hiện đại mà hàng tỉ người đang ở. Xem họ ghép các mảnh lại thế nào, và thêm những mẹo gì mà sách giáo khoa chưa kể. <b>Nhớ nhé: chương này không có viên gạch mới nào lớn — nó cho bạn thấy cả ngôi nhà.</b></p>
+    <p class="en-only" lang="en">Earlier chapters handed us the bricks: many page-table designs, the TLB, and policies for which pages to keep or evict. Chapter 23 steps back to look at the whole house. The authors' crux: what features are needed to realise a <i>complete</i> virtual memory system, and how does each improve performance, security, or functionality?<span class="cite"><a href="#ref-1">1</a></span> They answer through two systems: <b>VAX/VMS</b> — one of the earliest "modern" virtual memory managers, built in the 1970s and early 1980s — and <b>Linux</b>, which runs on everything from phones to datacentres.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Lý do chọn VMS được nói thẳng: một số lượng đáng ngạc nhiên các kỹ thuật của nó vẫn còn sống đến hôm nay, và hai tác giả nhắc rằng ý tưởng 50 năm tuổi vẫn đáng biết — điều hiển nhiên trong vật lý nhưng cần được nói ra trong các ngành chạy theo công nghệ như khoa học máy tính. Linux được chọn vì nó phải chạy tốt trên cả máy yếu như điện thoại lẫn hệ đa nhân lớn nhất, nên bộ nhớ ảo của nó buộc phải linh hoạt.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The reason for choosing VMS is stated plainly: a surprising number of its techniques survive today, and the authors remark that 50-year-old ideas are still worth knowing — obvious in physics, but something that must be said aloud in technology-driven fields like computer science. Linux is chosen because it must run well on both underpowered phones and the most scalable multicore systems, so its VM has to be flexible.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> một hệ thống bộ nhớ ảo hoàn chỉnh không chỉ là bảng trang cộng chính sách thay trang, mà là cả một bộ thủ thuật phục vụ hiệu năng, chức năng và an ninh — nhiều thủ thuật trong đó (nhân hệ điều hành ánh xạ vào mọi không gian địa chỉ, trang 0 không hợp lệ, gom ghi, cấp phát trang 0 theo yêu cầu, sao-khi-ghi) đã có từ VAX/VMS và vẫn sống trong Linux, còn Linux bổ sung trang lớn, bộ đệm trang hợp nhất với thay trang kiểu 2Q, và một lớp phòng thủ an ninh mà các hệ thống cổ chưa từng cần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> một hệ thống bộ nhớ ảo thật là cả một hộp đồ nghề. Nhiều món trong hộp — như "chưa cần thì chưa làm" — đã có từ ngôi nhà cổ VAX/VMS và vẫn được Linux dùng. Linux thêm những món mới: trang to để tra cứu nhanh hơn, một kho đệm chung cho mọi thứ, và nhiều ổ khoá chống kẻ trộm. <b>Nhớ nhé: ý tưởng tốt sống rất lâu; cái mới thường xây trên cái cũ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a complete virtual memory system is not just page tables plus a replacement policy but a whole kit of tricks serving performance, functionality and security — many of them (the kernel mapped into every address space, an invalid page 0, clustered writes, demand zeroing, copy-on-write) already present in VAX/VMS and still alive in Linux, while Linux adds huge pages, a unified page cache with 2Q-style replacement, and a layer of security defences ancient systems never needed.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: hệ thống bộ nhớ ảo hoàn chỉnh ở trung tâm, nối với ba ý: VAX/VMS với bảng trang trong bộ nhớ ảo của nhân, FIFO phân đoạn và các thủ thuật lười; Linux với bảng trang bốn cấp, trang lớn và bộ đệm trang 2Q; và an ninh với NX, ASLR và KPTI. Diagram: a complete virtual memory system at the centre, linked to three ideas: VAX/VMS with page tables in kernel virtual memory, segmented FIFO and lazy tricks; Linux with four-level page tables, huge pages and a 2Q page cache; and security with NX, ASLR and KPTI.">
+    <div class="core">
+      <b>complete VM system</b>
+      <small class="standard-copy">Bảng trang, TLB, chính sách — cộng mọi thủ thuật của hệ thật</small>
+      <small class="easy-only">Cả hộp đồ nghề, không chỉ vài món</small>
+      <small class="en-only" lang="en">Page tables, TLB, policy — plus every trick a real system adds</small>
+    </div>
+
+    <div class="node">
+      <b>VAX/VMS · 1970s–80s</b>
+      <small class="standard-copy">Trang 512 byte, FIFO phân đoạn, trang 0 theo yêu cầu, sao-khi-ghi</small>
+      <small class="easy-only">Ngôi nhà cổ với những mẹo "lười" rất khôn</small>
+      <small class="en-only" lang="en">512-byte pages, segmented FIFO, demand zeroing, copy-on-write</small>
+    </div>
+
+    <div class="node">
+      <b>Linux · x86-64</b>
+      <small class="standard-copy">Bảng trang bốn cấp, trang lớn, bộ đệm trang hợp nhất với 2Q</small>
+      <small class="easy-only">Ngôi nhà hiện đại: trang to, kho đệm chung</small>
+      <small class="en-only" lang="en">Four-level page tables, huge pages, a unified 2Q page cache</small>
+    </div>
+
+    <div class="node">
+      <b>NX · ASLR · KPTI</b>
+      <small class="standard-copy">Phòng thủ tràn bộ đệm, ROP, Meltdown và Spectre</small>
+      <small class="easy-only">Những ổ khoá chống kẻ trộm bộ nhớ</small>
+      <small class="en-only" lang="en">Defences against buffer overflows, ROP, Meltdown and Spectre</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#vax-vms">
+    <span>01</span>
+    <b class="standard-copy">VAX/VMS: ngôi nhà cổ và những mẹo còn sống</b>
+    <b class="easy-only">Ngôi nhà cổ và mẹo "lười" khôn ngoan</b>
+    <b class="en-only" lang="en">VAX/VMS: the classic system and its surviving tricks</b>
+  </a>
+  <a href="#linux-vm">
+    <span>02</span>
+    <b class="standard-copy">Linux: không gian địa chỉ, bảng trang, trang lớn, bộ đệm trang</b>
+    <b class="easy-only">Ngôi nhà hiện đại Linux</b>
+    <b class="en-only" lang="en">Linux: address space, page tables, huge pages, page cache</b>
+  </a>
+  <a href="#linux-security">
+    <span>03</span>
+    <b class="standard-copy">An ninh: từ tràn bộ đệm đến Meltdown và Spectre</b>
+    <b class="easy-only">Những ổ khoá chống kẻ trộm</b>
+    <b class="en-only" lang="en">Security: from buffer overflows to Meltdown and Spectre</b>
+  </a>
+  <a href="#chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="vax-vms" aria-labelledby="vax-vms-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="vax-vms-title">
+      <span class="standard-copy">VAX/VMS — phần mềm khéo léo che đi khuyết điểm của phần cứng</span>
+      <span class="easy-only">Ngôi nhà cổ: thợ giỏi sửa được móng yếu</span>
+      <span class="en-only" lang="en">VAX/VMS — clever software hiding the hardware's flaws</span>
+    </h2>
+    <p class="standard-copy">Kiến trúc máy tính mini VAX-11 do Digital Equipment Corporation (DEC) giới thiệu cuối thập niên 1970; hệ điều hành của nó, VAX/VMS, có một trong các kiến trúc sư chính là Dave Cutler — người sau này dẫn dắt việc phát triển Windows NT.<span class="cite"><a href="#ref-1">1</a></span> VMS phải chạy tốt trên cả máy VAX rất rẻ lẫn máy rất mạnh cùng dòng, và theo hai tác giả, nó là ví dụ xuất sắc về việc dùng phần mềm để che đi những khuyết điểm cố hữu của kiến trúc phần cứng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    <p class="easy-only">Hãy tưởng tượng một ngôi nhà có móng hơi yếu và cửa sổ hơi nhỏ, nhưng người thợ giỏi đã nghĩ ra nhiều mẹo để nhà vẫn ở rất tốt. VMS chính là người thợ ấy: phần cứng VAX có vài điểm chưa hay, và phần mềm VMS bù lại. <b>Nhớ nhé: phần mềm khéo có thể bù cho phần cứng chưa hoàn hảo.</b></p>
+    <p class="en-only" lang="en">The VAX-11 minicomputer architecture was introduced by Digital Equipment Corporation (DEC) in the late 1970s; its OS, VAX/VMS, had as one of its primary architects Dave Cutler, who later led the development of Windows NT.<span class="cite"><a href="#ref-1">1</a></span> VMS had to run well on both very cheap VAXen and very powerful machines in the same family, and in the authors' view it is an excellent example of software hiding the architecture's inherent flaws.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Không gian địa chỉ ảo VAX-11 rộng 32 bit cho mỗi tiến trình, chia thành trang 512 byte: một địa chỉ ảo gồm VPN 23 bit và độ dời 9 bit, trong đó hai bit cao của VPN chọn phân đoạn — tức VAX là một hệ <b>lai giữa phân trang và phân đoạn</b>. Nửa dưới là "không gian tiến trình" (P0 cho mã và heap, P1 cho stack), nửa trên là không gian hệ thống S, nơi mã và dữ liệu được bảo vệ của hệ điều hành cư trú.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi chương trình có một "toà nhà" địa chỉ riêng, chia thành nhiều phòng rất nhỏ (512 byte). Tầng dưới là chỗ của chương trình (một khu cho mã và heap, một khu cho stack), tầng trên là chỗ của hệ điều hành — tầng này giống nhau ở mọi toà nhà. <b>Nhớ nhé: VAX vừa chia phòng (trang) vừa chia khu (phân đoạn).</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The VAX-11 gave each process a 32-bit virtual address space divided into 512-byte pages: a virtual address is a 23-bit VPN plus a 9-bit offset, with the upper two VPN bits selecting the segment — so the VAX was a <b>hybrid of paging and segmentation</b>. The lower half is "process space" (P0 for code and heap, P1 for the stack); the upper half is system space S, home to the OS's protected code and data.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">địa chỉ ảo 32 bit = VPN 23 bit + độ dời 9 bit<br>trang = 2<sup>9</sup> = 512 byte<br>P0: mã + heap · P1: stack<br>S: nhân (dùng chung cho mọi tiến trình)</p>
+      <p class="easy-only">phòng rất nhỏ: 512 byte<br>tầng dưới: chương trình<br>tầng trên: hệ điều hành<br>tầng trên giống nhau ở mọi nhà</p>
+      <p class="en-only" lang="en">32-bit virtual address = 23-bit VPN + 9-bit offset<br>page = 2<sup>9</sup> = 512 bytes<br>P0: code + heap · P1: stack<br>S: kernel (shared by every process)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">page tables in kernel virtual memory</span>
+      <h3>
+        <span class="standard-copy">Bảng trang nằm trong bộ nhớ ảo của nhân — chống trang quá nhỏ</span>
+        <span class="easy-only">Cất sổ địa chỉ vào kho để đỡ chật bàn</span>
+        <span class="en-only" lang="en">Page tables in kernel virtual memory — taming tiny pages</span>
+      </h3>
+      <p class="standard-copy">Mối lo lớn của các nhà thiết kế VMS là trang 512 byte quá nhỏ — một kích thước chọn vì lý do lịch sử — khiến bảng trang tuyến tính phình to quá mức. VMS giảm áp lực ấy theo hai cách. Thứ nhất, nhờ chia không gian người dùng thành hai vùng P0 và P1, mỗi tiến trình có một bảng trang cho từng vùng, nên phần trống giữa heap và stack không tốn chỗ bảng trang; thanh ghi base giữ địa chỉ bảng trang của phân đoạn, bounds giữ số mục. Thứ hai, hệ điều hành đặt bảng trang người dùng (hai bảng mỗi tiến trình) ngay trong <i>bộ nhớ ảo của nhân</i>, ở phân đoạn S; khi bộ nhớ bị áp lực nặng, nhân có thể đẩy các trang của bảng trang ra đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi chương trình cần một cuốn sổ ghi "phòng ảo nào ứng với phòng thật nào". Vì phòng quá nhỏ nên sổ rất dày. VMS làm hai việc: chỉ ghi những khu thực sự dùng (bỏ khoảng trống ở giữa), và cất chính cuốn sổ vào kho — lúc chật thì đem bớt trang sổ ra kho ngoài (đĩa). <b>Nhớ nhé: chính bảng trang cũng có thể được "ảo hoá".</b></p>
+      <p class="en-only" lang="en">A major concern of the VMS designers was the tiny 512-byte page — a size chosen for historical reasons — which makes simple linear page tables excessively large. VMS relieved the pressure in two ways. First, by splitting user space into P0 and P1, each process gets one page table per region, so the unused space between heap and stack costs no page-table space; a base register holds the segment's page-table address and a bounds register its size. Second, the OS places user page tables (two per process) in <i>kernel virtual memory</i>, in segment S; under severe memory pressure, the kernel can swap pages of these page tables out to disk.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chính là ý tưởng "phân đoạn kết hợp phân trang" và "bảng trang nằm trong bộ nhớ ảo" của Chương 20, giờ xuất hiện trong một hệ thống thật.</span>
+        <span class="easy-only">Như việc bạn cất bớt sổ sách cũ vào thùng để bàn làm việc gọn hơn.</span>
+        <span class="en-only" lang="en">It is Chapter 20's "hybrid of segments and paging" and "page tables in virtual memory", now inside a real system.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá: dịch hai lần</span><span class="en-only" lang="en">The price: translating twice</span></h4>
+          <p><span class="vi-only">Đặt bảng trang trong bộ nhớ ảo của nhân làm phép dịch phức tạp hơn: để dịch một địa chỉ ở P0 hoặc P1, phần cứng phải tra mục bảng trang trong bảng P0/P1, nhưng trước đó có thể phải tra <i>bảng trang hệ thống</i> (nằm trong bộ nhớ vật lý) để biết trang chứa bảng trang ấy ở đâu, rồi mới tới được địa chỉ mong muốn. May mắn là TLB do phần cứng VAX quản lý thường giúp bỏ qua toàn bộ chuỗi tra cứu vất vả này.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Placing page tables in kernel virtual memory complicates translation: to translate a P0 or P1 address, the hardware looks up the PTE in the P0/P1 table, but may first have to consult the <i>system page table</i> (in physical memory) to find where that page of the page table lives, and only then reach the desired address. Fortunately the VAX's hardware-managed TLBs usually circumvent this laborious lookup.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Lời nguyền của tính tổng quát</span><span class="en-only" lang="en">The curse of generality</span></h4>
+          <p><span class="vi-only">Hai tác giả gọi tên một vấn đề: hệ điều hành phải hỗ trợ chung cho một lớp rất rộng ứng dụng và máy, nên khó phục vụ thật tốt bất kỳ một cấu hình nào. Với VMS, lời nguyền ấy rất thật vì VAX-11 có nhiều bản hiện thực khác nhau; với Linux hôm nay cũng vậy — từ điện thoại, hộp TV, máy tính xách tay tới máy chủ chạy hàng nghìn tiến trình trên đám mây.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The authors name a problem: an OS must generally support a broad class of applications and machines, so it is unlikely to serve any single installation very well. For VMS this curse was very real, since the VAX-11 came in many implementations; it is no less real for Linux today — from phones and set-top boxes to laptops and cloud servers running thousands of processes.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">a real address space</span>
+      <h3>
+        <span class="standard-copy">Một không gian địa chỉ thật — trang 0 bị chặn, nhân có mặt ở mọi nơi</span>
+        <span class="easy-only">Phòng số 0 luôn khoá, tầng trên luôn có hệ điều hành</span>
+        <span class="en-only" lang="en">A real address space — page 0 fenced off, the kernel everywhere</span>
+      </h3>
+      <p class="standard-copy">Không gian địa chỉ thật phức tạp hơn mô hình "mã, dữ liệu, heap" ta vẫn dùng. Mã không bao giờ bắt đầu ở trang 0: trang này bị đánh dấu không truy cập được để hỗ trợ phát hiện truy cập con trỏ null — một ví dụ về việc thiết kế không gian địa chỉ còn phải tính đến gỡ lỗi. Quan trọng hơn, không gian địa chỉ ảo của nhân là một phần của <i>mọi</i> không gian địa chỉ người dùng: khi chuyển ngữ cảnh, hệ điều hành đổi thanh ghi P0 và P1 nhưng giữ nguyên thanh ghi base/bounds của S, nên "cùng" các cấu trúc nhân hiện diện trong mỗi tiến trình. Nhờ vậy, khi nhận một con trỏ từ chương trình người dùng (ví dụ trong lời gọi <code>write()</code>), nhân sao chép dữ liệu dễ dàng; theo hai tác giả, nhân hiện ra gần như một thư viện cho ứng dụng — dù là thư viện được bảo vệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong mỗi toà nhà, phòng số 0 luôn bị khoá. Nếu chương trình lỡ đi vào phòng 0 (do quên gán địa chỉ), chuông báo động kêu ngay — dễ bắt lỗi. Còn tầng trên cùng của mọi toà nhà đều là văn phòng hệ điều hành, giống hệt nhau, nên hệ điều hành nhận đồ từ chương trình rất tiện, không phải chạy sang toà khác. <b>Nhớ nhé: lỗi "segfault" khi dùng con trỏ null chính là chạm vào phòng 0 bị khoá.</b></p>
+      <p class="en-only" lang="en">A real address space is more complex than the "code, data, heap" model we have used. Code never begins at page 0: that page is marked inaccessible to help detect null-pointer accesses — an example of address-space design caring about debugging. More importantly, the kernel's virtual address space is part of <i>every</i> user address space: on a context switch the OS changes the P0 and P1 registers but not the S base and bounds, so the "same" kernel structures are mapped into each process. Thus when handed a pointer from a user program (e.g. on a <code>write()</code> call), the kernel can copy the data easily; in the authors' words, the kernel appears almost as a library to applications, albeit a protected one.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần chương trình C chết với "Segmentation fault" vì gán qua con trỏ <code>NULL</code>: TLB trượt, mục bảng trang của VPN 0 không hợp lệ, hệ điều hành nhận quyền điều khiển và thường kết liễu tiến trình (trên UNIX, qua một tín hiệu mà tiến trình có thể bắt).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một chương trình bị "văng" với dòng chữ Segmentation fault.</span>
+        <span class="en-only" lang="en">Every time a C program dies with "Segmentation fault" after storing through a <code>NULL</code> pointer: a TLB miss, an invalid PTE for VPN 0, control passes to the OS, which likely kills the process (on UNIX, via a signal the process may catch).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao không đặt nhân ở chỗ khác?</span><span class="en-only" lang="en">Why not put the kernel elsewhere?</span></h4>
+          <p><span class="vi-only">Hai phương án thay thế đều tệ hơn: nếu nhân nằm hoàn toàn trong bộ nhớ vật lý, rất khó làm những việc như đẩy trang của bảng trang ra đĩa; nếu nhân có không gian địa chỉ riêng, việc chuyển dữ liệu giữa ứng dụng và nhân lại trở nên phức tạp và khổ sở. Cách ánh xạ nhân vào mọi không gian địa chỉ ngày nay được dùng rộng rãi — cho tới khi các mối đe doạ an ninh buộc Linux phải xem lại (xem cụm 03).<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Both alternatives are worse: if the kernel lived entirely in physical memory, swapping pages of the page table to disk would be hard; if it had its own address space, moving data between applications and the kernel would be complicated and painful. Mapping the kernel into every address space is now widely used — until security threats forced Linux to revisit it (see cluster 03).<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bảo vệ bằng mức đặc quyền</span><span class="en-only" lang="en">Protection by privilege level</span></h4>
+          <p><span class="vi-only">Vì nhân nằm ngay trong không gian của người dùng, phần cứng phải hỗ trợ nhiều mức bảo vệ cho từng trang. VAX ghi trong các bit bảo vệ của bảng trang mức đặc quyền CPU cần có để truy cập một trang; mã người dùng chạm vào dữ liệu hệ thống sẽ gây trap vào hệ điều hành và, như hai tác giả nói, nhiều khả năng tiến trình vi phạm bị kết liễu.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Because the kernel sits inside the user's space, the hardware must support different protection levels per page. The VAX recorded, in page-table protection bits, the CPU privilege level needed to access a page; user code touching system data traps into the OS and, as the authors put it, the offending process is likely terminated.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">segmented FIFO · second-chance lists · clustering</span>
+      <h3>
+        <span class="standard-copy">FIFO phân đoạn — thay trang không cần bit tham chiếu</span>
+        <span class="easy-only">Mỗi người một suất chỗ, cộng một "ghế chờ" để cứu sách</span>
+        <span class="en-only" lang="en">Segmented FIFO — replacement without a reference bit</span>
+      </h3>
+      <p class="standard-copy">Mục bảng trang của VAX có bit hợp lệ, trường bảo vệ 4 bit, bit sửa đổi (dirty), 5 bit dành cho hệ điều hành và số khung vật lý — nhưng <i>không có bit tham chiếu</i>. Các nhà phát triển cũng lo về những "kẻ ngốn bộ nhớ" chiếm phần của chương trình khác; LRU, một chính sách toàn cục, không chia bộ nhớ công bằng. Lời giải của họ là <b>FIFO phân đoạn</b>: mỗi tiến trình có số trang tối đa được giữ trong bộ nhớ — <b>kích thước tập thường trú</b> (<span lang="en">resident set size</span>, RSS) — xếp trên một danh sách FIFO; vượt RSS thì trang "vào trước" bị đuổi. Để bù cho FIFO thuần kém hiệu quả, VMS thêm hai <b>danh sách cơ hội thứ hai</b> toàn cục: trang sạch vào cuối danh sách trang trống sạch, trang bẩn vào cuối danh sách trang bẩn. Tiến trình khác cần trang thì lấy trang đầu danh sách sạch; nhưng nếu tiến trình cũ lỗi trang trên trang ấy trước khi nó bị lấy lại, nó đòi về được mà không cần truy cập đĩa. Danh sách càng lớn, FIFO phân đoạn càng tiến gần LRU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong lớp, mỗi bạn chỉ được để tối đa một số sách trên bàn. Hết chỗ thì cuốn để lâu nhất phải rời đi — nhưng chưa vứt hẳn, mà đặt lên "ghế chờ" chung. Bạn khác cần chỗ thì lấy từ ghế chờ. Nếu chủ cũ chợt cần lại cuốn đó khi nó còn trên ghế, cứ lấy về, khỏi phải chạy xuống thư viện. <b>Nhớ nhé: một hàng chờ "cơ hội thứ hai" biến FIFO đơn giản thành gần bằng LRU.</b></p>
+      <p class="en-only" lang="en">The VAX PTE holds a valid bit, a 4-bit protection field, a modify (dirty) bit, a 5-bit field reserved for the OS, and a physical frame number — but <i>no reference bit</i>. The developers also worried about memory hogs crowding out other programs; LRU, a global policy, does not share memory fairly. Their answer was <b>segmented FIFO</b>: each process may keep a maximum number of pages in memory — its <b>resident set size</b> (RSS) — on a FIFO list; exceed the RSS and the "first-in" page is evicted. To make up for pure FIFO's poor performance, VMS added two global <b>second-chance lists</b>: clean pages go to the end of a clean-page free list, dirty pages to the end of a dirty-page list. Another process needing a page takes the first one off the clean list; but if the original process faults on that page before it is reclaimed, it takes it back without a disk access. The bigger these lists, the closer segmented FIFO comes to LRU.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy"><b>Gom ghi</b> (<span lang="en">clustering</span>): vì trang nhỏ làm I/O hoán đổi kém hiệu quả, VMS gom từng loạt lớn trang từ danh sách bẩn và ghi ra đĩa một lần; hai tác giả cho biết hầu hết hệ thống hiện đại đều gom ghi như vậy.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Như đem rác đi đổ một lần cả túi to, thay vì đi đổ từng mẩu giấy.</span>
+        <span class="en-only" lang="en"><b>Clustering</b>: because small pages make swap I/O inefficient, VMS groups large batches of pages from the dirty list and writes them to disk in one go; the authors note that most modern systems cluster this way.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Giả lập bit tham chiếu</span><span class="en-only" lang="en">Emulating reference bits</span></h4>
+          <p><span class="vi-only">Không có bit tham chiếu phần cứng vẫn biết được trang nào đang dùng: đầu thập niên 1980, Babaoglu và Joy chỉ ra có thể dùng bit bảo vệ của VAX để giả lập. Đánh dấu mọi trang là không truy cập được (ghi lại quyền thật ở phần "dành cho hệ điều hành" của mục bảng trang); khi tiến trình chạm vào một trang, trap xảy ra, hệ điều hành kiểm quyền và trả lại quyền bình thường. Lúc cần thay trang, những trang vẫn còn bị khoá chính là trang ít được dùng gần đây. Bí quyết là cân bằng: khoá quá hăng thì chi phí trap cao; khoá quá ít thì mọi trang đều trông như đã được tham chiếu.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">You can learn which pages are in use without a hardware reference bit: in the early 1980s, Babaoglu and Joy showed the VAX's protection bits can emulate one. Mark every page inaccessible (keeping the real permissions in the PTE's "reserved for OS" field); when a process touches a page it traps, the OS checks and restores normal protections. At replacement time, pages still marked inaccessible are the ones not recently used. The key is balance: mark too aggressively and trap overhead soars; too passively and every page looks referenced.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao gom ghi được</span><span class="en-only" lang="en">Why clustering is possible</span></h4>
+          <p><span class="vi-only">Theo sách, chính sự tự do đặt trang ở bất cứ đâu trong vùng hoán đổi cho phép hệ điều hành nhóm các trang lại, thực hiện ít lần ghi hơn nhưng mỗi lần lớn hơn — điều ổ đĩa vốn làm tốt hơn nhiều so với vô số lần ghi nhỏ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Per the book, it is the freedom to place pages anywhere within swap space that lets the OS group them and perform fewer, bigger writes — which disks handle far better than many small transfers.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">demand zeroing · copy-on-write</span>
+      <h3>
+        <span class="standard-copy">Cấp phát trang 0 theo yêu cầu và sao-khi-ghi — sức mạnh của sự lười</span>
+        <span class="easy-only">Chưa cần thì chưa làm</span>
+        <span class="en-only" lang="en">Demand zeroing and copy-on-write — the power of laziness</span>
+      </h3>
+      <p class="standard-copy">VMS có thêm hai thủ thuật lười nay đã thành tiêu chuẩn. Với <b>cấp phát trang 0 theo yêu cầu</b> (<span lang="en">demand zeroing</span>): cách ngây thơ khi thêm một trang vào heap là tìm trang vật lý, xoá về 0 (bắt buộc vì an ninh, kẻo tiến trình đọc được dữ liệu cũ của tiến trình khác) rồi ánh xạ vào — tốn công vô ích nếu trang không bao giờ được dùng. VMS chỉ ghi một mục bảng trang "không truy cập được"; chỉ khi tiến trình đọc hay ghi trang ấy, trap mới xảy ra và hệ điều hành lúc đó mới tìm, xoá và ánh xạ trang. Với <b>sao-khi-ghi</b> (<span lang="en">copy-on-write</span>, COW) — ý tưởng có từ ít nhất hệ điều hành TENEX — thay vì sao một trang sang không gian địa chỉ khác, hệ điều hành ánh xạ nó vào đích và đánh dấu chỉ-đọc ở cả hai bên; chỉ khi một bên ghi, trap mới khiến hệ điều hành cấp trang mới, chép dữ liệu, và ánh xạ bản riêng cho tiến trình gây lỗi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <p class="easy-only">Mẹ dặn "dọn sẵn một phòng cho khách". Cách chăm chỉ là dọn ngay; cách lười khôn là đợi khách thật sự tới mới dọn — nếu khách không tới, khỏi tốn công. Tương tự, hai anh em dùng chung một cuốn vở; chỉ khi một người muốn viết thêm vào, mẹ mới photo cho người đó một bản riêng. <b>Nhớ nhé: lười đúng lúc giúp máy khỏi làm những việc có khi không bao giờ cần.</b></p>
+      <p class="en-only" lang="en">VMS had two more lazy tricks that are now standard. With <b>demand zeroing</b>: the naive way to add a page to your heap is to find a physical page, zero it (required for security, or you could see another process's old data), and map it — wasted work if the page is never used. VMS instead just puts an "inaccessible" entry in the page table; only when the process reads or writes the page does a trap occur, and only then does the OS find, zero and map a page. With <b>copy-on-write</b> (COW) — an idea going back at least to the TENEX OS — instead of copying a page into another address space, the OS maps it into the target and marks it read-only in both; only when one side writes does a trap make the OS allocate a new page, fill it with the data, and map the private copy into the faulting process.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi lần shell gọi <code>fork()</code> rồi <code>exec()</code>: <code>fork()</code> tạo bản sao y hệt không gian địa chỉ, nhưng phần lớn bản sao ấy bị <code>exec()</code> ghi đè ngay sau đó — COW tránh phần lớn việc sao chép vô ích mà vẫn giữ đúng ngữ nghĩa. Thư viện dùng chung cũng được ánh xạ COW vào nhiều tiến trình để tiết kiệm bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Mỗi lần bạn gõ một lệnh trong cửa sổ dòng lệnh, máy dùng mẹo "chỉ chép khi cần" này.</span>
+        <span class="en-only" lang="en">Every time a shell calls <code>fork()</code> then <code>exec()</code>: <code>fork()</code> makes an exact copy of the address space, but most of it is overwritten right away by <code>exec()</code> — COW avoids most of the needless copying while keeping the correct semantics. Shared libraries are also mapped COW into many processes to save memory.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Mẹo: hãy lười</span><span class="en-only" lang="en">Tip: be lazy</span></h4>
+          <p><span class="vi-only">Hai tác giả nêu hai lợi ích của sự lười trong hệ điều hành: hoãn việc giúp giảm độ trễ của thao tác hiện tại (ví dụ báo ghi tệp thành công ngay rồi mới ghi xuống đĩa ở nền), và quan trọng hơn, đôi khi khiến việc đó khỏi phải làm — ví dụ hoãn một lần ghi cho đến khi tệp bị xoá thì không cần ghi nữa. Ông bà cũng đùa rằng lười với đồ án môn học thì nguy: đồ án sẽ không bị huỷ, và kết cục là nộp muộn, điểm kém, giáo sư buồn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The authors give two benefits of laziness in an OS: deferring work cuts the latency of the current operation (e.g. reporting a file write as done at once and writing to disk later in the background), and, more importantly, it sometimes removes the need to do the work at all — delay a write until the file is deleted and the write never happens. They also joke that laziness about a class project is risky: the project is unlikely to be cancelled, so you end up late, with a bad grade and a sad professor.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Dấu hiệu nằm ở đâu</span><span class="en-only" lang="en">Where the marker lives</span></h4>
+          <p><span class="vi-only">Cả hai thủ thuật đều dựa vào cùng một cơ chế: đặt mục bảng trang ở trạng thái gây trap (không truy cập được, hoặc chỉ-đọc), rồi để trình xử lý trap nhận ra đây là trường hợp đặc biệt. Với trang 0 theo yêu cầu, hệ điều hành thường nhận biết qua vài bit trong phần "dành cho hệ điều hành" của mục bảng trang — cùng vùng bit mà kỹ thuật giả lập bit tham chiếu sử dụng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Both tricks rest on one mechanism: leave the PTE in a trapping state (inaccessible, or read-only), and let the trap handler recognise the special case. For demand zeroing, the OS usually notices via bits in the PTE's "reserved for OS" portion — the same field the reference-bit emulation uses.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">VMS cho thấy những ý tưởng 40–50 năm tuổi — bảng trang trong bộ nhớ ảo, nhân trong mọi không gian địa chỉ, gom ghi, trang 0 theo yêu cầu, sao-khi-ghi — vẫn là nền móng. Câu hỏi tiếp theo: một hệ thống hiện đại như Linux giữ lại những gì, và vượt qua VMS ở đâu?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ngôi nhà cổ đã dạy ta nhiều mẹo hay. Giờ sang ngôi nhà hiện đại Linux xem mẹo nào còn được dùng, mẹo nào là mới. <b>Nhớ nhé: cái mới hay đứng trên vai cái cũ.</b></p>
+    <p class="en-only" lang="en">VMS shows that ideas 40–50 years old — page tables in virtual memory, the kernel in every address space, clustering, demand zeroing, copy-on-write — are still the foundation. The next question: what does a modern system like Linux keep, and where does it go beyond VMS?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="linux-vm" aria-labelledby="linux-vm-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="linux-vm-title">
+      <span class="standard-copy">Linux — kỹ sư thật giải bài toán thật, từng tính năng một</span>
+      <span class="easy-only">Ngôi nhà hiện đại, xây thêm dần từng phòng</span>
+      <span class="en-only" lang="en">Linux — real engineers solving real problems, one feature at a time</span>
+    </h2>
+    <p class="standard-copy">Theo hai tác giả, bộ nhớ ảo của Linux được đẩy tới bởi các kỹ sư giải những vấn đề gặp phải trong vận hành thực tế, nên các tính năng dần dần được thêm vào thành một hệ thống đầy đủ. Chương chỉ bàn Linux trên Intel x86 — nơi triển khai chủ đạo và quan trọng nhất — và nhấn vào những chỗ Linux vượt qua các hệ cổ điển như VAX/VMS, đồng thời chỉ ra điểm chung giữa chúng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ngôi nhà Linux không được xây xong trong một lần. Mỗi khi người ở gặp một chuyện bất tiện, thợ lại xây thêm một phòng hay một món đồ để giải quyết. Lâu dần, ngôi nhà có đủ mọi thứ. <b>Nhớ nhé: Linux lớn lên từ những vấn đề thật.</b></p>
+    <p class="en-only" lang="en">In the authors' account, Linux VM has been driven by engineers solving problems met in production, so features accumulated slowly into a fully functional system. The chapter covers only Linux on Intel x86 — its most dominant and important deployment — stressing where Linux goes beyond classic systems like VAX/VMS while noting what they share.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Giống VAX/VMS, một không gian địa chỉ ảo Linux gồm phần <b>người dùng</b> (mã, stack, heap…) và phần <b>nhân</b>; khi chuyển ngữ cảnh chỉ phần người dùng đổi, phần nhân giống nhau ở mọi tiến trình, và chương trình ở chế độ người dùng không truy cập được trang của nhân. Ở Linux 32 bit cổ điển, ranh giới nằm tại địa chỉ <code>0xC0000000</code> — ba phần tư không gian: 0 tới <code>0xBFFFFFFF</code> là của người dùng, phần còn lại là của nhân.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mỗi toà nhà Linux cũng có tầng dưới cho chương trình và tầng trên cho hệ điều hành. Ở máy 32 bit, ba phần tư toà nhà là của chương trình, một phần tư trên cùng là của hệ điều hành. <b>Nhớ nhé: chương trình không được bước lên tầng của hệ điều hành.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> Like VAX/VMS, a Linux virtual address space has a <b>user</b> portion (code, stack, heap…) and a <b>kernel</b> portion; on a context switch only the user portion changes, the kernel portion is the same across processes, and user-mode programs cannot access kernel pages. In classic 32-bit Linux the split is at address <code>0xC0000000</code> — three-quarters of the way up: 0 through <code>0xBFFFFFFF</code> is user space, the rest is the kernel's.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">32 bit: người dùng 0 … 0xBFFFFFFF · nhân 0xC0000000 …<br>x86-64: 48 bit dùng = 9+9+9+9 (4 cấp) + 12 độ dời<br>trang 4 KB · trang lớn 2 MB, 1 GB<br>2Q: danh sách inactive → active</p>
+      <p class="easy-only">3/4 toà nhà: chương trình<br>1/4 trên cùng: hệ điều hành<br>sổ địa chỉ 4 tầng<br>phòng to giúp tra nhanh</p>
+      <p class="en-only" lang="en">32-bit: user 0 … 0xBFFFFFFF · kernel 0xC0000000 …<br>x86-64: 48 bits used = 9+9+9+9 (4 levels) + 12 offset<br>4 KB pages · huge pages 2 MB, 1 GB<br>2Q: inactive list → active list</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">kernel logical vs. kernel virtual addresses</span>
+      <h3>
+        <span class="standard-copy">Hai loại địa chỉ nhân — <code>kmalloc</code> và <code>vmalloc</code></span>
+        <span class="easy-only">Hai kiểu kho của hệ điều hành</span>
+        <span class="en-only" lang="en">Two kinds of kernel address — <code>kmalloc</code> and <code>vmalloc</code></span>
+      </h3>
+      <p class="standard-copy">Linux có hai loại địa chỉ ảo của nhân. <b>Địa chỉ logic của nhân</b> là không gian ảo "bình thường" của nhân, cấp qua <code>kmalloc</code>; phần lớn cấu trúc dữ liệu nhân sống ở đây (bảng trang, stack nhân của mỗi tiến trình…), và vùng này không bao giờ bị đẩy ra đĩa. Điểm đặc biệt là nó ánh xạ <i>trực tiếp</i> vào phần đầu bộ nhớ vật lý: địa chỉ logic <code>0xC0000000</code> ứng với địa chỉ vật lý <code>0x00000000</code>, <code>0xC0000FFF</code> ứng với <code>0x00000FFF</code>, v.v. — nên vùng liên tục trong không gian logic cũng liên tục trong bộ nhớ vật lý, phù hợp cho truyền dữ liệu qua DMA. <b>Địa chỉ ảo của nhân</b>, cấp qua <code>vmalloc</code>, trả về một vùng liên tục về mặt ảo nhưng mỗi trang có thể nằm ở khung vật lý rời rạc — không dùng cho DMA được, nhưng dễ cấp hơn nên hợp với bộ đệm lớn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hệ điều hành có hai loại kho. Kho thứ nhất là một dãy kệ liền nhau, đánh số khớp đúng với số kệ thật — tiện cho những món phải xếp liền mạch (như hàng chuyển thẳng tới thiết bị). Kho thứ hai thì kệ có thể nằm rải rác khắp nơi nhưng nhìn trên giấy vẫn liền — dễ tìm chỗ hơn khi cần chứa đồ to. <b>Nhớ nhé: <code>kmalloc</code> cho vùng liền thật, <code>vmalloc</code> cho vùng chỉ liền trên giấy.</b></p>
+      <p class="en-only" lang="en">Linux has two kinds of kernel virtual address. <b>Kernel logical addresses</b> are the kernel's "normal" virtual space, obtained via <code>kmalloc</code>; most kernel data structures live here (page tables, per-process kernel stacks…), and this memory cannot be swapped to disk. Its special feature is a <i>direct</i> mapping onto the first portion of physical memory: logical <code>0xC0000000</code> is physical <code>0x00000000</code>, <code>0xC0000FFF</code> is <code>0x00000FFF</code>, and so on — so a chunk contiguous in logical space is contiguous physically, suitable for DMA transfers. <b>Kernel virtual addresses</b>, obtained via <code>vmalloc</code>, give a virtually contiguous region whose pages may sit in scattered physical frames — unusable for DMA, but easier to allocate and thus used for large buffers.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi đọc mã trình điều khiển thiết bị Linux: bộ đệm cho DMA lấy từ vùng ánh xạ trực tiếp, còn bảng lớn chỉ dùng nội bộ thì hay lấy bằng <code>vmalloc</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong phần "lõi" của Linux mà người viết driver cho card mạng, ổ đĩa phải hiểu.</span>
+        <span class="en-only" lang="en">When reading Linux driver code: DMA buffers come from the directly mapped region, while big internal-only tables are often obtained with <code>vmalloc</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vượt mốc 1 GB trên máy 32 bit</span><span class="en-only" lang="en">Beyond 1 GB on 32-bit machines</span></h4>
+          <p><span class="vi-only">Ở Linux 32 bit còn một lý do nữa cho địa chỉ ảo của nhân: nhân chỉ có khoảng 1 GB cuối của không gian địa chỉ, và khi máy có nhiều bộ nhớ hơn thế, việc tách khỏi ánh xạ một-một với bộ nhớ vật lý cho phép nhân dùng tới phần vượt quá ~1 GB. Khi chuyển sang Linux 64 bit, nhu cầu này bớt gấp vì nhân không còn bị giới hạn trong 1 GB cuối.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In 32-bit Linux there is one more reason for kernel virtual addresses: the kernel has only the last ~1 GB of address space, and once machines held more memory than that, breaking the strict one-to-one mapping to physical memory let the kernel reach beyond ~1 GB. With 64-bit Linux the need is less urgent, as the kernel is not confined to the last 1 GB.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Gần như là vật lý"</span><span class="en-only" lang="en">"Almost physical"</span></h4>
+          <p><span class="vi-only">Vì phép đổi giữa địa chỉ logic của nhân và địa chỉ vật lý chỉ là cộng trừ một hằng số, sách nhận xét rằng các địa chỉ này thường được đối xử như thể chúng chính là địa chỉ vật lý.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Since converting between kernel logical and physical addresses is just adding or subtracting a constant, the book notes these addresses are often treated as if they were physical.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">four-level page table (x86-64)</span>
+      <h3>
+        <span class="standard-copy">Bảng trang bốn cấp — 48 trong 64 bit thực sự được dùng</span>
+        <span class="easy-only">Sổ địa chỉ bốn tầng mục lục</span>
+        <span class="en-only" lang="en">The four-level page table — 48 of 64 bits actually used</span>
+      </h3>
+      <p class="standard-copy">x86 cung cấp bảng trang nhiều cấp do phần cứng quản lý, mỗi tiến trình một bảng; hệ điều hành chỉ dựng ánh xạ trong bộ nhớ, trỏ một thanh ghi đặc quyền vào thư mục trang gốc, phần cứng lo phần còn lại — hệ điều hành chỉ can thiệp khi tạo, xoá tiến trình và khi chuyển ngữ cảnh. Thay đổi lớn nhất những năm gần đây là chuyển từ x86 32 bit sang 64 bit, vì 32 bit không còn đủ để chỉ tới nhiều GB bộ nhớ. Các hệ 64 bit hiện nay dùng bảng <b>bốn cấp</b> và chỉ dùng 48 bit thấp: 16 bit cao bỏ trống, 12 bit thấp là độ dời (do trang 4 KB), còn 36 bit giữa chia thành P1…P4 để tra từng cấp, từ thư mục trên cùng xuống tới trang của bảng trang chứa mục cần tìm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Để tìm một phòng trong toà nhà khổng lồ, bạn tra mục lục bốn tầng: mục lục khu → mục lục dãy → mục lục tầng → mục lục phòng. Mỗi tầng mục lục thu hẹp chỗ cần tìm. Máy tính đi bốn bước như vậy cho mỗi lần tra (trừ khi TLB đã nhớ sẵn đáp án). <b>Nhớ nhé: địa chỉ càng rộng, mục lục càng nhiều tầng.</b></p>
+      <p class="en-only" lang="en">x86 provides a hardware-managed multi-level page table, one per process; the OS sets up mappings in memory, points a privileged register at the page directory, and the hardware does the rest — the OS gets involved at process creation, deletion and context switches. The biggest recent change was the move from 32-bit to 64-bit x86, since 32 bits could no longer refer to many GB of memory. Current 64-bit systems use a <b>four-level</b> table and only the bottom 48 bits: the top 16 bits are unused, the bottom 12 bits are the offset (4-KB pages), and the middle 36 bits split into P1…P4, indexing one level at a time from the topmost directory down to the page of the page table holding the desired entry.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mọi máy tính x86-64 đang chạy Linux; hai tác giả dự đoán khi bộ nhớ tiếp tục lớn, sẽ cần bảng năm rồi sáu cấp — sáu bước tra chỉ để biết dữ liệu nằm đâu.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong chính chiếc laptop hay máy chủ bạn đang dùng.</span>
+        <span class="en-only" lang="en">Every x86-64 machine running Linux; the authors predict that as memories grow, five- and eventually six-level tables will follow — six lookups just to find where a piece of data lives.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đếm bit</span><span class="en-only" lang="en">Counting the bits</span></h4>
+          <p><span class="vi-only">16 bit bỏ trống + 36 bit dịch + 12 bit độ dời = 64. Chia đều 36 bit cho bốn cấp được 9 bit mỗi cấp — đúng với một trang 4 KB chứa 512 mục 8 byte; đây là phép suy ra từ con số của sách, phù hợp với hình minh hoạ có các mốc bit 47, 31, 15 và 0.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">16 unused + 36 translated + 12 offset bits = 64. Splitting 36 bits evenly over four levels gives 9 bits each — matching a 4-KB page holding 512 eight-byte entries; this is arithmetic derived from the book's figures, consistent with its diagram marking bits 47, 31, 15 and 0.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phần cứng định đoạt</span><span class="en-only" lang="en">The hardware decides</span></h4>
+          <p><span class="vi-only">Khác VMS với bảng trang tuyến tính theo phân đoạn, ở x86 chính cấu trúc bảng trang của phần cứng quyết định Linux làm được và không làm được gì — đó là lý do chương bàn bảng trang qua lăng kính x86.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Unlike VMS with its per-segment linear tables, on x86 it is the hardware's page-table structure that determines what Linux can and cannot do — which is why the chapter discusses page tables through the x86 lens.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">huge pages · transparent huge pages</span>
+      <h3>
+        <span class="standard-copy">Trang lớn — vì TLB, không phải vì bảng trang</span>
+        <span class="easy-only">Phòng to để nhớ ít số phòng hơn</span>
+        <span class="en-only" lang="en">Huge pages — for the TLB, not for the page table</span>
+      </h3>
+      <p class="standard-copy">Intel x86 hỗ trợ nhiều cỡ trang, không chỉ 4 KB: các thiết kế gần đây có trang 2 MB và cả 1 GB, và Linux dần cho ứng dụng dùng chúng — gọi là <b>trang lớn</b> (<span lang="en">huge pages</span>). Trang lớn giảm số ánh xạ trong bảng trang, nhưng theo hai tác giả, động lực chính là <i>hành vi TLB tốt hơn</i>: một tiến trình dùng nhiều bộ nhớ với trang 4 KB nhanh chóng lấp đầy TLB, và nghiên cứu cho thấy một số ứng dụng dành tới 10% chu kỳ máy để xử lý trượt TLB.<span class="cite"><a href="#ref-1">1</a></span> Trang lớn cho phép truy cập một vùng nhớ rộng mà ít trượt TLB hơn, đường xử lý trượt ngắn hơn, và đôi khi cấp phát nhanh hơn. Linux tiến hành <i>từng bước</i>: thoạt đầu chỉ ứng dụng nào yêu cầu tường minh (qua <code>mmap()</code> hoặc <code>shmget()</code>) mới có trang lớn; về sau mới thêm <b>trang lớn trong suốt</b> (<span lang="en">transparent huge pages</span>), khi bật thì hệ điều hành tự tìm cơ hội cấp trang lớn (thường 2 MB, có hệ thống 1 GB) mà không cần sửa ứng dụng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <p class="easy-only">TLB giống một tờ giấy nhớ nhỏ ghi "phòng ảo nào ở đâu", chỉ chứa được vài dòng. Nếu phòng nhỏ xíu, vài dòng ấy chỉ nhớ được một góc nhà, nên bạn phải tra sổ liên tục. Nếu phòng to như cả hội trường, vài dòng đã nhớ được gần cả toà nhà. Nhưng phòng to mà chỉ dùng một góc thì phí chỗ. <b>Nhớ nhé: trang lớn giúp tờ giấy nhớ TLB "phủ" được nhiều bộ nhớ hơn.</b></p>
+      <p class="en-only" lang="en">Intel x86 supports multiple page sizes, not just 4 KB: recent designs offer 2-MB and even 1-GB pages, and Linux gradually let applications use these <b>huge pages</b>. Huge pages reduce the number of page-table mappings, but in the authors' view the driving force is <i>better TLB behaviour</i>: a process using lots of memory with 4-KB pages quickly fills the TLB, and research shows some applications spend 10% of their cycles servicing TLB misses.<span class="cite"><a href="#ref-1">1</a></span> Huge pages let a process reach a large tract of memory with fewer TLB misses, give a shorter miss path, and sometimes allow faster allocation. Linux proceeded <i>incrementally</i>: at first only applications that explicitly asked (via <code>mmap()</code> or <code>shmget()</code>) got large pages; later came <b>transparent huge pages</b>, which, when enabled, let the OS find opportunities to allocate huge pages (usually 2 MB, on some systems 1 GB) without modifying applications.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Ở các cơ sở dữ liệu lớn với yêu cầu hiệu năng khắt khe — nhóm ứng dụng đầu tiên Linux nhắm tới — và trong thiết lập <code>transparent_hugepage</code> mà quản trị viên Linux có thể bật hoặc tắt.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+        <span class="easy-only">Trong máy chủ chạy cơ sở dữ liệu khổng lồ, nơi mỗi chút tốc độ đều quý.</span>
+        <span class="en-only" lang="en">In large databases with stringent performance demands — the first applications Linux targeted — and in the <code>transparent_hugepage</code> setting Linux administrators can switch on or off.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-5">5</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Cái giá của trang lớn</span><span class="en-only" lang="en">What huge pages cost</span></h4>
+          <p><span class="vi-only">Chi phí tiềm năng lớn nhất là <b>phân mảnh trong</b>: trang to nhưng dùng thưa, lấp đầy bộ nhớ bằng những trang lớn ít dùng. Hoán đổi (nếu bật) cũng không hợp với trang lớn và có khi khuếch đại lượng I/O rất nhiều; chi phí cấp phát cũng có thể tệ trong một số trường hợp. Kết luận của sách: cỡ trang 4 KB từng phục vụ tốt bao năm nay không còn là lời giải vạn năng, và việc Linux chậm rãi đón nhận trang lớn là bằng chứng cho thay đổi đang tới.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The biggest potential cost is <b>internal fragmentation</b>: a large but sparsely used page, filling memory with big, little-used pages. Swapping (if enabled) also works poorly with huge pages, sometimes greatly amplifying I/O; allocation overhead can be bad in some cases too. The book's conclusion: the 4-KB page that served so well for so long is no longer the universal solution, and Linux's slow adoption of huge pages is evidence of the coming change.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Mẹo: cân nhắc tiến từng bước</span><span class="en-only" lang="en">Tip: consider incrementalism</span></h4>
+          <p><span class="vi-only">Hai tác giả lấy chính trang lớn làm ví dụ cho "chủ nghĩa tiến dần" trong kỹ thuật: thay vì khăng khăng rằng trang lớn là tương lai, các nhà phát triển đưa vào hỗ trợ chuyên biệt trước, học thêm ưu nhược, và chỉ khi có lý do thật mới thêm hỗ trợ chung cho mọi ứng dụng. Cách tiến chậm này, dù đôi khi bị coi thường, thường dẫn tới tiến bộ chín chắn và hợp lý.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The authors use huge pages as their example of engineering incrementalism: rather than insisting large pages were the future, developers first added specialised support, learned the upsides and downsides, and only with real reason added generic support for all applications. Incrementalism, though sometimes scorned, often leads to slow, thoughtful, sensible progress.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">unified page cache · 2Q replacement</span>
+      <h3>
+        <span class="standard-copy">Bộ đệm trang hợp nhất và thay trang 2Q — chống quét tệp lớn</span>
+        <span class="easy-only">Kệ "mới đến" và kệ "hay dùng"</span>
+        <span class="en-only" lang="en">The unified page cache and 2Q replacement — resisting large-file scans</span>
+      </h3>
+      <p class="standard-copy">Bộ đệm trang của Linux là <b>hợp nhất</b>: nó giữ trang từ ba nguồn — tệp ánh xạ bộ nhớ, dữ liệu và siêu dữ liệu tệp từ thiết bị (thường qua <code>read()</code>/<code>write()</code>), và các trang heap, stack của tiến trình (gọi là <b>bộ nhớ vô danh</b>, vì bên dưới không có tệp nào mà chỉ có vùng hoán đổi) — trong một bảng băm để tra nhanh. Bộ đệm theo dõi trang sạch hay bẩn; trang bẩn được các luồng nền (sách gọi là <code>pdflush</code>) ghi định kỳ ra nơi lưu trữ, sau một khoảng thời gian hoặc khi có quá nhiều trang bẩn. Khi thiếu bộ nhớ, Linux dùng một dạng biến đổi của thay trang <b>2Q</b>: LRU thuần bị phá khi một tiến trình đọc lặp lại một tệp lớn cỡ bộ nhớ — nó đẩy mọi tệp khác ra mà chẳng được lợi gì. 2Q giữ hai danh sách: lần đầu truy cập, trang vào danh sách <b>inactive</b>; được tham chiếu lại thì lên danh sách <b>active</b>; nạn nhân luôn lấy từ danh sách inactive. Linux định kỳ chuyển trang từ đáy active xuống inactive, giữ active ở khoảng hai phần ba kích thước bộ đệm trang.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thư viện có hai kệ: kệ "sách mới đến" và kệ "sách hay được mượn". Cuốn nào được mượn lần đầu thì để kệ mới đến; được mượn lại lần nữa thì chuyển sang kệ hay dùng. Khi hết chỗ, thủ thư chỉ dọn từ kệ mới đến. Nhờ vậy, một người đọc lướt cả nghìn cuốn một lần rồi thôi cũng không đẩy được những cuốn mọi người hay mượn ra khỏi thư viện. <b>Nhớ nhé: phải được dùng lại ít nhất một lần mới được vào kệ "quý".</b></p>
+      <p class="en-only" lang="en">The Linux page cache is <b>unified</b>: it holds pages from three sources — memory-mapped files, file data and metadata from devices (usually via <code>read()</code>/<code>write()</code>), and process heap and stack pages (called <b>anonymous memory</b>, since no named file lies underneath, only swap space) — in a hash table for quick lookup. It tracks clean versus dirty pages; dirty data is periodically written to backing store by background threads (the book calls them <code>pdflush</code>), after a time period or when too many pages are dirty. When memory runs low, Linux uses a modified form of <b>2Q</b> replacement: plain LRU is subverted when a process repeatedly reads a large file near the size of memory — it flushes every other file to no benefit. 2Q keeps two lists: on first access a page joins the <b>inactive</b> list; when re-referenced it is promoted to the <b>active</b> list; victims always come from the inactive list. Linux periodically moves pages from the bottom of the active list to the inactive list, keeping the active list at about two-thirds of the page cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Lệnh <code>pmap</code> cho thấy không gian địa chỉ của một tiến trình thật (sách dùng shell <code>tcsh</code>): mã của chương trình, của <code>libc</code>, <code>libcrypt</code>, <code>libtinfo</code> và trình liên kết động đều là tệp ánh xạ bộ nhớ, bên cạnh hai vùng vô danh là heap và stack.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn mở lại một tệp vừa đọc và thấy nó mở nhanh hơn hẳn lần đầu — tệp đã nằm sẵn trong bộ đệm.</span>
+        <span class="en-only" lang="en">The <code>pmap</code> tool shows a real process's address space (the book uses the <code>tcsh</code> shell): code from the binary, <code>libc</code>, <code>libcrypt</code>, <code>libtinfo</code> and the dynamic linker are all memory-mapped files, alongside two anonymous regions, the heap and the stack.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Ánh xạ bộ nhớ có mặt khắp nơi</span><span class="en-only" lang="en">Memory mapping is everywhere</span></h4>
+          <p><span class="vi-only">Gọi <code>mmap()</code> trên một bộ mô tả tệp đã mở, tiến trình nhận một con trỏ tới vùng nhớ ảo nơi nội dung tệp "dường như" nằm, rồi truy cập tệp chỉ bằng phép giải tham chiếu con trỏ. Truy cập vào phần chưa được nạp gây lỗi trang, và hệ điều hành nạp dữ liệu vào rồi cập nhật bảng trang — tức phân trang theo yêu cầu. Mọi tiến trình Linux thông thường đều dùng tệp ánh xạ bộ nhớ, kể cả khi mã không trực tiếp gọi <code>mmap()</code>, vì đó là cách Linux nạp mã chương trình và thư viện dùng chung.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Calling <code>mmap()</code> on an open file descriptor returns a pointer to a virtual region where the file's contents seem to live; the process then accesses the file by plain pointer dereference. Touching an unloaded part triggers a page fault, and the OS pages the data in and updates the page table — demand paging. Every regular Linux process uses memory-mapped files even if its code never calls <code>mmap()</code>, because that is how Linux loads executable and shared-library code.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Xấp xỉ, không hoàn hảo</span><span class="en-only" lang="en">Approximate, not perfect</span></h4>
+          <p><span class="vi-only">Lý tưởng là giữ hai danh sách theo đúng thứ tự LRU, nhưng như các chương trước đã bàn, làm vậy quá đắt; Linux dùng một xấp xỉ LRU giống thuật toán đồng hồ. Kết quả: 2Q nhìn chung hành xử khá giống LRU, nhưng giam các trang của lần truy cập tuần hoàn tệp lớn trong danh sách inactive, nên chúng không đẩy trang hữu ích ở danh sách active ra.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Ideally both lists would be kept in perfect LRU order, but as earlier chapters showed that is costly; Linux uses an LRU approximation similar to clock. The result: 2Q generally behaves much like LRU, but confines the pages of a cyclic large-file scan to the inactive list, so they never flush useful pages out of the active list.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây Linux vẫn là "VMS hiện đại hơn": nhân trong mọi không gian địa chỉ, trang 0 không hợp lệ, bộ đệm với danh sách cơ hội thứ hai. Nhưng hai tác giả cho rằng khác biệt lớn nhất giữa hệ hiện đại và hệ cổ nằm ở chỗ khác — <i>an ninh</i> — và chính an ninh cuối cùng buộc Linux phải xem lại quyết định ánh xạ nhân vào mọi tiến trình.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ngôi nhà hiện đại có nhiều tiện nghi, nhưng nó cũng nằm giữa một thành phố đông đúc, có kẻ trộm rình rập. Phần tiếp theo kể về những ổ khoá. <b>Nhớ nhé: máy càng kết nối, càng cần khoá tốt.</b></p>
+    <p class="en-only" lang="en">So far Linux is still "a more modern VMS": the kernel in every address space, an invalid page 0, a cache with second-chance lists. But the authors argue the biggest difference between modern and ancient systems lies elsewhere — <i>security</i> — and it is security that finally forced Linux to revisit mapping the kernel into every process.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="linux-security" aria-labelledby="linux-security-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="linux-security-title">
+      <span class="standard-copy">An ninh — cuộc chạy đua giữa kẻ tấn công và bộ nhớ ảo</span>
+      <span class="easy-only">Kẻ trộm khôn, ổ khoá phải khôn hơn</span>
+      <span class="en-only" lang="en">Security — the race between attackers and the VM system</span>
+    </h2>
+    <p class="standard-copy">Bảo vệ luôn là mối quan tâm của hệ điều hành, nhưng khi máy tính kết nối với nhau hơn bao giờ hết, các nhà phát triển Linux, Solaris và các biến thể BSD đã dựng hàng loạt biện pháp phòng thủ. Theo hai tác giả, đây có lẽ là khác biệt lớn nhất giữa bộ nhớ ảo hiện đại và cổ điển. Chương đi qua ba vòng của cuộc chạy đua: tràn bộ đệm và bit NX; ROP và ASLR; và cuối cùng là Meltdown, Spectre cùng KPTI.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi khi chủ nhà lắp một ổ khoá mới, kẻ trộm lại nghĩ ra một mẹo mới, và chủ nhà lại phải lắp thêm khoá khác. Phần này kể ba vòng của cuộc đua ấy. <b>Nhớ nhé: an ninh là một cuộc chạy đua không có vạch đích.</b></p>
+    <p class="en-only" lang="en">Protection has always mattered to operating systems, but with machines more interconnected than ever, developers of Linux, Solaris and the BSDs have deployed a range of defences. In the authors' view this is probably the biggest difference between modern and ancient VM systems. The chapter walks through three rounds of the race: buffer overflows and the NX bit; ROP and ASLR; and finally Meltdown, Spectre and KPTI.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Tấn công tràn bộ đệm</b> (<span lang="en">buffer overflow</span>) lợi dụng một lỗi cho phép kẻ tấn công chèn dữ liệu tuỳ ý vào không gian địa chỉ của mục tiêu — thường vì lập trình viên tin rằng đầu vào sẽ không quá dài và chép nó vào một bộ đệm cố định. Với đầu vào được chế tác cẩn thận, kẻ tấn công có thể chèn mã của mình và chiếm quyền điều khiển; nếu mục tiêu là chính hệ điều hành, đó là một dạng <b>leo thang đặc quyền</b> (mã người dùng giành quyền của nhân).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Một chiếc hộp chỉ đựng được 100 viên bi. Nếu ai đó đổ vào 200 viên mà không ai kiểm tra, số bi thừa sẽ tràn ra và đè lên đồ vật bên cạnh. Kẻ xấu có thể cố tình sắp xếp "bi thừa" để thay đổi những thứ quan trọng ở bên cạnh. <b>Nhớ nhé: không kiểm tra độ dài dữ liệu là mở cửa cho kẻ xấu.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>buffer overflow</b> attack exploits a bug that lets the attacker inject arbitrary data into the target's address space — often because the developer assumed an input would not be overly long and copied it into a fixed buffer. With carefully crafted input, the attacker can inject their own code and take control; if the target is the OS itself, it is a form of <b>privilege escalation</b> (user code gaining kernel rights).<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">tràn bộ đệm → chặn bằng NX (không thực thi trên stack)<br>ROP (ghép "gadget") → chặn bằng ASLR / KASLR<br>Meltdown, Spectre → giảm thiểu bằng KPTI<br>mỗi lớp phòng thủ có giá: tiện lợi, hiệu năng</p>
+      <p class="easy-only">vòng 1: cấm chạy mã lạ<br>vòng 2: xáo trộn vị trí đồ đạc<br>vòng 3: tách hẳn phòng hệ điều hành<br>khoá nào cũng có giá</p>
+      <p class="en-only" lang="en">buffer overflow → blocked by NX (no execution on the stack)<br>ROP (chained "gadgets") → countered by ASLR / KASLR<br>Meltdown, Spectre → mitigated by KPTI<br>every defence costs convenience or performance</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">NX bit (No-eXecute)</span>
+      <h3>
+        <span class="standard-copy">Bit NX — cấm thực thi mã trên những vùng chỉ chứa dữ liệu</span>
+        <span class="easy-only">Biển cấm "không được chạy mã ở đây"</span>
+        <span class="en-only" lang="en">The NX bit — no code execution in data-only regions</span>
+      </h3>
+      <p class="standard-copy">Sách dẫn một đoạn mã tưởng vô hại: một hàm khai báo mảng <code>dest_buffer[100]</code> rồi gọi <code>strcpy</code> chép đầu vào vào đó mà không giới hạn độ dài. Thường thì tràn bộ đệm chỉ làm chương trình sập; nhưng kẻ tấn công có thể biến nó thành chiếm quyền. Phòng thủ đầu tiên và đơn giản nhất là cấm thực thi mã ở một số vùng của không gian địa chỉ, ví dụ trên stack. <b>Bit NX</b> (No-eXecute) do AMD đưa vào phiên bản x86 của mình — Intel có bit XD tương tự — ngăn thực thi từ mọi trang có bit này được bật trong mục bảng trang, nên mã kẻ tấn công chèn vào stack không chạy được.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only">Kẻ xấu lén nhét một tờ "lệnh" vào ngăn kéo đựng giấy nháp, mong máy đọc và làm theo. Bit NX giống tấm biển dán trên ngăn kéo: "ngăn này chỉ chứa giấy nháp, không bao giờ làm theo lệnh nào trong đây". <b>Nhớ nhé: NX tách bạch "chỗ để dữ liệu" và "chỗ để mã chạy".</b></p>
+      <p class="en-only" lang="en">The book shows innocent-looking code: a function declaring <code>dest_buffer[100]</code> and calling <code>strcpy</code> to copy input into it with no bound. Usually an overflow just crashes the program; but an attacker can turn it into a takeover. The first and simplest defence is to forbid executing code in certain regions of the address space, such as the stack. The <b>NX bit</b> (No-eXecute), introduced by AMD in its version of x86 — Intel has a similar XD bit — prevents execution from any page with the bit set in its PTE, so code injected onto the stack cannot run.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong cột quyền của <code>pmap</code>: vùng stack và heap mang quyền <code>rw---</code> (đọc-ghi, không thực thi), còn vùng mã mang <code>r-x--</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trong các thông báo bảo mật của máy tính, khi chúng nói về "chống thực thi dữ liệu".</span>
+        <span class="en-only" lang="en">In <code>pmap</code>'s permission column: stack and heap regions show <code>rw---</code> (read-write, no execute), code regions <code>r-x--</code>.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">return-oriented programming · ASLR</span>
+      <h3>
+        <span class="standard-copy">ROP và ASLR — ghép "mảnh mã" có sẵn, và xáo trộn để chúng khó tìm</span>
+        <span class="easy-only">Cắt chữ từ báo để ghép thành thư, và cách giấu tờ báo</span>
+        <span class="en-only" lang="en">ROP and ASLR — chaining existing code, and shuffling it out of reach</span>
+      </h3>
+      <p class="standard-copy">Kẻ tấn công khôn ngoan vẫn chạy được mã tuỳ ý dù không chèn được mã mới: <b>lập trình hướng trả về</b> (<span lang="en">return-oriented programming</span>, ROP) dựa trên nhận xét rằng không gian địa chỉ của mọi chương trình — nhất là chương trình C liên kết với thư viện C đồ sộ — chứa vô số mẩu mã gọi là <b>gadget</b>. Ghi đè stack để địa chỉ trả về trỏ tới một gadget kết thúc bằng lệnh trả về, rồi xâu chuỗi nhiều gadget như thế, kẻ tấn công thực thi được mã tuỳ ý. Để chống ROP (và tiền thân của nó, tấn công return-to-libc), Linux và các hệ khác dùng <b>ngẫu nhiên hoá bố cục không gian địa chỉ</b> (<span lang="en">address space layout randomization</span>, ASLR): đặt mã, stack và heap ở vị trí ngẫu nhiên thay vì cố định, khiến chuỗi tấn công rất khó dựng; phần lớn cuộc tấn công khi đó chỉ làm chương trình sập.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span><span class="cite"><a href="#ref-8">8</a></span></p>
+      <p class="easy-only">Kẻ xấu không được viết thư mới, nên chúng cắt từng chữ có sẵn trong tờ báo rồi dán lại thành một bức thư đe doạ. ASLR giống như mỗi ngày xáo trộn vị trí các trang báo: kẻ xấu không biết chữ mình cần nằm ở đâu, nên dán sai và bức thư vô nghĩa. <b>Nhớ nhé: ROP mượn mã có sẵn; ASLR giấu chỗ để của mã ấy.</b></p>
+      <p class="en-only" lang="en">Clever attackers can run arbitrary code even without injecting any: <b>return-oriented programming</b> (ROP) rests on the observation that every program's address space — especially C programs linked with the voluminous C library — holds many bits of code called <b>gadgets</b>. By overwriting the stack so the return address points at a gadget ending in a return instruction, and chaining many such gadgets, the attacker executes arbitrary code. To defend against ROP (and its earlier form, the return-to-libc attack), Linux and other systems use <b>address space layout randomization</b> (ASLR): code, stack and heap are placed at random rather than fixed locations, making the attack chain very hard to craft; most attacks then merely crash the program.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span><span class="cite"><a href="#ref-8">8</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chạy một chương trình nhỏ in địa chỉ của một biến trên stack vài lần: trên hệ không có ASLR giá trị luôn giống nhau, còn trên Linux hiện đại mỗi lần chạy lại khác (sách cho ba lần chạy ra <code>0x7ffd3e55d2b4</code>, <code>0x7ffe1033b8f4</code>, <code>0x7ffe45522e94</code>).<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Thử in địa chỉ một biến trong chương trình C vài lần — bạn sẽ thấy mỗi lần một khác.</span>
+        <span class="en-only" lang="en">Run a tiny program that prints a stack variable's address a few times: on non-ASLR systems the value never changes, but on modern Linux it differs each run (the book's three runs give <code>0x7ffd3e55d2b4</code>, <code>0x7ffe1033b8f4</code>, <code>0x7ffe45522e94</code>).<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">KASLR — ngẫu nhiên hoá cả nhân</span><span class="en-only" lang="en">KASLR — randomising the kernel too</span></h4>
+          <p><span class="vi-only">ASLR hữu ích đến mức được đưa vào cả nhân, dưới cái tên mà hai tác giả gọi là "thiếu trí tưởng tượng": <b>KASLR</b> (kernel ASLR). Nhưng ông bà cảnh báo nhân còn phải đối mặt với những vấn đề lớn hơn — chính là Meltdown và Spectre.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span><span class="en-only" lang="en">ASLR proved so useful it was brought into the kernel, under what the authors call the unimaginative name <b>KASLR</b> (kernel ASLR). But they warn the kernel faces even bigger problems — namely Meltdown and Spectre.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-8">8</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao ROP vượt qua được NX</span><span class="en-only" lang="en">Why ROP gets past NX</span></h4>
+          <p><span class="vi-only">NX chỉ cấm <i>thực thi</i> trên trang dữ liệu; ROP không thực thi gì trên stack cả — stack chỉ chứa một dãy <i>địa chỉ trả về</i>, còn mọi lệnh được chạy đều nằm trong các trang mã hợp lệ, có quyền thực thi. Vì vậy ROP cần một lớp phòng thủ khác: không làm cho mã "không chạy được", mà làm cho kẻ tấn công không biết mã nằm ở đâu.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">NX forbids only <i>execution</i> on data pages; ROP executes nothing on the stack — the stack holds only a chain of <i>return addresses</i>, and every instruction run lives in legitimate, executable code pages. So ROP needs a different defence: not making code unrunnable, but keeping the attacker from knowing where it is.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">Meltdown · Spectre · KPTI</span>
+      <h3>
+        <span class="standard-copy">Meltdown, Spectre và KPTI — khi chính CPU làm rò bộ nhớ được bảo vệ</span>
+        <span class="easy-only">Dấu chân để lại sau những lần "đoán trước"</span>
+        <span class="en-only" lang="en">Meltdown, Spectre and KPTI — when the CPU itself leaks protected memory</span>
+      </h3>
+      <p class="standard-copy">Lúc hai tác giả viết (tháng 8/2018), thế giới an ninh hệ thống vừa bị đảo lộn bởi hai tấn công liên quan: <b>Meltdown</b> và <b>Spectre</b>, do bốn nhóm phát hiện gần như cùng lúc; Spectre được coi là nghiêm trọng hơn. Điểm yếu chung nằm ở các mẹo tăng tốc của CPU hiện đại, nhất là <b>thực thi suy đoán</b> (<span lang="en">speculative execution</span>): CPU đoán trước lệnh nào sắp chạy và chạy trước; đoán sai thì hoàn tác các tác động lên trạng thái kiến trúc (như thanh ghi). Nhưng suy đoán để lại dấu vết trong bộ đệm bộ xử lý, bộ dự đoán rẽ nhánh…, và các tác giả của tấn công cho thấy dấu vết ấy có thể làm lộ cả bộ nhớ mà ta tưởng MMU đã bảo vệ. Một hướng tăng bảo vệ là <b>cô lập bảng trang nhân</b> (<span lang="en">kernel page-table isolation</span>, KPTI): thay vì ánh xạ mã và dữ liệu nhân vào mỗi tiến trình, chỉ giữ lại phần tối thiểu, và khi vào nhân thì chuyển sang bảng trang riêng của nhân.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span><span class="cite"><a href="#ref-10">10</a></span></p>
+      <p class="easy-only">Một người phục vụ nhanh nhảu đoán trước bạn sẽ gọi món gì và bắt đầu nấu luôn. Đoán sai thì đổ món đi — nhưng mùi thức ăn vẫn còn vương trong bếp. Kẻ xấu đứng ngoài ngửi mùi mà đoán được bí mật. KPTI giống việc dời hẳn két sắt sang một căn phòng khác, chỉ mở cửa khi thật cần — an toàn hơn, nhưng đi lại mất thời gian hơn. <b>Nhớ nhé: an ninh thường phải trả bằng tốc độ.</b></p>
+      <p class="en-only" lang="en">As the authors wrote (August 2018), systems security had just been upended by two related attacks: <b>Meltdown</b> and <b>Spectre</b>, discovered at about the same time by four groups; Spectre is considered the more problematic. The common weakness lies in modern CPUs' performance tricks, above all <b>speculative execution</b>: the CPU guesses which instructions will run soon and runs them ahead of time; if wrong, it undoes their effects on architectural state (e.g. registers). But speculation leaves traces in processor caches, branch predictors and so on, and the attack authors show such state can expose memory we thought the MMU protected. One avenue to stronger protection is <b>kernel page-table isolation</b> (KPTI): instead of mapping kernel code and data into each process, keep only the barest minimum there, and switch to a separate kernel page table on entering the kernel.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span><span class="cite"><a href="#ref-10">10</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong các bản vá hệ điều hành đầu năm 2018 và cái giá hiệu năng của chúng: đổi bảng trang tốn kém — "cái giá của an ninh: sự tiện lợi và hiệu năng", như hai tác giả viết.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-10">10</a></span></span>
+        <span class="easy-only">Khi máy tính cập nhật bảo mật xong và chạy chậm đi một chút.</span>
+        <span class="en-only" lang="en">In the OS patches of early 2018 and their performance cost: switching page tables is costly — "the costs of security: convenience and performance," as the authors put it.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-10">10</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">KPTI không giải quyết hết</span><span class="en-only" lang="en">KPTI doesn't solve it all</span></h4>
+          <p><span class="vi-only">Theo sách, KPTI chỉ giải được một phần các vấn đề; còn những lời giải đơn giản như tắt hẳn suy đoán thì vô nghĩa, vì hệ thống sẽ chạy chậm đi hàng nghìn lần. Lời khuyên của hai tác giả để hiểu thật sự các tấn công này: học kiến trúc máy tính hiện đại (đặc biệt là suy đoán), đọc các bài báo về Meltdown và Spectre — vốn có cả phần nhập môn về suy đoán — và nghiên cứu hệ điều hành để tìm những lỗ hổng còn lại.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span></span><span class="en-only" lang="en">Per the book, KPTI solves only some of the problems; simple fixes like turning off speculation make little sense, as systems would run thousands of times slower. The authors' advice for truly understanding these attacks: study modern computer architecture (speculation especially), read the Meltdown and Spectre papers — which include a primer on speculation — and study the OS for remaining vulnerabilities.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vòng tròn khép lại</span><span class="en-only" lang="en">Coming full circle</span></h4>
+          <p><span class="vi-only">KPTI đảo ngược một phần chính quyết định mà cụm 01 ca ngợi ở VMS: ánh xạ nhân vào mọi không gian địa chỉ để nhân trở thành "thư viện được bảo vệ". Chú thích của sách ở phần không gian địa chỉ Linux nói rõ điều này: phần nhân giống nhau ở mọi tiến trình — "cho tới những thay đổi gần đây, do các mối đe doạ an ninh". Thiết kế tốt của thập niên 1970 phải trả giá khi phần cứng thay đổi giả định bên dưới.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">KPTI partly reverses the very decision cluster 01 praised in VMS: mapping the kernel into every address space so it acts as a "protected library". The book's footnote on the Linux address space says so: the kernel portion is shared across processes — "until recent changes, due to security threats, that is." A good 1970s design pays a price once the hardware changes the assumptions beneath it.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Mỗi vòng của cuộc đua đều dùng lại đúng những công cụ của bộ nhớ ảo: bit trong mục bảng trang (NX), vị trí trong không gian địa chỉ (ASLR), và bảng trang riêng (KPTI). Bộ nhớ ảo không chỉ là chuyện hiệu năng — nó là tuyến phòng thủ chính.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mọi ổ khoá ở đây đều làm từ những thứ ta đã học: bit trong bảng trang, chỗ đặt các vùng nhớ, và bảng trang riêng. <b>Nhớ nhé: bộ nhớ ảo vừa giúp máy nhanh, vừa giúp máy an toàn.</b></p>
+    <p class="en-only" lang="en">Every round of the race reuses the VM toolkit itself: a bit in the PTE (NX), placement within the address space (ASLR), and a separate page table (KPTI). Virtual memory is not only about performance — it is a primary line of defence.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- version note -->
+  <div class="deep-only deep-bilingual">
+    <p><span class="vi-only"><b>Ghi chú phiên bản.</b> Trang này theo bản v1.00 (8/2018) của sách; riêng chương 23 trong bản biên dịch v1.00 đã mang tiêu đề trang chạy "Version 1.01". Tệp PDF chương trực tuyến hiện là v1.10 và khác ở vài chỗ nhỏ: sửa lỗi gõ ("it it", và "directory memory access" thành "direct memory access" cho DMA); câu về <code>mmap()</code> được sửa thành "even though the code in main() does not call mmap() directly"; trích dẫn [W18] cho tràn bộ đệm (không có trong danh mục tham khảo của v1.00) được thay bằng chú thích trỏ tới mục Wikipedia "Buffer overflow" và bài viết của Aleph One; và đoạn Meltdown/Spectre chỉ còn trỏ tới <code>spectreattack.com</code>. Nội dung kỹ thuật không đổi.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en"><b>Version note.</b> This page follows the book's v1.00 (August 2018); in the v1.00 compilation, chapter 23 itself already carries the running head "Version 1.01". The online chapter PDF is now v1.10 and differs only slightly: typo fixes ("it it", and "directory memory access" corrected to "direct memory access" for DMA); the <code>mmap()</code> sentence reworded to "even though the code in main() does not call mmap() directly"; the [W18] citation for buffer overflows (absent from the v1.00 reference list) replaced by a footnote pointing to Wikipedia's "Buffer overflow" entry and Aleph One's article; and the Meltdown/Spectre passage now points only to <code>spectreattack.com</code>. The technical content is unchanged.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+  </div>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Hệ thống cũ thì chỉ đáng đọc cho biết lịch sử”</span>
+          <span class="en-only" lang="en">“Old systems are only of historical interest”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> VAX/VMS đã chết, ý tưởng của nó cũng lỗi thời.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> trang 0 không hợp lệ, nhân trong mọi không gian địa chỉ, gom ghi, trang 0 theo yêu cầu và sao-khi-ghi đều có ở VMS và vẫn có trong hầu hết hệ hiện đại, Linux gồm cả.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> VAX/VMS is dead, so its ideas are obsolete.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> an invalid page 0, the kernel in every address space, clustering, demand zeroing and copy-on-write were all in VMS and remain in most modern systems, Linux included.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Trang lớn tồn tại để thu nhỏ bảng trang”</span>
+          <span class="en-only" lang="en">“Huge pages exist to shrink page tables”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> lợi ích chính của trang lớn là ít mục bảng trang hơn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> hai tác giả nói rõ động lực chính là hành vi TLB tốt hơn; và trang lớn có giá — phân mảnh trong, hoán đổi kém, chi phí cấp phát.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the main benefit of huge pages is fewer page-table entries.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the authors say plainly that better TLB behaviour is the driving force; and huge pages have costs — internal fragmentation, poor swapping, allocation overhead.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Có MMU bảo vệ thì bộ nhớ nhân an toàn tuyệt đối”</span>
+          <span class="en-only" lang="en">“With MMU protection, kernel memory is perfectly safe”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> bit bảo vệ trên trang nhân đủ ngăn mọi rò rỉ.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> Meltdown và Spectre cho thấy dấu vết của thực thi suy đoán có thể làm lộ bộ nhớ ta tưởng MMU đã bảo vệ; KPTI giúp một phần, với giá là hiệu năng.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> protection bits on kernel pages stop every leak.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> Meltdown and Spectre show speculative-execution traces can expose memory we thought the MMU protected; KPTI helps partly, at a performance cost.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="chan-doan" aria-labelledby="chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã thấy cả ngôi nhà bộ nhớ ảo</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you see the whole VM house</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn đã nối được các cơ chế và chính sách của phần ảo hoá bộ nhớ vào hai hệ thống thật — và hiểu vì sao an ninh thay đổi cả những quyết định thiết kế lâu đời.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can connect memory virtualization's mechanisms and policies to two real systems — and see why security changed even long-standing design decisions.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao trang 512 byte là vấn đề với VAX, và VMS dùng hai cách nào để giảm bộ nhớ dành cho bảng trang?</p>
+        <p class="deep-only">Gợi ý sâu hơn: đặt bảng trang trong bộ nhớ ảo của nhân làm phép dịch phức tạp thêm ra sao, và TLB giúp gì?</p>
+      </li>
+      <li>
+        <p>Không có bit tham chiếu, VMS thay trang thế nào? Danh sách cơ hội thứ hai giúp FIFO phân đoạn tiến gần LRU ra sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: mô tả cách dùng bit bảo vệ để giả lập bit tham chiếu, và vì sao không được đánh dấu quá hăng.</p>
+      </li>
+      <li>
+        <p>Giải thích cấp phát trang 0 theo yêu cầu và sao-khi-ghi. Vì sao COW đặc biệt quan trọng với cặp <code>fork()</code>/<code>exec()</code>?</p>
+        <p class="deep-only">Gợi ý sâu hơn: hai thủ thuật này dựa trên cùng một cơ chế phần cứng nào?</p>
+      </li>
+      <li>
+        <p>Vì sao Linux thêm trang lớn, và vì sao lại thêm từng bước? Bộ đệm trang 2Q chống lại kiểu truy cập nào mà LRU thua?</p>
+        <p class="deep-only">Gợi ý sâu hơn: phân biệt địa chỉ logic của nhân (<code>kmalloc</code>) và địa chỉ ảo của nhân (<code>vmalloc</code>), và vì sao chỉ loại đầu dùng được cho DMA.</p>
+      </li>
+      <li>
+        <p>NX, ASLR và KPTI lần lượt chống lại tấn công nào? Vì sao KPTI có cái giá về hiệu năng?</p>
+        <p class="deep-only">Gợi ý sâu hơn: KPTI đảo ngược quyết định thiết kế nào của VMS, và vì sao?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao phòng số 0 trong toà nhà địa chỉ luôn bị khoá?</p></li>
+      <li><p>"Ghế chờ" cơ hội thứ hai giúp cứu những cuốn sách bị cất nhầm như thế nào?</p></li>
+      <li><p>Mẹo "chưa cần thì chưa làm" tiết kiệm công sức ra sao khi hai anh em dùng chung vở?</p></li>
+      <li><p>Vì sao phòng to giúp tờ giấy nhớ TLB làm việc tốt hơn?</p></li>
+      <li><p>Kẻ trộm ghép chữ từ tờ báo, và cách xáo trộn tờ báo chống lại chúng thế nào?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why were 512-byte pages a problem on the VAX, and what two ways did VMS use to cut page-table memory?</p></li>
+      <li><p>Without a reference bit, how did VMS replace pages? How do second-chance lists bring segmented FIFO close to LRU?</p></li>
+      <li><p>Explain demand zeroing and copy-on-write. Why is COW especially important for <code>fork()</code>/<code>exec()</code>?</p></li>
+      <li><p>Why did Linux add huge pages, and why incrementally? Which access pattern does the 2Q page cache resist where LRU fails?</p></li>
+      <li><p>Which attacks do NX, ASLR and KPTI each counter? Why does KPTI cost performance?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="khep-lai" aria-labelledby="khep-lai-title">
+  <p class="eyebrow" id="khep-lai-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Một hệ thống bộ nhớ ảo hoàn chỉnh là cả một <span class="closing-accent">hộp thủ thuật</span>, không chỉ bảng trang và chính sách. Phần lớn thủ thuật ấy — nhân trong mọi không gian địa chỉ, gom ghi, <span class="closing-accent">sự lười có chủ đích</span> — đã có từ VAX/VMS và vẫn sống trong Linux; Linux thêm trang lớn và bộ đệm 2Q. Nhưng <span class="closing-accent">an ninh</span> mới là khác biệt lớn nhất của thời hiện đại, đủ sức đảo ngược cả những quyết định lâu đời. Như hai tác giả nhắc, đây mới chỉ là một giọt giữa đại dương phức tạp — nhưng đại dương nào chẳng là muôn vàn giọt nước.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ngôi nhà bộ nhớ ảo thật là cả một <span class="closing-accent">hộp đồ nghề</span>. Nhiều món — như <span class="closing-accent">"chưa cần thì chưa làm"</span> — có từ ngôi nhà cổ VMS và vẫn được Linux dùng. Linux thêm phòng to và kệ sách thông minh. Còn <span class="closing-accent">ổ khoá</span> thì phải đổi mãi vì kẻ trộm ngày càng khôn. <b>Nhớ nhé: ý tưởng hay sống rất lâu, nhưng an ninh buộc ta luôn phải nghĩ lại.</b></p>
+    <p class="en-only" lang="en">A complete virtual memory system is a whole <span class="closing-accent">kit of tricks</span>, not just page tables and a policy. Most of those tricks — the kernel in every address space, clustering, <span class="closing-accent">deliberate laziness</span> — date from VAX/VMS and live on in Linux; Linux adds huge pages and a 2Q cache. But <span class="closing-accent">security</span> is the defining difference of the modern era, strong enough to reverse long-standing decisions. As the authors remind us, this is only a drop in an ocean of complexity — but what is any ocean, but a multitude of drops?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-22-beyond-physical-memory-policies.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 22 · Vượt bộ nhớ vật lý: Chính sách</span>
+    <span class="nav-title en-only" lang="en">Chapter 22 · Beyond Physical Memory: Policies</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-24-summary-dialogue-on-memory-virtualization.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 24 · Hội thoại tổng kết về ảo hoá bộ nhớ</span>
+    <span class="nav-title en-only" lang="en">Chapter 24 · Summary Dialogue on Memory Virtualization</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018) — Chương 23, “Complete Virtual Memory Systems”, trang 261–278; sách đọc miễn phí trực tuyến, mỗi chương một tệp PDF.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018) — Chapter 23, “Complete Virtual Memory Systems”, pp. 261–278; the book is free online, one PDF per chapter.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span></p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả. Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words. This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, ch. 23 “Complete Virtual Memory Systems” (online chapter PDF, v1.10, 19 pp.). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/vm-complete.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/vm-complete.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i> — book home page and table of contents (Virtualization, Concurrency, Persistence). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">Henry M. Levy &amp; Peter H. Lipman, “Virtual Memory Management in the VAX/VMS Operating System”, <i>IEEE Computer</i> 15(3), March 1982 — the chapter's own source for VMS. — <a href="https://doi.org/10.1109/MC.1982.1653970" target="_blank" rel="noopener noreferrer">doi.org/10.1109/MC.1982.1653970</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Copy-on-write” — Wikipedia (shared pages marked read-only, copied on first write; use in <code>fork()</code>). — <a href="https://en.wikipedia.org/wiki/Copy-on-write" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Copy-on-write</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“Transparent Hugepage Support” — The Linux Kernel documentation (admin guide, memory management). — <a href="https://docs.kernel.org/admin-guide/mm/transhuge.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/admin-guide/mm/transhuge.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">“NX bit” — Wikipedia (AMD's NX, Intel's XD; non-executable pages). — <a href="https://en.wikipedia.org/wiki/NX_bit" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/NX_bit</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">“Return-oriented programming” — Wikipedia (gadgets ending in a return; return-into-libc; Shacham 2007). — <a href="https://en.wikipedia.org/wiki/Return-oriented_programming" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Return-oriented_programming</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“Address space layout randomization” — Wikipedia (randomised stack, heap and library placement; KASLR). — <a href="https://en.wikipedia.org/wiki/Address_space_layout_randomization" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Address_space_layout_randomization</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">“Meltdown and Spectre” — official site hosting both papers (Graz University of Technology et al.). — <a href="https://meltdownattack.com/" target="_blank" rel="noopener noreferrer">meltdownattack.com</a> (accessed 2026-12-02)</li>
+      <li id="ref-10">“Kernel page-table isolation” — Wikipedia (separate user/kernel page tables in Linux as a Meltdown mitigation; performance cost). — <a href="https://en.wikipedia.org/wiki/Kernel_page-table_isolation" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Kernel_page-table_isolation</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-22-beyond-physical-memory-policies.html">chapter 22</a>
+      <a href="chapter-24-summary-dialogue-on-memory-virtualization.html">chapter 24</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

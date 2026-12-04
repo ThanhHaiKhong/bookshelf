@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 45 · Toàn vẹn và bảo vệ dữ liệu — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 45 “Data Integrity and Protection” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): mô hình hỏng từng phần (lỗi sector tiềm ẩn, hỏng dữ liệu im lặng), checksum XOR/cộng/Fletcher/CRC và cách bố trí, ghi nhầm chỗ, ghi bị mất, rà soát đĩa và chi phí. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.45";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 45 · Data Integrity and Protection</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 45 · Toàn vẹn và bảo vệ dữ liệu</span>
+      <span class="en-only" lang="en">Chapter 45 · Data Integrity and Protection</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Toàn vẹn dữ liệu: khi ổ đĩa "trông vẫn chạy" nhưng trả về sai</span>
+      <span class="easy-only">Làm sao biết dữ liệu lấy ra vẫn đúng như lúc cất vào?</span>
+      <span class="en-only" lang="en">Data integrity: when a disk "seems to work" yet returns the wrong thing</span>
+    </h1>
+
+    <p class="standard-copy">Chương cuối của phần lưu trữ đơn máy quay lại chuyện tin cậy, lần này ở mức từng khối. Câu hỏi của hai tác giả rất gọn: làm sao bảo đảm dữ liệu bạn ghi vào hệ lưu trữ vẫn <i>y nguyên</i> khi hệ thống trả nó lại cho bạn, trong khi thiết bị lưu trữ hiện đại vốn không đáng tin?<span class="cite"><a href="#ref-1">1</a></span> Câu trả lời chính của chương là <b><span lang="en">checksum</span></b>: một bản tóm tắt nhỏ của mỗi khối, lưu cạnh khối, rồi được tính lại và so sánh mỗi khi đọc.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Bạn gửi một thùng đồ vào kho, kèm một tờ giấy ghi "thùng này nặng 12 kg, có 5 món". Khi lấy ra, bạn cân và đếm lại. Nếu khớp, gần như chắc chắn chẳng ai đụng vào. Nếu lệch, bạn biết ngay có chuyện. Ổ đĩa cũng có lúc âm thầm làm hỏng hay trả nhầm dữ liệu, và "tờ giấy ghi chú" ấy chính là <span lang="en">checksum</span>. <b>Nhớ nhé: muốn biết dữ liệu còn đúng, hãy cất kèm một bản tóm tắt nhỏ để so lại khi đọc.</b></p>
+    <p class="en-only" lang="en">The last chapter on single-machine storage returns to reliability, this time at the level of individual blocks. The authors' question is short: how do we ensure that the data you put into a storage system is <i>the same</i> when the system returns it to you, given how unreliable modern storage devices are?<span class="cite"><a href="#ref-1">1</a></span> The chapter's main answer is the <b>checksum</b>: a small summary of each block, stored alongside it, then recomputed and compared on every read.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Chương này nối tiếp trực tiếp chương RAID: ở đó, đĩa hoặc chạy hoặc chết hẳn. Ở đây, hai tác giả kéo vào các kết quả nghiên cứu của chính nhóm mình tại Wisconsin (các bài về lỗi sector tiềm ẩn, hỏng dữ liệu, IRON, và "Parity Lost and Parity Regained") để cho thấy mô hình "chạy hoặc chết" là quá lạc quan.<span class="cite"><a href="#ref-1">1</a></span> Toàn chương xoay quanh một khung ba bước: <i>phát hiện</i> lỗi (thứ khó), <i>khôi phục</i> từ bản dư thừa (thứ đã biết từ RAID), và <i>trả giá</i> bằng không gian lẫn thời gian.</span><span class="en-only" lang="en">The chapter follows directly from the RAID chapter, where a disk either works or is dead. Here the authors bring in their own group's Wisconsin research (the papers on latent sector errors, data corruption, IRON, and "Parity Lost and Parity Regained") to show that the work-or-die model is too optimistic.<span class="cite"><a href="#ref-1">1</a></span> The whole chapter turns on a three-step frame: <i>detect</i> the fault (the hard part), <i>recover</i> from redundancy (known since RAID), and <i>pay</i> for it in space and time.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> đĩa hiện đại hỏng <i>từng phần</i>, không chỉ hỏng toàn bộ. Lỗi có báo (lỗi sector tiềm ẩn) thì chỉ cần dùng dư thừa sẵn có để khôi phục; lỗi im lặng (hỏng dữ liệu, ghi nhầm chỗ, ghi bị mất) thì phải <b>phát hiện</b> trước, bằng <span lang="en">checksum</span> có kèm thêm thông tin, rồi <b>rà soát</b> định kỳ, với chi phí không gian nhỏ nhưng chi phí thời gian đáng kể.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> ổ đĩa không chỉ "sống" hay "chết". Có khi nó vẫn chạy nhưng làm mất hoặc trả sai vài khối dữ liệu, và có khi chẳng báo gì cả. Ta cần một tờ ghi chú nhỏ cho từng khối để bắt lỗi, cần bản sao dự phòng để sửa, và cần kiểm tra định kỳ cả những chỗ ít ai đọc. <b>Nhớ nhé: phát hiện trước, sửa sau, và kiểm tra đều đặn.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> modern disks fail <i>partially</i>, not only as a whole. Faults that announce themselves (latent sector errors) just need existing redundancy for recovery; silent faults (corruption, misdirected writes, lost writes) must first be <b>detected</b>, using checksums enriched with extra information, and then <b>scrubbed</b> periodically, at a small space cost but a noticeable time cost.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: toàn vẹn dữ liệu xoay quanh checksum, đối phó ba loại lỗi: lỗi sector tiềm ẩn được khôi phục bằng dư thừa, hỏng dữ liệu im lặng được phát hiện bằng checksum, ghi nhầm chỗ và ghi bị mất được phát hiện bằng checksum kèm định danh vật lý hoặc đặt ở nơi khác, cộng với rà soát định kỳ. Diagram: data integrity centres on the checksum against three kinds of fault: latent sector errors recovered via redundancy, silent corruption detected by checksums, misdirected and lost writes detected by checksums with physical IDs or stored elsewhere, plus periodic scrubbing.">
+    <div class="core">
+      <b>data integrity</b>
+      <small class="standard-copy">Dữ liệu đọc ra phải đúng là dữ liệu đã ghi vào</small>
+      <small class="easy-only">Lấy ra đúng thứ đã cất vào</small>
+      <small class="en-only" lang="en">The data read back must be the data written</small>
+    </div>
+
+    <div class="node">
+      <b>LSE · lỗi sector tiềm ẩn</b>
+      <small class="standard-copy">Đĩa báo lỗi khi đọc; dùng bản sao hoặc parity để dựng lại</small>
+      <small class="easy-only">Đĩa nói "tôi không đọc được", ta lấy bản dự phòng</small>
+      <small class="en-only" lang="en">The disk returns an error; rebuild from a mirror or parity</small>
+    </div>
+
+    <div class="node">
+      <b>corruption · hỏng im lặng</b>
+      <small class="standard-copy">Đĩa trả về dữ liệu sai mà không báo; bắt bằng checksum</small>
+      <small class="easy-only">Đĩa đưa nhầm đồ mà không nói gì; so với ghi chú để bắt</small>
+      <small class="en-only" lang="en">The disk returns wrong data silently; caught by a checksum</small>
+    </div>
+
+    <div class="node">
+      <b>misdirected · lost writes</b>
+      <small class="standard-copy">Ghi nhầm chỗ, ghi bị mất: cần định danh vật lý, checksum ở nơi khác, rà soát</small>
+      <small class="easy-only">Cất nhầm kệ, hoặc tưởng đã cất mà chưa: cần thêm nhãn và kiểm kê</small>
+      <small class="en-only" lang="en">Wrong location, never persisted: physical IDs, checksums elsewhere, scrubbing</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#mo-hinh-hong">
+    <span>01</span>
+    <b class="standard-copy">Mô hình hỏng từng phần: lỗi sector tiềm ẩn và hỏng dữ liệu</b>
+    <b class="easy-only">Ổ đĩa hỏng theo những kiểu nào</b>
+    <b class="en-only" lang="en">The fail-partial model: latent sector errors and corruption</b>
+  </a>
+  <a href="#checksum">
+    <span>02</span>
+    <b class="standard-copy">Checksum: hàm tính, cách bố trí trên đĩa, cách dùng khi đọc</b>
+    <b class="easy-only">Tờ ghi chú nhỏ cho từng khối dữ liệu</b>
+    <b class="en-only" lang="en">The checksum: functions, on-disk layout, use on read</b>
+  </a>
+  <a href="#ghi-nham-ghi-mat">
+    <span>03</span>
+    <b class="standard-copy">Ghi nhầm chỗ, ghi bị mất, rà soát và chi phí</b>
+    <b class="easy-only">Cất nhầm kệ, quên cất, và kiểm kê định kỳ</b>
+    <b class="en-only" lang="en">Misdirected writes, lost writes, scrubbing, and overheads</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="mo-hinh-hong" aria-labelledby="mo-hinh-hong-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="mo-hinh-hong-title">
+      <span class="standard-copy">Từ "chạy hoặc chết" đến "hỏng từng phần": đĩa có thể trông vẫn ổn mà vẫn sai</span>
+      <span class="easy-only">Ổ đĩa không chỉ có hai trạng thái sống và chết</span>
+      <span class="en-only" lang="en">From "work or die" to "fail partially": a disk can look fine and still be wrong</span>
+    </h2>
+    <p class="standard-copy">Các hệ RAID đời đầu dùng một mô hình hỏng rất đơn giản: cả đĩa chạy, hoặc cả đĩa hỏng, và việc phát hiện đĩa hỏng là dễ. Sách gọi đó là mô hình <span lang="en">fail-stop</span> và nói chính nó làm cho RAID tương đối dễ xây.<span class="cite"><a href="#ref-1">1</a></span> Điều chương RAID chưa kể là đĩa hiện đại còn những kiểu hỏng khác: đĩa có vẻ vẫn chạy nhưng gặp trục trặc với một hoặc vài khối. Dựa trên nghiên cứu của Bairavasundaram và cộng sự, sách tách ra hai kiểu hỏng một khối đáng bận tâm: <b>lỗi sector tiềm ẩn</b> (<span lang="en">latent sector error</span>, LSE) và <b>hỏng khối</b> (<span lang="en">block corruption</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Hãy nghĩ về một tủ sách. Kiểu hỏng "đơn giản" là cả tủ đổ sập: ai cũng thấy ngay. Nhưng thường gặp hơn là vài cuốn bị ẩm nát không đọc được, hoặc tệ hơn, có cuốn bị dán nhầm bìa: bạn rút ra, thấy bìa đúng tên, nhưng ruột là sách khác. <b>Nhớ nhé: đĩa có thể "sống" mà vẫn làm hỏng vài khối dữ liệu.</b></p>
+    <p class="en-only" lang="en">Early RAID systems used a very simple failure model: the whole disk works, or the whole disk fails, and detecting the failure is easy. The book calls this the fail-stop model and says it is what makes RAID relatively simple to build.<span class="cite"><a href="#ref-1">1</a></span> What the RAID chapter did not cover is that modern disks fail in other ways too: a disk can seem mostly working yet have trouble with one or more blocks. Drawing on Bairavasundaram et al., the book singles out two single-block failures worth considering: <b>latent sector errors</b> (LSEs) and <b>block corruption</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Mô hình <b><span lang="en">fail-partial</span></b> (hỏng từng phần), theo cách gọi của Prabhakaran và cộng sự: đĩa vẫn có thể hỏng toàn bộ như trong mô hình <span lang="en">fail-stop</span>, nhưng cũng có thể trông như đang chạy mà có khối không truy cập được (LSE) hoặc chứa nội dung sai (hỏng dữ liệu).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> Lỗi mà đĩa báo ra là <b>lỗi từng phần có báo</b> (<span lang="en">non-silent partial fault</span>); lỗi mà đĩa trả dữ liệu sai không một lời là <b>lỗi từng phần im lặng</b> (<span lang="en">silent partial fault</span>).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Có hai kiểu "hỏng một chút". Kiểu thứ nhất, đĩa thành thật: "khối này tôi không đọc được". Kiểu thứ hai, đĩa đưa bạn một khối sai mà mặt tỉnh bơ. Kiểu thứ hai nguy hiểm hơn nhiều vì bạn không biết mà đề phòng. <b>Nhớ nhé: lỗi có báo thì dễ, lỗi im lặng mới khó.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>fail-partial</b> model, as Prabhakaran et al. name it: a disk can still fail entirely as in the fail-stop model, but it can also seem to be working while some blocks become inaccessible (LSEs) or hold the wrong contents (corruption).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span> A fault the disk reports is a <b>non-silent partial fault</b>; a fault where the disk simply returns wrong data is a <b>silent partial fault</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">fail-stop · cả đĩa chạy / cả đĩa chết<br>&nbsp;&nbsp;&nbsp;↓ thực tế phức tạp hơn<br>fail-partial ·<br>&nbsp;&nbsp;LSE → đĩa <b>báo lỗi</b><br>&nbsp;&nbsp;corruption → đĩa <b>im lặng</b><br>&nbsp;&nbsp;&nbsp;↓<br>LSE ⇒ khôi phục bằng dư thừa<br>corruption ⇒ phải <b>phát hiện</b> trước</p>
+      <p class="easy-only">cả tủ sập → ai cũng thấy<br>vài cuốn nát → đĩa báo<br>cuốn dán nhầm bìa → im lặng<br>&nbsp;&nbsp;→ phải tự kiểm</p>
+      <p class="en-only" lang="en">fail-stop · whole disk works / dies<br>&nbsp;&nbsp;&nbsp;↓ reality is messier<br>fail-partial ·<br>&nbsp;&nbsp;LSE → disk <b>reports</b> an error<br>&nbsp;&nbsp;corruption → disk is <b>silent</b><br>&nbsp;&nbsp;&nbsp;↓<br>LSE ⇒ recover via redundancy<br>corruption ⇒ must <b>detect</b> first</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">latent sector error (LSE)</span>
+      <h3>
+        <span class="standard-copy">Lỗi sector tiềm ẩn: bề mặt hỏng, đĩa biết và báo ra</span>
+        <span class="easy-only">Lỗi sector tiềm ẩn: trang sách bị nhoè, không đọc được</span>
+        <span class="en-only" lang="en">Latent sector errors: damaged surface, and the disk knows it</span>
+      </h3>
+      <p class="standard-copy">LSE xảy ra khi một sector (hay một nhóm sector) bị hư hại. Sách nêu ví dụ: đầu đọc chạm vào bề mặt đĩa (<span lang="en">head crash</span>, điều lẽ ra không xảy ra khi vận hành bình thường) có thể làm hỏng bề mặt khiến các bit không đọc được; tia vũ trụ cũng có thể lật bit.<span class="cite"><a href="#ref-1">1</a></span> May là đĩa có mã sửa lỗi bên trong (<span lang="en">ECC</span>) để kiểm tra bit trên đĩa còn tốt không, đôi khi sửa được. Nếu không sửa được, đĩa trả về lỗi khi có yêu cầu đọc.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Giống một trang sách bị nước làm nhoè. Bạn mở ra và biết ngay "trang này không đọc được", chứ không bị lừa. Đôi khi bạn còn đoán ra được chữ nhờ ngữ cảnh (giống ECC tự sửa), nhưng nhoè quá thì chịu. <b>Nhớ nhé: lỗi sector tiềm ẩn là lỗi "thành thật", đĩa có báo cho bạn.</b></p>
+      <p class="en-only" lang="en">An LSE arises when a disk sector (or group of sectors) has been damaged. The book's examples: the disk head touching the surface (a head crash, which shouldn't happen in normal operation) can damage it and make bits unreadable; cosmic rays can also flip bits.<span class="cite"><a href="#ref-1">1</a></span> Fortunately the drive uses in-disk error-correcting codes (ECC) to tell whether on-disk bits are good and sometimes to fix them; if it cannot fix the error, the disk returns an error when the block is read.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi sao chép một tệp cũ và nhận thông báo lỗi I/O ở đúng một đoạn, trong khi phần còn lại của đĩa vẫn đọc bình thường.</span>
+        <span class="easy-only">Khi một tệp cũ bỗng "không mở được" dù cả ổ đĩa vẫn chạy tốt.</span>
+        <span class="en-only" lang="en">When copying an old file fails with an I/O error at exactly one spot while the rest of the disk reads normally.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Những gì nghiên cứu cho thấy</span><span class="en-only" lang="en">What the study found</span></h4>
+          <p><span class="vi-only">Sách tóm tắt một loạt phát hiện về LSE: đĩa đắt tiền đã có hơn một LSE thì cũng dễ phát sinh thêm lỗi như đĩa rẻ; với phần lớn đĩa, tỷ lệ lỗi tăng vào năm thứ hai; số LSE tăng theo dung lượng đĩa; đa số đĩa có LSE có ít hơn 50 lỗi; đĩa đã có LSE thì dễ có thêm; lỗi có tính cục bộ đáng kể cả về không gian lẫn thời gian; và rà soát đĩa (<span lang="en">disk scrubbing</span>) hữu ích vì phần lớn LSE được tìm ra theo cách ấy.<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc cho con số cụ thể hơn: hơn 60% lỗi sector tiềm ẩn được phát hiện nhờ rà soát.<span class="cite"><a href="#ref-2">2</a></span></span><span class="en-only" lang="en">The book summarises a list of LSE findings: costly drives with more than one LSE are as likely to develop more as cheap ones; for most drives the annual error rate rises in year two; LSE counts grow with disk size; most disks with LSEs have fewer than 50; disks with LSEs are more likely to develop more; there is significant spatial and temporal locality; and disk scrubbing is useful, as most LSEs were found that way.<span class="cite"><a href="#ref-1">1</a></span> The original paper is more specific: more than 60% of latent sector errors were discovered through scrubbing.<span class="cite"><a href="#ref-2">2</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khôi phục: chỉ cần dư thừa sẵn có</span><span class="en-only" lang="en">Recovery: existing redundancy suffices</span></h4>
+          <p><span class="vi-only">Vì LSE theo định nghĩa là dễ phát hiện, cách xử lý khá thẳng: khi đĩa báo lỗi, hệ lưu trữ dùng cơ chế dư thừa nó có để trả đúng dữ liệu. Với RAID nhân bản, đọc bản sao còn lại; với RAID-4/5 dùng parity, dựng lại khối từ các khối khác trong nhóm parity.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Because LSEs are by definition easily detected, handling them is straightforward: when the disk returns an error, the storage system uses whatever redundancy it has to return the correct data. In a mirrored RAID, read the other copy; in a parity-based RAID-4/5, reconstruct the block from the other blocks in the parity group.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">RAID-DP</span>
+      <h3>
+        <span class="standard-copy">Khi đĩa chết gặp LSE: lý do cần thêm một lớp parity</span>
+        <span class="easy-only">Đang chép lại sổ bị mất thì phát hiện một sổ khác cũng nhoè</span>
+        <span class="en-only" lang="en">When a dead disk meets an LSE: the case for a second parity</span>
+      </h3>
+      <p class="standard-copy">LSE ngày càng phổ biến đã ảnh hưởng tới thiết kế RAID. Trong RAID-4/5, khi cả một đĩa hỏng, RAID dựng lại đĩa đó (chẳng hạn lên một <span lang="en">hot spare</span>) bằng cách đọc hết các đĩa khác trong nhóm parity. Nếu giữa chừng gặp một LSE trên một đĩa khác, việc dựng lại không hoàn tất được.<span class="cite"><a href="#ref-1">1</a></span> Để đối phó, một số hệ thống thêm một mức dư thừa nữa. Ví dụ sách nêu là RAID-DP của NetApp, tương đương hai đĩa parity thay vì một; khi gặp LSE lúc dựng lại, parity thứ hai giúp dựng lại khối bị thiếu.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <p class="easy-only">Ba người bạn giữ ba cuốn sổ, cộng thêm một cuốn "tổng" để khôi phục nếu mất một cuốn. Một hôm mất hẳn một cuốn. Bạn bắt đầu chép lại từ hai cuốn còn lại và cuốn tổng, thì phát hiện cuốn tổng bị nhoè một trang. Thế là kẹt! Giải pháp: giữ thêm một cuốn tổng thứ hai, tính theo cách khác. <b>Nhớ nhé: một lớp dự phòng đủ cho một sự cố, hai sự cố cùng lúc cần hai lớp.</b></p>
+      <p class="en-only" lang="en">The growing prevalence of LSEs has shaped RAID design. In RAID-4/5, when a whole disk fails, the RAID reconstructs it (say, onto a hot spare) by reading all other disks in the parity group. If it hits an LSE on any of them along the way, reconstruction cannot complete.<span class="cite"><a href="#ref-1">1</a></span> To combat this, some systems add another degree of redundancy. The book's example is NetApp's RAID-DP, the equivalent of two parity disks instead of one; when an LSE turns up during reconstruction, the extra parity helps rebuild the missing block.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong các mảng lưu trữ có "hai parity" hay chịu được hỏng hai đĩa: phần dư thừa thứ hai không chỉ để đỡ đĩa thứ hai chết, mà còn để đỡ một khối không đọc được trong lúc đang dựng lại.</span>
+        <span class="easy-only">Khi một hệ lưu trữ quảng cáo "chịu được hai ổ hỏng cùng lúc".</span>
+        <span class="en-only" lang="en">In "dual-parity" storage arrays that survive two disk failures: the second redundancy covers not just a second dead disk but an unreadable block during a rebuild.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Không có bữa trưa miễn phí</span><span class="en-only" lang="en">No free lunch</span></h4>
+          <p><span class="vi-only">Sách nói rõ cái giá: duy trì hai khối parity cho mỗi stripe tốn kém hơn, dù bản chất cấu trúc nhật ký của hệ tệp WAFL của NetApp giảm nhẹ chi phí ấy trong nhiều trường hợp; cái giá còn lại là không gian, tức thêm một đĩa cho khối parity thứ hai.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book names the price: maintaining two parity blocks per stripe is costlier, though the log-structured nature of NetApp's WAFL file system mitigates that in many cases; the remaining cost is space, an extra disk for the second parity block.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Bài báo RDP</span><span class="en-only" lang="en">The RDP paper</span></h4>
+          <p><span class="vi-only">Sách dẫn bài "Row-Diagonal Parity for Double Disk Failure Correction" (FAST '04) và mô tả nó là một bài đầu tiên về cách dư thừa thêm giải quyết bài toán kết hợp hỏng cả đĩa với hỏng từng phần.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span><span class="en-only" lang="en">The book cites "Row-Diagonal Parity for Double Disk Failure Correction" (FAST '04) and describes it as an early paper on how extra redundancy solves the combined full-disk/partial-disk failure problem.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">silent corruption</span>
+      <h3>
+        <span class="standard-copy">Hỏng dữ liệu im lặng: ECC nói "ổn" nhưng khối vẫn sai</span>
+        <span class="easy-only">Hỏng im lặng: cuốn sách dán nhầm bìa</span>
+        <span class="en-only" lang="en">Silent corruption: ECC says "fine", yet the block is wrong</span>
+      </h3>
+      <p class="standard-copy">Có những trường hợp khối bị hỏng theo cách chính đĩa không phát hiện được. Sách nêu hai ví dụ: <span lang="en">firmware</span> đĩa có lỗi ghi một khối vào sai vị trí, nên ECC vẫn báo nội dung khối ổn, nhưng với phía client thì khối trả về là khối sai; hoặc khối bị hỏng trên đường truyền từ máy chủ xuống đĩa qua một bus lỗi, và đĩa lưu luôn dữ liệu hỏng đó.<span class="cite"><a href="#ref-1">1</a></span> Sách gọi đây là những lỗi đặc biệt nguy hiểm vì chúng <b>im lặng</b>: đĩa không hề báo gì khi trả dữ liệu sai.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thủ thư đưa bạn đúng cuốn có bìa ghi "Toán lớp 5", nhưng bên trong là truyện tranh, vì ai đó đã cất nhầm. Thủ thư chỉ kiểm tra bìa (giống ECC kiểm tra khối) nên không phát hiện. Hoặc cuốn sách bị ướt trên đường chở tới thư viện, và thư viện cứ thế cất vào kệ. <b>Nhớ nhé: lỗi im lặng là khi đĩa đưa đồ sai mà vẫn tưởng là đúng.</b></p>
+      <p class="en-only" lang="en">Sometimes a block is corrupted in a way the disk itself cannot detect. The book gives two examples: buggy disk firmware writes a block to the wrong location, so the disk's ECC says the contents are fine but from the client's view the wrong block comes back; or a block is corrupted on its way from host to disk over a faulty bus, and the disk stores the corrupt data.<span class="cite"><a href="#ref-1">1</a></span> The book calls these particularly insidious because they are <b>silent</b>: the disk gives no indication of trouble when returning the bad data.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Khi một bức ảnh cũ mở ra bị sọc màu nửa dưới, hay một tệp nén bỗng báo "CRC error", dù đĩa chưa từng báo lỗi đọc nào.</span>
+        <span class="easy-only">Khi một bức ảnh cũ mở ra bị sọc, mà máy chẳng hề báo lỗi gì trước đó.</span>
+        <span class="en-only" lang="en">When an old photo opens with garbled stripes, or an archive suddenly reports a "CRC error", though the disk never reported a read error.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Hiếm đến mức nào? Hình 45.1</span><span class="en-only" lang="en">How rare? Figure 45.1</span></h4>
+          <p><span class="vi-only">Hình 45.1 của sách cho tỷ lệ ổ đĩa có ít nhất một sự cố trong suốt nghiên cứu: LSE 9,40% ở đĩa "rẻ" (thường là SATA) và 1,40% ở đĩa "đắt" (thường là SCSI hoặc FibreChannel); hỏng dữ liệu 0,50% và 0,05%. Mua đĩa tốt hơn giảm cả hai loại khoảng một bậc độ lớn, nhưng chúng vẫn xảy ra đủ thường để phải tính tới.<span class="cite"><a href="#ref-1">1</a></span> Về hỏng dữ liệu, sách tóm tắt: xác suất thay đổi nhiều giữa các mẫu đĩa cùng hạng; tải và dung lượng ít ảnh hưởng; đa số đĩa bị hỏng chỉ có vài lỗi; hỏng không độc lập trong một đĩa hay giữa các đĩa trong RAID; có tính cục bộ không gian và phần nào thời gian; tương quan yếu với LSE.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's Figure 45.1 gives the share of drives with at least one incident over the study: LSEs in 9.40% of "cheap" drives (usually SATA) versus 1.40% of "costly" ones (usually SCSI or FibreChannel); corruption in 0.50% versus 0.05%. Better drives cut both by about an order of magnitude, yet both still happen often enough to plan for.<span class="cite"><a href="#ref-1">1</a></span> For corruption the book summarises: the chance varies greatly across models in the same class; workload and size have little impact; most corrupted disks have only a few corruptions; corruption is not independent within a disk or across disks in a RAID; there is spatial and some temporal locality; and only a weak correlation with LSEs.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Khoảng 3 năm, hơn 1,5 triệu ổ"</span><span class="en-only" lang="en">"About 3 years, over 1.5 million drives"</span></h4>
+          <p><span class="vi-only">Sách mô tả quy mô hai nghiên cứu là "khoảng 3 năm, hơn 1,5 triệu ổ đĩa".<span class="cite"><a href="#ref-1">1</a></span> Hai bài gốc chính xác hơn và không giống nhau: bài về LSE phân tích dữ liệu trong 32 tháng trên khoảng 1,53 triệu đĩa,<span class="cite"><a href="#ref-2">2</a></span> còn bài về hỏng dữ liệu nói tới giai đoạn 41 tháng.<span class="cite"><a href="#ref-3">3</a></span> Trang này giữ cách làm tròn của sách trong phần chính.</span><span class="en-only" lang="en">The book describes the two studies' scale as "about 3 years, over 1.5 million disk drives".<span class="cite"><a href="#ref-1">1</a></span> The original papers are more precise and differ: the LSE paper analyses 32 months of data over about 1.53 million disks,<span class="cite"><a href="#ref-2">2</a></span> while the corruption paper covers a 41-month period.<span class="cite"><a href="#ref-3">3</a></span> This page keeps the book's rounding in the main text.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">LSE là bài toán dễ: đĩa đã báo lỗi, nên chỉ cần dư thừa để khôi phục. Hỏng dữ liệu im lặng mới là bài toán khó, vì vấn đề nằm ở chỗ <i>phát hiện</i>. Một khi đã biết khối nào hỏng, khôi phục vẫn như trước: cần một bản sao khác, mong là bản không hỏng.<span class="cite"><a href="#ref-1">1</a></span> Vì thế phần còn lại của chương tập trung vào kỹ thuật phát hiện.</p>
+    <p class="easy-only">Lỗi có báo thì ta chỉ cần lấy bản dự phòng. Lỗi im lặng thì trước hết phải tự nhận ra nó đã. Phần sau nói về "tờ ghi chú" giúp ta nhận ra. <b>Nhớ nhé: với lỗi im lặng, khó nhất là biết rằng có lỗi.</b></p>
+    <p class="en-only" lang="en">LSEs are the easy problem: the disk has reported the error, so redundancy alone recovers it. Silent corruption is the hard one, because the problem is <i>detection</i>. Once a block is known to be bad, recovery is as before: you need another copy, hopefully one that is not corrupt.<span class="cite"><a href="#ref-1">1</a></span> So the rest of the chapter focuses on detection techniques.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="checksum" aria-labelledby="checksum-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="checksum-title">
+      <span class="standard-copy">Checksum: bản tóm tắt nhỏ, so lại mỗi lần đọc</span>
+      <span class="easy-only">Tờ ghi chú nhỏ đi kèm mỗi khối dữ liệu</span>
+      <span class="en-only" lang="en">The checksum: a small summary, rechecked on every read</span>
+    </h2>
+    <p class="standard-copy">Sách gọi <span lang="en">checksum</span> là cơ chế chính mà các hệ lưu trữ hiện đại dùng để giữ toàn vẹn dữ liệu. Nó đơn giản là kết quả của một hàm nhận vào một mảnh dữ liệu (chẳng hạn một khối 4KB) và cho ra một bản tóm tắt nhỏ (chẳng hạn 4 hay 8 byte). Lưu bản tóm tắt cùng dữ liệu, rồi khi truy cập lại thì kiểm tra xem checksum hiện tại của dữ liệu có khớp giá trị đã lưu không.<span class="cite"><a href="#ref-1">1</a></span> Các hàm checksum khác nhau ở <b>độ mạnh</b> (bảo vệ tốt đến đâu) và <b>tốc độ</b> (tính nhanh đến đâu), và thường là bảo vệ càng nhiều càng đắt. Sách gói ý ấy trong một mẹo: "không có bữa trưa nào miễn phí".<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Checksum giống con số "tổng tiền" in cuối hoá đơn. Nếu ai đó sửa một dòng trong hoá đơn, cộng lại sẽ không khớp tổng nữa. Có nhiều cách tính "tổng": cách nhanh nhưng dễ bị lừa, cách chậm hơn nhưng tinh hơn. <b>Nhớ nhé: checksum càng tinh thì càng tốn công tính.</b></p>
+    <p class="en-only" lang="en">The book calls the checksum the primary mechanism modern storage systems use to preserve data integrity. It is simply the result of a function that takes a chunk of data (say a 4KB block) and produces a small summary (say 4 or 8 bytes). Store the summary with the data, then on later access confirm that the data's current checksum matches the stored value.<span class="cite"><a href="#ref-1">1</a></span> Checksum functions vary in <b>strength</b> (how well they protect) and <b>speed</b> (how fast they compute), and usually more protection costs more. The book wraps this in a tip: "there's no such thing as a free lunch".<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> Khi đọc khối D, client (hệ tệp hoặc bộ điều khiển lưu trữ) đọc cả <b>checksum đã lưu</b> C<sub>s</sub>(D), rồi tự tính <b>checksum tính lại</b> C<sub>c</sub>(D) trên khối vừa đọc. Nếu C<sub>s</sub>(D) == C<sub>c</sub>(D), dữ liệu nhiều khả năng chưa bị hỏng và có thể trả cho người dùng; nếu khác nhau, dữ liệu đã thay đổi kể từ lúc lưu, tức là đã phát hiện một lần hỏng.<span class="cite"><a href="#ref-1">1</a></span> <b>Va chạm</b> (<span lang="en">collision</span>): hai khối khác nhau nhưng cùng checksum, điều không thể tránh khi nén 4KB xuống 4 hay 8 byte.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Lúc cất đồ, bạn ghi lại "tổng". Lúc lấy ra, bạn tính "tổng" lần nữa. Hai số giống nhau: yên tâm. Khác nhau: có gì đó đã hỏng. Nhưng vì tờ ghi chú ngắn hơn nhiều so với đồ, đôi khi hai thùng đồ khác nhau lại có cùng một "tổng". <b>Nhớ nhé: khớp nghĩa là "gần như chắc chắn đúng", không phải "chắc chắn tuyệt đối".</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> When reading block D, the client (file system or storage controller) also reads its <b>stored checksum</b> C<sub>s</sub>(D), then computes the <b>computed checksum</b> C<sub>c</sub>(D) over the retrieved block. If C<sub>s</sub>(D) == C<sub>c</sub>(D), the data has likely not been corrupted and can be returned; if they differ, the data has changed since it was stored, and a corruption has been detected.<span class="cite"><a href="#ref-1">1</a></span> A <b>collision</b> is two different blocks with the same checksum, unavoidable when squeezing 4KB into 4 or 8 bytes.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">ghi: D → lưu D + C<sub>s</sub>(D)<br>đọc: D → tính C<sub>c</sub>(D)<br>&nbsp;&nbsp;C<sub>s</sub> == C<sub>c</sub> ⇒ trả dữ liệu<br>&nbsp;&nbsp;C<sub>s</sub> ≠ C<sub>c</sub> ⇒ <b>hỏng</b><br>&nbsp;&nbsp;&nbsp;&nbsp;→ có bản sao? dùng nó<br>&nbsp;&nbsp;&nbsp;&nbsp;→ không? trả lỗi<br><br>XOR &lt; cộng &lt; Fletcher ≈ CRC<br>(mạnh dần, nhìn chung đắt dần)</p>
+      <p class="easy-only">cất: đồ + "tổng"<br>lấy: tính "tổng" lại<br>&nbsp;&nbsp;khớp → yên tâm<br>&nbsp;&nbsp;lệch → lấy bản dự phòng</p>
+      <p class="en-only" lang="en">write: D → store D + C<sub>s</sub>(D)<br>read: D → compute C<sub>c</sub>(D)<br>&nbsp;&nbsp;C<sub>s</sub> == C<sub>c</sub> ⇒ return data<br>&nbsp;&nbsp;C<sub>s</sub> ≠ C<sub>c</sub> ⇒ <b>corrupt</b><br>&nbsp;&nbsp;&nbsp;&nbsp;→ a copy? use it<br>&nbsp;&nbsp;&nbsp;&nbsp;→ none? return an error<br><br>XOR &lt; addition &lt; Fletcher ≈ CRC<br>(stronger, generally costlier)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">XOR checksum</span>
+      <h3>
+        <span class="standard-copy">XOR: gập cả khối thành một giá trị, nhanh nhưng dễ bị lừa</span>
+        <span class="easy-only">XOR: so từng cột xem số bit 1 chẵn hay lẻ</span>
+        <span class="en-only" lang="en">XOR: fold the block into one value, fast but easily fooled</span>
+      </h3>
+      <p class="standard-copy">Với <span lang="en">checksum</span> dựa trên XOR, ta XOR lần lượt từng mảnh của khối để ra một giá trị đại diện cho cả khối. Ví dụ của sách: một khối 16 byte (<code>365e c4cd ba14 8a92 ecef 2c3a 40be f666</code>), xếp thành bốn hàng 4 byte, XOR theo từng cột cho checksum 4 byte <code>0x201b9403</code>.<span class="cite"><a href="#ref-1">1</a></span> Giới hạn của nó: nếu hai bit ở <i>cùng vị trí</i> trong hai đơn vị khác nhau cùng bị đổi, checksum không phát hiện được.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Xếp dữ liệu thành các hàng, rồi nhìn từng cột: số bit 1 trong cột là lẻ thì ghi 1, chẵn thì ghi 0. Nếu một bit trong cột bị lật, kết quả đổi, và ta bắt được. Nhưng nếu <i>hai</i> bit trong cùng một cột cùng bị lật, chẵn vẫn hoàn chẵn, và lỗi lọt qua. <b>Nhớ nhé: XOR bắt được một lỗi mỗi cột, không bắt được hai lỗi cùng cột.</b></p>
+      <p class="en-only" lang="en">With an XOR-based checksum, you XOR each chunk of the block together to get a single value representing the whole block. The book's example: a 16-byte block (<code>365e c4cd ba14 8a92 ecef 2c3a 40be f666</code>), laid out as four 4-byte rows, XORed column by column, gives the 4-byte checksum <code>0x201b9403</code>.<span class="cite"><a href="#ref-1">1</a></span> Its limitation: if two bits in the <i>same position</i> in two different units both change, the checksum will not detect the corruption.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong parity của RAID-4/5 ở các chương trước: cùng một phép XOR, nhưng ở đó dùng để <i>dựng lại</i> khối mất, còn ở đây dùng để <i>phát hiện</i> khối sai.</span>
+        <span class="easy-only">Trong "khối tổng" của RAID mà bạn đã gặp ở chương RAID.</span>
+        <span class="en-only" lang="en">In RAID-4/5 parity from earlier chapters: the same XOR, but there used to <i>rebuild</i> a lost block, here used to <i>detect</i> a wrong one.</span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">addition · Fletcher checksum</span>
+      <h3>
+        <span class="standard-copy">Phép cộng và Fletcher: thêm một tổng thứ hai để nhạy với thứ tự</span>
+        <span class="easy-only">Cộng dồn, rồi cộng dồn cái tổng: để biết cả thứ tự</span>
+        <span class="en-only" lang="en">Addition and Fletcher: a second sum to make order matter</span>
+      </h3>
+      <p class="standard-copy">Một hàm cơ bản khác là phép cộng: cộng bù-hai từng mảnh dữ liệu và bỏ qua tràn số. Nó nhanh và bắt được nhiều thay đổi, nhưng không tốt khi, chẳng hạn, dữ liệu bị dịch chỗ.<span class="cite"><a href="#ref-1">1</a></span> Phức tạp hơn một chút là <b><span lang="en">Fletcher checksum</span></b>, đặt theo tên John G. Fletcher. Nó tính hai byte kiểm tra: với các byte d<sub>1</sub>…d<sub>n</sub>, s1 = (s1 + d<sub>i</sub>) mod 255 và s2 = (s2 + s1) mod 255. Theo sách, Fletcher gần mạnh bằng CRC, phát hiện mọi lỗi một bit, mọi lỗi hai bit và nhiều lỗi chùm.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></p>
+      <p class="easy-only">Cộng các số lại thì nhanh, nhưng 1+2+3 và 3+2+1 ra cùng kết quả: đảo thứ tự là phép cộng không biết. Fletcher giữ thêm một tổng thứ hai, cộng dồn các "tổng tạm" sau mỗi bước, nên số nào đứng trước sẽ được cộng nhiều lần hơn. Đổi thứ tự là tổng thứ hai đổi theo. <b>Nhớ nhé: Fletcher là phép cộng có "trí nhớ" về thứ tự.</b></p>
+      <p class="en-only" lang="en">Another basic function is addition: two's-complement addition over each chunk, ignoring overflow. It is fast and catches many changes, but is not good if, for example, the data is shifted.<span class="cite"><a href="#ref-1">1</a></span> Slightly more complex is the <b>Fletcher checksum</b>, named for John G. Fletcher. It computes two check bytes: over bytes d<sub>1</sub>…d<sub>n</sub>, s1 = (s1 + d<sub>i</sub>) mod 255 and s2 = (s2 + s1) mod 255. Per the book, Fletcher is almost as strong as a CRC, detecting all single-bit and double-bit errors and many burst errors.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-7">7</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bài tập mô phỏng cuối chương: chạy <code>checksum.py</code> với dữ liệu <code>1,2,3,4</code> rồi <code>4,3,2,1</code> để thấy tổng cộng và XOR giữ nguyên còn Fletcher thì đổi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi thử đảo thứ tự vài con số rồi tính lại "tổng" bằng hai cách.</span>
+        <span class="en-only" lang="en">In the chapter's simulation homework: run <code>checksum.py</code> on <code>1,2,3,4</code> and then <code>4,3,2,1</code> to see addition and XOR stay the same while Fletcher changes.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao tổng thứ hai bắt được thứ tự</span><span class="en-only" lang="en">Why the second sum sees order</span></h4>
+          <p><span class="vi-only">Tổng đơn giản không nhạy với thứ tự các khối trong thông điệp: đảo thứ tự thì checksum vẫn vậy. Fletcher thêm tổng thứ hai, cộng dồn các giá trị của tổng thứ nhất, nên mỗi byte được nhân với một trọng số phụ thuộc vị trí; mục tiêu của Fletcher là đạt khả năng phát hiện gần CRC với chi phí tính toán thấp như các phép cộng.<span class="cite"><a href="#ref-8">8</a></span> Hướng dẫn của Fenwick mà sách giới thiệu cũng nói Fletcher được cho là kiểm tra gần mạnh bằng CRC-16.<span class="cite"><a href="#ref-7">7</a></span></span><span class="en-only" lang="en">A simple sum is insensitive to the order of blocks in the message: reorder them and the checksum is unchanged. Fletcher's second sum accumulates the first sum's running values, so each byte gets a position-dependent weight; Fletcher's aim was error detection approaching a CRC at the low cost of summation.<span class="cite"><a href="#ref-8">8</a></span> Fenwick's tutorial, which the book recommends, likewise says Fletcher is stated to check nearly as powerfully as CRC-16.<span class="cite"><a href="#ref-7">7</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Fletcher không tự đặt tên</span><span class="en-only" lang="en">Fletcher didn't name it</span></h4>
+          <p><span class="vi-only">Trong phần tham khảo, sách kể rằng Fletcher không gọi thuật toán là "Fletcher checksum", thậm chí chẳng đặt tên gì; người khác về sau mới gọi theo tên ông, nên đừng trách ông khoe khoang.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In its references the book notes that Fletcher never called it the "Fletcher checksum", or anything at all; others named it after him later, so don't blame him for braggadocio.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">cyclic redundancy check (CRC)</span>
+      <h3>
+        <span class="standard-copy">CRC: coi cả khối là một số lớn, lấy phần dư</span>
+        <span class="easy-only">CRC: chia cả khối cho một số thoả thuận, giữ lại số dư</span>
+        <span class="en-only" lang="en">CRC: treat the block as one big number, keep the remainder</span>
+      </h3>
+      <p class="standard-copy">Hàm thường dùng cuối cùng sách giới thiệu là <b>kiểm tra dư vòng</b> (<span lang="en">cyclic redundancy check</span>, CRC). Ý tưởng: coi khối D như một số nhị phân lớn (dù sao nó cũng chỉ là một chuỗi bit), chia cho một giá trị k đã thoả thuận; phần dư chính là CRC. Phép chia lấy dư nhị phân này có thể làm khá hiệu quả, nên CRC cũng phổ biến trong mạng máy tính.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span> Sách cũng nhấn mạnh rằng không có checksum hoàn hảo: va chạm là điều tất yếu, nên chọn hàm tốt nghĩa là giảm khả năng va chạm mà vẫn dễ tính.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai người thống nhất một "số chia" từ trước. Người gửi coi cả khối dữ liệu như một con số khổng lồ, chia cho số ấy, và gửi kèm số dư. Người nhận chia lại; số dư lệch là biết dữ liệu bị đổi. <b>Nhớ nhé: không checksum nào hoàn hảo, ta chỉ chọn cái ít va chạm mà vẫn tính nhanh.</b></p>
+      <p class="en-only" lang="en">The last commonly-used function the book introduces is the <b>cyclic redundancy check</b> (CRC). The idea: treat block D as one large binary number (it is just a string of bits) and divide it by an agreed-upon value k; the remainder is the CRC. This binary modulo operation can be implemented quite efficiently, hence the CRC's popularity in networking too.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-9">9</a></span> The book also stresses that there is no perfect checksum: collisions are inevitable, so a good function minimises the chance of collision while staying easy to compute.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong khung Ethernet, trong tệp ZIP hay PNG: dòng "CRC" khi giải nén báo lỗi chính là phép chia lấy dư này đã không khớp.<span class="cite"><a href="#ref-9">9</a></span></span>
+        <span class="easy-only">Khi giải nén một tệp tải về và thấy báo "CRC error".</span>
+        <span class="en-only" lang="en">In Ethernet frames and in ZIP or PNG files: a "CRC error" while extracting means this remainder did not match.<span class="cite"><a href="#ref-9">9</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">checksum layout</span>
+      <h3>
+        <span class="standard-copy">Bố trí checksum trên đĩa: sector 520 byte, hoặc gom thành sector riêng</span>
+        <span class="easy-only">Để tờ ghi chú ở đâu: dán ngay lên thùng, hay chép chung vào một cuốn sổ</span>
+        <span class="en-only" lang="en">Checksum layout: 520-byte sectors, or packed checksum sectors</span>
+      </h3>
+      <p class="standard-copy">Cách cơ bản nhất là lưu một checksum đi kèm mỗi sector (hay khối): C[D0] D0 C[D1] D1… Nhưng checksum nhỏ (chẳng hạn 8 byte) còn đĩa chỉ ghi theo đơn vị sector 512 byte. Một lời giải của nhà sản xuất là định dạng đĩa với sector 520 byte, dành 8 byte dư để chứa checksum.<span class="cite"><a href="#ref-1">1</a></span> Với đĩa không có khả năng đó, hệ tệp phải gom n checksum vào một sector, theo sau là n khối dữ liệu, rồi lại một sector checksum cho n khối kế tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Cách thứ nhất: dán tờ ghi chú ngay trên nắp mỗi thùng, nên khi cất một thùng mới chỉ cần một lần đặt. Cách thứ hai: ghi tất cả vào một cuốn sổ chung ở đầu dãy kệ. Muốn đổi một thùng, bạn phải lấy sổ ra, sửa một dòng, cất sổ lại, rồi mới cất thùng. <b>Nhớ nhé: checksum nằm sát dữ liệu thì cập nhật rẻ hơn.</b></p>
+      <p class="en-only" lang="en">The most basic approach stores a checksum with each sector (or block): C[D0] D0 C[D1] D1… But checksums are small (say 8 bytes) while disks write in 512-byte sectors. One manufacturer solution is to format the drive with 520-byte sectors, using the extra 8 bytes for the checksum.<span class="cite"><a href="#ref-1">1</a></span> On disks without that feature, the file system must pack n checksums into one sector, followed by n data blocks, then another checksum sector for the next n, and so on.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong cái giá của mỗi lần ghi đè: theo sách, ghi đè D1 với cách gom checksum tốn một lần đọc và hai lần ghi, còn cách mỗi sector một checksum chỉ cần một lần ghi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi một thao tác "chỉ sửa một chút" lại phải đụng tới hai chỗ trên đĩa.</span>
+        <span class="en-only" lang="en">In the cost of each overwrite: per the book, overwriting D1 with packed checksums takes one read and two writes, while one-checksum-per-sector needs a single write.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc–sửa–ghi cho sector checksum</span><span class="en-only" lang="en">Read-modify-write on the checksum sector</span></h4>
+          <p><span class="vi-only">Cách gom checksum chạy được trên mọi đĩa nhưng kém hiệu quả hơn: để ghi đè D1, hệ tệp phải đọc sector chứa C(D1), cập nhật C(D1), rồi ghi cả sector checksum lẫn khối D1 mới.<span class="cite"><a href="#ref-1">1</a></span> Đây là cùng kiểu chi phí "đọc trước khi ghi" mà parity RAID-4/5 gặp với các lần ghi nhỏ ở chương RAID.</span><span class="en-only" lang="en">The packed layout works on all disks but is less efficient: to overwrite D1 the file system must read the sector holding C(D1), update C(D1), then write both the checksum sector and the new D1.<span class="cite"><a href="#ref-1">1</a></span> It is the same read-before-write cost that RAID-4/5 parity pays on small writes in the RAID chapter.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Phát hiện không phải là thần dược</span><span class="en-only" lang="en">Detection is no magic bullet</span></h4>
+          <p><span class="vi-only">Khi checksum không khớp, sách đề xuất: nếu có bản dư thừa thì dùng nó; nếu không thì nhiều khả năng phải trả về lỗi. Và sách nhắc thẳng: phát hiện hỏng không phải viên đạn bạc; nếu không còn cách nào lấy được dữ liệu chưa hỏng, bạn đơn giản là hết cách.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">On a mismatch, the book's advice: if a redundant copy exists, use it; if not, the likely answer is to return an error. And it says bluntly that corruption detection is not a magic bullet: if there is no other way to get non-corrupted data, you are simply out of luck.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Checksum cơ bản bắt được trường hợp chung: nội dung khối đã đổi so với lúc lưu. Nhưng sách cảnh báo rằng đĩa hiện đại còn vài kiểu hỏng lạ cần lời giải khác.<span class="cite"><a href="#ref-1">1</a></span> Nếu đĩa ghi đúng dữ liệu nhưng vào sai chỗ, hoặc báo đã ghi mà thật ra không ghi, thì khối đọc ra vẫn khớp checksum của chính nó. Khi đó checksum cần mang thêm thông tin.</p>
+    <p class="easy-only">Tờ ghi chú bắt được khi đồ trong thùng bị đổi. Nhưng nếu cả thùng lẫn ghi chú bị cất nhầm kệ, hoặc thùng mới chưa bao giờ được cất và thùng cũ vẫn nằm đó, thì ghi chú vẫn "khớp". <b>Nhớ nhé: khớp với chính mình chưa chắc là đúng chỗ, đúng phiên bản.</b></p>
+    <p class="en-only" lang="en">A basic checksum catches the general case: the block's contents changed since they were stored. But the book warns that modern disks have a couple of unusual failure modes needing different solutions.<span class="cite"><a href="#ref-1">1</a></span> If the disk writes the right data to the wrong place, or reports a write that never happened, the block read back still matches its own checksum. The checksum then needs to carry more information.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="ghi-nham-ghi-mat" aria-labelledby="ghi-nham-ghi-mat-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="ghi-nham-ghi-mat-title">
+      <span class="standard-copy">Ghi nhầm chỗ, ghi bị mất, rà soát: khi checksum phải biết nhiều hơn</span>
+      <span class="easy-only">Cất nhầm kệ, quên cất, và kiểm kê định kỳ</span>
+      <span class="en-only" lang="en">Misdirected writes, lost writes, scrubbing: when the checksum must know more</span>
+    </h2>
+    <p class="standard-copy">Ba bài toán cuối của chương có chung một bài học: một khối "khớp với checksum của chính nó" chưa chắc là khối đúng. Lời giải là thêm dư thừa: định danh vật lý cạnh checksum, checksum đặt ở nơi khác trong hệ thống, và một quy trình đi rà định kỳ những dữ liệu ít ai đọc.<span class="cite"><a href="#ref-1">1</a></span> Sách nói thẳng: dư thừa là chìa khoá cho việc phát hiện lỗi (ở đây) và khôi phục (ở chỗ khác).<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ở phần này, tờ ghi chú được viết dài hơn một chút: ghi thêm "thùng này thuộc kệ số mấy", và có thêm một cuốn sổ ở quầy ghi "phiên bản mới nhất của thùng là gì". Thêm vào đó, thỉnh thoảng có người đi kiểm kê cả kho. <b>Nhớ nhé: thêm một chút thông tin thừa giúp bắt được những lỗi khó thấy nhất.</b></p>
+    <p class="en-only" lang="en">The chapter's final three problems share one lesson: a block that "matches its own checksum" is not necessarily the right block. The fix is more redundancy: a physical identifier beside the checksum, a checksum stored elsewhere in the system, and a periodic pass over data that is rarely read.<span class="cite"><a href="#ref-1">1</a></span> As the book puts it, redundancy is the key to error detection (here) and recovery (elsewhere).<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Ghi nhầm chỗ</b> (<span lang="en">misdirected write</span>): đĩa hoặc bộ điều khiển RAID ghi đúng dữ liệu nhưng vào sai vị trí, sai địa chỉ trên cùng đĩa hoặc sang hẳn một đĩa khác.<span class="cite"><a href="#ref-1">1</a></span> <b>Ghi bị mất</b> (<span lang="en">lost write</span>): thiết bị báo cho tầng trên rằng việc ghi đã xong nhưng thực ra dữ liệu không bao giờ được lưu bền, nên trên đĩa vẫn là nội dung cũ.<span class="cite"><a href="#ref-1">1</a></span> <b>Rà soát đĩa</b> (<span lang="en">disk scrubbing</span>): định kỳ đọc qua mọi khối và kiểm tra checksum còn hợp lệ không.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Ghi nhầm chỗ: thùng đồ đúng nhưng đặt sai kệ, đè lên thùng của người khác. Ghi bị mất: nhân viên bảo "đã cất rồi" nhưng thực ra quên, trên kệ vẫn là thùng cũ. Rà soát: định kỳ đi khắp kho mở từng thùng ra kiểm. <b>Nhớ nhé: sai chỗ, sai phiên bản, và chỗ lâu không ai xem là ba nơi lỗi thích ẩn nấp.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>misdirected write</b>: a disk or RAID controller writes the data correctly but to the wrong location, a wrong address on the same disk or a different disk altogether.<span class="cite"><a href="#ref-1">1</a></span> A <b>lost write</b>: the device tells the upper layer a write completed but it never persisted, so the old contents remain.<span class="cite"><a href="#ref-1">1</a></span> <b>Disk scrubbing</b>: periodically reading every block and checking that checksums are still valid.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">ghi nhầm chỗ<br>&nbsp;&nbsp;→ checksum + <b>(đĩa, sector)</b><br>ghi bị mất<br>&nbsp;&nbsp;→ đọc lại sau khi ghi (chậm ×2 I/O)<br>&nbsp;&nbsp;→ checksum <b>ở inode</b> (ZFS)<br>dữ liệu ít đọc<br>&nbsp;&nbsp;→ <b>rà soát</b> đêm / tuần<br>chi phí<br>&nbsp;&nbsp;không gian ≈ 8 B / 4 KB<br>&nbsp;&nbsp;thời gian: CPU + I/O</p>
+      <p class="easy-only">cất nhầm kệ → ghi số kệ lên nhãn<br>quên cất → sổ ở quầy ghi bản mới<br>kho lâu không xem → kiểm kê đêm</p>
+      <p class="en-only" lang="en">misdirected write<br>&nbsp;&nbsp;→ checksum + <b>(disk, sector)</b><br>lost write<br>&nbsp;&nbsp;→ read-after-write (×2 I/Os)<br>&nbsp;&nbsp;→ checksum <b>in the inode</b> (ZFS)<br>rarely-read data<br>&nbsp;&nbsp;→ <b>scrub</b> nightly / weekly<br>overheads<br>&nbsp;&nbsp;space ≈ 8 B / 4 KB<br>&nbsp;&nbsp;time: CPU + I/O</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">physical ID</span>
+      <h3>
+        <span class="standard-copy">Ghi nhầm chỗ: ghi thêm số đĩa và số sector cạnh checksum</span>
+        <span class="easy-only">Ghi nhầm chỗ: dán thêm nhãn "kệ số mấy" lên mỗi thùng</span>
+        <span class="en-only" lang="en">Misdirected writes: store disk and sector numbers with the checksum</span>
+      </h3>
+      <p class="standard-copy">Với một đĩa, ghi nhầm chỗ nghĩa là khối D<sub>x</sub> không được ghi vào địa chỉ x mà vào địa chỉ y, "làm hỏng" D<sub>y</sub>; với nhiều đĩa, bộ điều khiển còn có thể ghi D<sub>i,x</sub> sang một đĩa j khác.<span class="cite"><a href="#ref-1">1</a></span> Lời giải sách nêu khá đơn giản: thêm <b>định danh vật lý</b> (<span lang="en">physical ID</span>) vào thông tin lưu kèm. Nếu thông tin lưu gồm checksum C(D) cùng số đĩa và số sector của khối, thì khi đọc khối 4 trên đĩa 10 mà thông tin không khớp, ta biết đã có một lần ghi nhầm chỗ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Thùng đồ bị đặt nhầm sang kệ bên cạnh. Mở ra, đồ bên trong khớp với tờ ghi chú của chính nó, nên tờ ghi chú bình thường không giúp gì. Nhưng nếu tờ ghi chú còn có dòng "thuộc kệ số 4, dãy 10", ta nhìn là biết ngay nó đang nằm sai chỗ. <b>Nhớ nhé: muốn bắt "đúng đồ, sai chỗ", nhãn phải ghi cả địa chỉ.</b></p>
+      <p class="en-only" lang="en">On a single disk, a misdirected write means block D<sub>x</sub> goes not to address x but to address y, "corrupting" D<sub>y</sub>; with multiple disks, the controller may even write D<sub>i,x</sub> to some other disk j.<span class="cite"><a href="#ref-1">1</a></span> The book's answer is simple: add a <b>physical identifier</b> (physical ID) to the stored information. If it holds the checksum C(D) plus the block's disk and sector numbers, then when reading block 4 on disk 10 and the information doesn't match, a misdirected write has been detected.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong định dạng hai đĩa ở hình của sách: cạnh mỗi khối có C[D], <code>disk=</code> và <code>block=</code>. Sách nhấn mạnh hình không theo tỷ lệ: checksum chỉ cỡ 8 byte còn khối thì 4KB hoặc hơn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Trên nhãn thùng hàng có ghi cả mã kệ, không chỉ tên món đồ.</span>
+        <span class="en-only" lang="en">In the book's two-disk figure: beside each block sit C[D], <code>disk=</code>, and <code>block=</code>. The book stresses it is not to scale: checksums are about 8 bytes while blocks are 4KB or more.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">lost write</span>
+      <h3>
+        <span class="standard-copy">Ghi bị mất: khối cũ vẫn khớp mọi thứ, nên checksum phải ở chỗ khác</span>
+        <span class="easy-only">Ghi bị mất: "đã cất rồi" nhưng thùng cũ vẫn nằm nguyên</span>
+        <span class="en-only" lang="en">Lost writes: the old block matches everything, so put a checksum elsewhere</span>
+      </h3>
+      <p class="standard-copy">Các chiến lược trên có bắt được ghi bị mất không? Sách trả lời: không. Khối cũ nhiều khả năng có checksum khớp, và định danh vật lý (số đĩa, vị trí khối) cũng đúng.<span class="cite"><a href="#ref-1">1</a></span> Một cách cổ điển là <b>ghi xong đọc lại</b> (<span lang="en">write verify</span>, <span lang="en">read-after-write</span>) để chắc dữ liệu đã tới bề mặt đĩa, nhưng cách này rất chậm vì gấp đôi số I/O cho mỗi lần ghi.<span class="cite"><a href="#ref-1">1</a></span> Một số hệ thống đặt thêm checksum ở nơi khác. Ví dụ sách nêu: ZFS của Sun lưu checksum trong inode và khối gián tiếp cho từng khối của tệp; nếu lần ghi khối dữ liệu bị mất, checksum trong inode sẽ không khớp dữ liệu cũ. Chỉ khi cả inode lẫn dữ liệu cùng mất thì cách này mới thất bại, điều khó xảy ra nhưng vẫn có thể.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nhân viên nói "em cất thùng mới rồi" nhưng thực ra quên. Trên kệ vẫn là thùng cũ, nhãn cũ, đúng kệ, nên nhìn thùng thì không thấy gì lạ. Cách bắt: ở quầy có một cuốn sổ ghi "thùng ở kệ 4 phải có nội dung thế này". So với sổ là lộ ngay thùng cũ. <b>Nhớ nhé: muốn bắt lỗi "quên ghi", phải so với một bản ghi nằm ở chỗ khác.</b></p>
+      <p class="en-only" lang="en">Do the strategies so far catch lost writes? The book says no: the old block likely has a matching checksum, and the physical ID (disk number and block offset) will also be correct.<span class="cite"><a href="#ref-1">1</a></span> One classic approach is <b>write verify</b> or <b>read-after-write</b>, reading the data back to ensure it reached the disk surface, but it is slow, doubling the I/Os per write.<span class="cite"><a href="#ref-1">1</a></span> Some systems put a checksum elsewhere. The book's example: Sun's ZFS keeps a checksum in each inode and indirect block for every block of a file; if the data-block write is lost, the inode's checksum won't match the old data. Only if both the inode and data writes are lost does the scheme fail, unlikely but possible.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong các hệ tệp kiểu ZFS nơi checksum của một khối nằm ở "cha" của nó chứ không nằm cạnh khối, nên một bản cũ còn sót lại không thể giả làm bản mới.</span>
+        <span class="easy-only">Khi một hệ thống ghi "phiên bản mới nhất" ở một chỗ riêng để so.</span>
+        <span class="en-only" lang="en">In ZFS-style file systems where a block's checksum lives in its "parent" rather than beside the block, so a stale copy cannot pose as the new one.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nghiên cứu "Parity Lost and Parity Regained"</span><span class="en-only" lang="en">"Parity Lost and Parity Regained"</span></h4>
+          <p><span class="vi-only">Sách dẫn bài này (đồng tác giả gồm chính hai tác giả sách) cho cả lời giải ghi bị mất lẫn rà soát.<span class="cite"><a href="#ref-1">1</a></span> Bài dùng kiểm chứng mô hình (<span lang="en">model checking</span>) để đánh giá các kỹ thuật bảo vệ trong RAID dựa trên parity, tìm ra lỗ hổng trong mọi phương án được xét, và chỉ ra vấn đề "parity pollution" làm một lỗi đơn lẻ lan dữ liệu hỏng sang nhiều đĩa.<span class="cite"><a href="#ref-5">5</a></span></span><span class="en-only" lang="en">The book cites this paper (co-authored by the book's two authors) for both lost-write solutions and scrubbing.<span class="cite"><a href="#ref-1">1</a></span> It uses model checking to evaluate protection techniques in parity-based RAID, finds flaws in every scheme examined, and identifies a "parity pollution" problem in which a single error spreads corrupt data across multiple disks.<span class="cite"><a href="#ref-5">5</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Vì sao chỉ đặt checksum cạnh khối là chưa đủ</span><span class="en-only" lang="en">Why a checksum beside the block isn't enough</span></h4>
+          <p><span class="vi-only">Checksum nằm cạnh khối được ghi <i>cùng lúc</i> với khối, nên nếu cả lần ghi bị mất thì checksum cũ và dữ liệu cũ vẫn khớp nhau. Đặt checksum ở inode tách hai thứ ra hai lần ghi độc lập: muốn lừa được, phải mất <i>cả hai</i>.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">A checksum beside a block is written <i>together</i> with it, so if the whole write is lost the old checksum still matches the old data. Putting the checksum in the inode splits them into two independent writes: to be fooled, <i>both</i> must be lost.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">disk scrubbing</span>
+      <h3>
+        <span class="standard-copy">Rà soát đĩa: đi kiểm cả những dữ liệu không ai đọc tới</span>
+        <span class="easy-only">Kiểm kê định kỳ: mở cả những thùng lâu rồi không ai đụng</span>
+        <span class="en-only" lang="en">Disk scrubbing: check even the data nobody reads</span>
+      </h3>
+      <p class="standard-copy">Checksum thực ra được kiểm khi nào? Một phần khi ứng dụng truy cập dữ liệu, nhưng phần lớn dữ liệu hiếm khi được đọc nên sẽ không bao giờ được kiểm. Điều đó nguy hiểm, vì "mục bit" (<span lang="en">bit rot</span>) cuối cùng có thể làm hỏng <i>mọi</i> bản sao của một dữ liệu.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy nhiều hệ thống dùng rà soát đĩa: định kỳ đọc qua mọi khối và kiểm tra checksum, để giảm khả năng mọi bản sao cùng hỏng. Theo sách, hệ thống điển hình lên lịch quét hằng đêm hoặc hằng tuần.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Trong kho có những thùng mười năm không ai mở. Nếu cả thùng chính lẫn thùng dự phòng đều mốc dần mà không ai biết, đến ngày cần thì cả hai đều hỏng. Kiểm kê định kỳ giúp phát hiện thùng chính hỏng sớm, khi thùng dự phòng còn tốt để làm lại bản mới. <b>Nhớ nhé: rà soát là để sửa một bản hỏng trước khi bản kia cũng hỏng theo.</b></p>
+      <p class="en-only" lang="en">When do checksums actually get checked? Some checking happens when applications access data, but most data is rarely accessed and would remain unchecked. That is a problem, because bit rot could eventually affect <i>all</i> copies of a piece of data.<span class="cite"><a href="#ref-1">1</a></span> So many systems use disk scrubbing: periodically reading every block and checking its checksum, reducing the chance that all copies become corrupted. Per the book, typical systems schedule scans nightly or weekly.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong các tác vụ "scrub" định kỳ của NAS hay của ZFS và Btrfs: chúng đọc lại toàn bộ dữ liệu để tìm và sửa khối hỏng từ bản dư thừa.<span class="cite"><a href="#ref-10">10</a></span></span>
+        <span class="easy-only">Khi chiếc ổ mạng (NAS) ở nhà tự chạy "kiểm tra dữ liệu" vào ban đêm.</span>
+        <span class="en-only" lang="en">In the periodic "scrub" jobs of NAS boxes or of ZFS and Btrfs: they reread all data to find bad blocks and repair them from redundancy.<span class="cite"><a href="#ref-10">10</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">overheads</span>
+      <h3>
+        <span class="standard-copy">Chi phí của checksum: không gian nhỏ, thời gian đáng kể</span>
+        <span class="easy-only">Giá phải trả: chỗ để tờ ghi chú thì ít, công tính thì nhiều</span>
+        <span class="en-only" lang="en">The overheads: small in space, noticeable in time</span>
+      </h3>
+      <p class="standard-copy">Chi phí không gian có hai dạng. Trên đĩa, một tỷ lệ điển hình là checksum 8 byte cho mỗi khối 4 KB, tức khoảng 0,19% dung lượng.<span class="cite"><a href="#ref-1">1</a></span> Trong bộ nhớ, checksum chỉ chiếm chỗ ngắn ngủi nếu kiểm xong rồi bỏ; chỉ khi giữ checksum lại trong bộ nhớ (để bảo vệ thêm trước lỗi bộ nhớ) thì chi phí này mới thấy được.<span class="cite"><a href="#ref-1">1</a></span> Chi phí thời gian thì đáng kể hơn: CPU phải tính checksum cả khi lưu lẫn khi đọc. Một cách giảm, được nhiều hệ thống (kể cả ngăn xếp mạng) dùng, là gộp sao chép và tính checksum thành một bước, vì đằng nào cũng phải sao chép dữ liệu, chẳng hạn từ page cache của nhân sang bộ đệm của người dùng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Tờ ghi chú gần như không tốn chỗ: một mẩu giấy nhỏ dán trên thùng to. Cái tốn là công: mỗi lần cất và lấy đều phải ngồi tính lại. Mẹo: tính luôn trong lúc bê đồ, vì đằng nào cũng phải bê. Còn kiểm kê thì làm lúc nửa đêm, khi kho vắng người. <b>Nhớ nhé: checksum rẻ về chỗ, đắt về công, và ta giấu bớt công vào những việc vốn phải làm.</b></p>
+      <p class="en-only" lang="en">Space overhead comes in two forms. On disk, a typical ratio is an 8-byte checksum per 4 KB block, about a 0.19% overhead.<span class="cite"><a href="#ref-1">1</a></span> In memory, checksums take room only briefly if checked and discarded; only if they are kept in memory (for extra protection against memory corruption) is this overhead observable.<span class="cite"><a href="#ref-1">1</a></span> Time overhead is more noticeable: the CPU must compute the checksum both when storing and when reading. One remedy, used by many systems including network stacks, is to combine copying and checksumming into one pass, since the copy is needed anyway, for example from the kernel page cache into a user buffer.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong lịch rà soát chạy lúc nửa đêm: sách đùa rằng giữa đêm, khi phần lớn (không phải tất cả!) người làm việc năng suất đã đi ngủ, là lúc tốt để rà soát.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi máy chủ chạy các việc kiểm tra nặng vào ban đêm cho đỡ ảnh hưởng người dùng.</span>
+        <span class="en-only" lang="en">In scrubs scheduled at midnight: the book jokes that the middle of the night, when most (not all!) productive workers have gone to bed, is a good time to scrub.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">0,19% hay 0,195%?</span><span class="en-only" lang="en">0.19% or 0.195%?</span></h4>
+          <p><span class="vi-only">8 / 4096 = 0,1953…%; sách ghi 0,19%, tức là cắt bớt chứ không làm tròn lên 0,20%.<span class="cite"><a href="#ref-1">1</a></span> Dù thế nào thì kết luận vẫn vậy: chi phí không gian trên đĩa là rất nhỏ.</span><span class="en-only" lang="en">8 / 4096 = 0.1953…%; the book writes 0.19%, truncating rather than rounding up to 0.20%.<span class="cite"><a href="#ref-1">1</a></span> Either way the conclusion holds: on-disk space overhead is tiny.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Chi phí I/O</span><span class="en-only" lang="en">I/O overheads</span></h4>
+          <p><span class="vi-only">Ngoài CPU, một số cách dùng checksum còn tốn thêm I/O: khi checksum lưu tách khỏi dữ liệu (phải truy cập thêm), và khi rà soát nền. Loại thứ nhất giảm được bằng thiết kế; loại thứ hai điều chỉnh được, chẳng hạn bằng cách chọn lúc chạy rà soát.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Beyond CPU, some schemes add I/O: when checksums are stored apart from the data (extra accesses), and for background scrubbing. The former can be reduced by design; the latter can be tuned, for example by controlling when scrubbing runs.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt phiên bản</span><span class="en-only" lang="en">Version differences</span></h4>
+          <p><span class="vi-only">Trang này theo bản 1.00 (8/2018). Bản PDF trực tuyến hiện tại của chương (v1.10) giữ nguyên lập luận, các con số trong hình 45.1, ví dụ XOR, công thức Fletcher và tỷ lệ 0,19%; khác biệt chỉ là chữ nghĩa và dàn trang, chẳng hạn "latent-sector errors" thành "latent sector errors", "FibreChannel" thành "Fibre Channel", và năm bản quyền 2008–18 thành 2008–23.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">This page follows v1.00 (August 2018). The chapter's current online PDF (v1.10) keeps the argument, the Figure 45.1 numbers, the XOR example, the Fletcher formula, and the 0.19% ratio; the differences are only wording and layout, e.g. "latent-sector errors" becomes "latent sector errors", "FibreChannel" becomes "Fibre Channel", and the copyright years 2008–18 become 2008–23.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách khép chương bằng một nhận xét khiêm tốn: các loại checksum khác nhau chống các loại lỗi khác nhau, và khi thiết bị lưu trữ thay đổi, chắc chắn sẽ có kiểu hỏng mới, có thể buộc giới nghiên cứu và công nghiệp xem lại những cách tiếp cận cơ bản này hoặc nghĩ ra cách hoàn toàn mới.<span class="cite"><a href="#ref-1">1</a></span> Từ đây, cuốn sách rời một máy để sang các hệ phân tán, nơi chuyện hỏng từng phần còn phổ biến hơn.</p>
+    <p class="easy-only">Mỗi loại ghi chú bắt một loại lỗi. Ổ đĩa đổi thì lỗi cũng đổi, và ta lại phải nghĩ cách mới. <b>Nhớ nhé: bảo vệ dữ liệu là cuộc chạy đua không có vạch đích.</b></p>
+    <p class="en-only" lang="en">The book closes with a modest remark: different checksums protect against different faults, and as storage devices evolve new failure modes will undoubtedly arise, perhaps forcing research and industry to revisit these basic approaches or invent entirely new ones.<span class="cite"><a href="#ref-1">1</a></span> From here the book leaves the single machine for distributed systems, where partial failure is even more common.</p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Đĩa đã có ECC, nên dữ liệu trả về luôn đúng”</span>
+          <span class="en-only" lang="en">“The disk has ECC, so returned data is always right”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mã sửa lỗi bên trong đĩa đã lo hết chuyện toàn vẹn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> ECC chỉ kiểm bit của chính khối đó. Khi firmware ghi khối vào sai chỗ, ECC vẫn báo ổn nhưng client nhận khối sai; dữ liệu hỏng trên bus cũng được đĩa lưu như thường. Đó là lỗi im lặng, cần checksum ở tầng trên.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> the drive's internal error-correcting code takes care of integrity.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> ECC only checks the block's own bits. When firmware writes a block to the wrong place, ECC says fine but the client gets the wrong block; data corrupted on the bus is stored as usual. These are silent faults that need checksums higher up.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Có checksum là dữ liệu không thể mất”</span>
+          <span class="en-only" lang="en">“With checksums, data can't be lost”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> checksum vừa phát hiện vừa sửa được dữ liệu hỏng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> checksum chỉ <i>phát hiện</i>. Muốn khôi phục phải có bản dư thừa khác; không có thì chỉ còn trả lỗi. Sách gọi phát hiện hỏng là "không phải viên đạn bạc".<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> a checksum both detects and repairs corrupted data.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> a checksum only <i>detects</i>. Recovery needs another redundant copy; without one you can only return an error. The book calls corruption detection "not a magic bullet".<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Checksum khớp nghĩa là đúng dữ liệu mới nhất”</span>
+          <span class="en-only" lang="en">“A matching checksum means the latest data”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> khối nào khớp checksum của nó là khối đúng.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> va chạm luôn có thể xảy ra, và với ghi bị mất thì khối cũ vẫn khớp cả checksum lẫn định danh vật lý. Phải đặt checksum ở nơi khác (như inode trong ZFS) hoặc đọc lại sau khi ghi.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> any block matching its checksum is the right block.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> collisions are always possible, and with a lost write the old block matches both its checksum and its physical ID. You need a checksum stored elsewhere (like ZFS's inode) or read-after-write.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm cách bảo vệ toàn vẹn dữ liệu</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasp data-integrity protection</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn phân biệt được lỗi có báo với lỗi im lặng, và biết mỗi loại cần thêm thông tin gì. Đó là nền cho các chương hệ phân tán ngay sau.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you can tell reported faults from silent ones and know what extra information each needs, the groundwork for the distributed-systems chapters that follow.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Mô hình <span lang="en">fail-stop</span> khác mô hình <span lang="en">fail-partial</span> ở điểm nào? Vì sao LSE dễ xử lý hơn hỏng dữ liệu?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao một LSE trong lúc dựng lại RAID-5 lại là thảm hoạ, và RAID-DP giải quyết thế nào?</p>
+      </li>
+      <li>
+        <p>Tính lại ví dụ XOR của sách. Nêu một kiểu thay đổi dữ liệu mà XOR không phát hiện được.</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao phép cộng thua Fletcher khi dữ liệu bị đảo thứ tự?</p>
+      </li>
+      <li>
+        <p>So sánh hai cách bố trí checksum: sector 520 byte và sector checksum gom chung. Ghi đè một khối tốn bao nhiêu I/O ở mỗi cách?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cách gom chung giống chi phí ghi nhỏ nào ở chương RAID?</p>
+      </li>
+      <li>
+        <p>Vì sao checksum cơ bản không bắt được ghi nhầm chỗ và ghi bị mất? Mỗi trường hợp cần thêm gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cách của ZFS thất bại trong trường hợp nào?</p>
+      </li>
+      <li>
+        <p>Vì sao cần rà soát đĩa, và chi phí nào của checksum là đáng kể nhất?</p>
+        <p class="deep-only">Gợi ý sâu hơn: gộp sao chép với tính checksum giảm được loại chi phí nào, và vì sao?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Ổ đĩa có thể hỏng theo những kiểu nào ngoài "chết hẳn"?</p></li>
+      <li><p>Tờ ghi chú "tổng" giúp bạn phát hiện điều gì khi lấy dữ liệu ra?</p></li>
+      <li><p>Dán ghi chú lên thùng hay chép vào sổ chung: cách nào nhanh hơn khi sửa một thùng?</p></li>
+      <li><p>Thùng bị cất nhầm kệ thì cần ghi thêm gì lên nhãn?</p></li>
+      <li><p>Vì sao phải kiểm kê cả những thùng lâu không ai mở?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>How does the fail-stop model differ from the fail-partial model? Why are LSEs easier to handle than corruption?</p></li>
+      <li><p>Recompute the book's XOR example. Name a change to the data that XOR cannot detect.</p></li>
+      <li><p>Compare the two checksum layouts: 520-byte sectors and packed checksum sectors. How many I/Os does overwriting one block cost in each?</p></li>
+      <li><p>Why can't a basic checksum catch misdirected writes and lost writes? What does each case need?</p></li>
+      <li><p>Why is disk scrubbing needed, and which checksum overhead is the most noticeable?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Đĩa hiện đại <span class="closing-accent">hỏng từng phần</span>: có khi báo lỗi, có khi lặng lẽ trả dữ liệu sai. Lỗi có báo thì dư thừa sẵn có đủ để khôi phục; lỗi im lặng phải được <span class="closing-accent">phát hiện bằng checksum</span>, có thêm định danh vật lý, đặt thêm ở nơi khác, và được <span class="closing-accent">rà soát định kỳ</span>. Cái giá là chút không gian và khá nhiều thời gian, và như sách nhắc, không có bữa trưa nào miễn phí.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ổ đĩa có lúc <span class="closing-accent">hỏng một chút mà không nói</span>. Ta cất kèm <span class="closing-accent">một tờ ghi chú nhỏ</span> cho mỗi khối, ghi thêm địa chỉ, giữ một cuốn sổ riêng, và <span class="closing-accent">kiểm kê đều đặn</span>. <b>Nhớ nhé: phát hiện trước, sửa bằng bản dự phòng sau.</b></p>
+    <p class="en-only" lang="en">Modern disks <span class="closing-accent">fail partially</span>: sometimes with an error, sometimes by silently returning the wrong data. Reported faults are recovered with existing redundancy; silent ones must be <span class="closing-accent">detected with checksums</span>, enriched with physical IDs, stored elsewhere too, and <span class="closing-accent">scrubbed periodically</span>. The price is a little space and quite a lot of time, and, as the book reminds us, there's no free lunch.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-44-flash-based-ssds.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 44 · SSD dựa trên flash</span>
+    <span class="nav-title en-only" lang="en">Chapter 44 · Flash-based SSDs</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-46-summary-dialogue-on-persistence.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 46 · Đối thoại tổng kết về lưu trữ bền vững</span>
+    <span class="nav-title en-only" lang="en">Chapter 46 · Summary Dialogue on Persistence</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 45, “Data Integrity and Protection” (tr. 587–599 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 45, “Data Integrity and Protection” (pp. 587–599 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 45 “Data Integrity and Protection” (per-chapter PDF, currently v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-integrity.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-integrity.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">L. N. Bairavasundaram, G. R. Goodson, S. Pasupathy, J. Schindler, “An Analysis of Latent Sector Errors in Disk Drives”, SIGMETRICS ’07 (cited by the book as [B+07]). — <a href="https://research.cs.wisc.edu/wind/Publications/latent-sigmetrics07.pdf" target="_blank" rel="noopener noreferrer">research.cs.wisc.edu/wind/Publications/latent-sigmetrics07.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">L. N. Bairavasundaram, G. R. Goodson, B. Schroeder, A. C. Arpaci-Dusseau, R. H. Arpaci-Dusseau, “An Analysis of Data Corruption in the Storage Stack”, FAST ’08 (cited by the book as [B+08]). — <a href="https://www.usenix.org/conference/fast-08/analysis-data-corruption-storage-stack" target="_blank" rel="noopener noreferrer">usenix.org/conference/fast-08/analysis-data-corruption-storage-stack</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">V. Prabhakaran, L. N. Bairavasundaram, N. Agrawal, H. S. Gunawi, A. C. Arpaci-Dusseau, R. H. Arpaci-Dusseau, “IRON File Systems”, SOSP ’05 (cited by the book as [P+05]). — <a href="https://research.cs.wisc.edu/wind/Publications/iron-sosp05.pdf" target="_blank" rel="noopener noreferrer">research.cs.wisc.edu/wind/Publications/iron-sosp05.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">A. Krioukov, L. N. Bairavasundaram, G. R. Goodson, K. Srinivasan, R. Thelen, A. C. Arpaci-Dusseau, R. H. Arpaci-Dusseau, “Parity Lost and Parity Regained”, FAST ’08 (cited by the book as [K+08]). — <a href="https://www.usenix.org/conference/fast-08/parity-lost-and-parity-regained" target="_blank" rel="noopener noreferrer">usenix.org/conference/fast-08/parity-lost-and-parity-regained</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">P. Corbett, B. English, A. Goel, T. Grcanac, S. Kleiman, J. Leong, S. Sankar, “Row-Diagonal Parity for Double Disk Failure Correction”, FAST ’04 (cited by the book as [C+04]). — <a href="https://www.usenix.org/conference/fast-04/row-diagonal-parity-double-disk-failure-correction" target="_blank" rel="noopener noreferrer">usenix.org/conference/fast-04/row-diagonal-parity-double-disk-failure-correction</a> (accessed 2026-12-02)</li>
+      <li id="ref-7">Peter M. Fenwick, “Checksums and Error Control” (cited by the book as [F04]; copy hosted by the authors). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/Citations/checksums-03.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/Citations/checksums-03.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-8">“Fletcher's checksum”, Wikipedia (position-dependent checksum; aim of near-CRC detection at summation cost). — <a href="https://en.wikipedia.org/wiki/Fletcher%27s_checksum" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Fletcher's_checksum</a> (accessed 2026-12-02)</li>
+      <li id="ref-9">“Cyclic redundancy check”, Wikipedia (remainder of polynomial division; use in networks and storage). — <a href="https://en.wikipedia.org/wiki/Cyclic_redundancy_check" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Cyclic_redundancy_check</a> (accessed 2026-12-02)</li>
+      <li id="ref-10">“Data scrubbing”, Wikipedia (periodic background reads that detect and correct errors, incl. ZFS and Btrfs scrubs). — <a href="https://en.wikipedia.org/wiki/Data_scrubbing" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Data_scrubbing</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-44-flash-based-ssds.html">chapter 44</a>
+      <a href="chapter-46-summary-dialogue-on-persistence.html">chapter 46</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

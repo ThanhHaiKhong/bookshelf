@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 43 · Hệ thống tệp cấu trúc nhật ký — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 43 “Log-structured File Systems” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): ghi tuần tự theo segment và nên đệm bao nhiêu, inode map và checkpoint region, bài toán cập nhật đệ quy, dọn rác theo segment, và phục hồi bằng hai CR cùng roll forward. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.43";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 43 · Log-structured File Systems</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 43 · Hệ thống tệp cấu trúc nhật ký</span>
+      <span class="en-only" lang="en">Chapter 43 · Log-structured File Systems</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">LFS: biến mọi lần ghi thành một lần ghi tuần tự, rồi trả giá bằng việc dọn rác</span>
+      <span class="easy-only">Không bao giờ sửa tại chỗ: luôn viết tiếp vào trang trống</span>
+      <span class="en-only" lang="en">LFS: turn every write into a sequential write, then pay for it with cleaning</span>
+    </h1>
+
+    <p class="standard-copy">Đầu thập niên 1990, một nhóm ở Berkeley do John Ousterhout và nghiên cứu sinh Mendel Rosenblum dẫn dắt đã xây hệ thống tệp cấu trúc nhật ký (<span lang="en">log-structured file system</span>, LFS).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> Ý tưởng gói gọn trong một câu: gom mọi cập nhật, kể cả siêu dữ liệu, vào một <b>segment</b> trong bộ nhớ, rồi ghi cả segment ra một vùng đĩa còn trống bằng một lần truyền dài, tuần tự. LFS <b>không bao giờ ghi đè</b> dữ liệu cũ.<span class="cite"><a href="#ref-1">1</a></span> Chương này đi từ ý tưởng đơn giản ấy tới những chi tiết khó: tìm inode ở đâu khi inode cứ di chuyển, dọn những phiên bản cũ bị bỏ lại, và phục hồi sau sự cố.</p>
+    <p class="easy-only">Hãy tưởng tượng một cuốn sổ tay mà bạn không bao giờ tẩy xoá. Muốn sửa gì, bạn viết bản mới vào trang trống tiếp theo, rồi ghi ở mục lục rằng "bản mới nhất nằm ở trang này". Viết liền một mạch thì rất nhanh, vì bút không phải nhảy tới nhảy lui. Nhưng sổ sẽ đầy những bản cũ, nên thỉnh thoảng phải chép lại những trang còn dùng và vứt trang cũ đi. <b>Nhớ nhé: LFS ghi nhanh vì luôn viết tiếp, và phải dọn dẹp vì không bao giờ xoá tại chỗ.</b></p>
+    <p class="en-only" lang="en">In the early 1990s a Berkeley group led by John Ousterhout and graduate student Mendel Rosenblum built the log-structured file system (LFS).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-2">2</a></span> The idea fits in one sentence: buffer every update, metadata included, in an in-memory <b>segment</b>, then write the whole segment to an unused part of the disk in one long sequential transfer. LFS <b>never overwrites</b> existing data.<span class="cite"><a href="#ref-1">1</a></span> The chapter moves from that simple idea to the hard details: finding inodes when they keep moving, cleaning up the old versions left behind, and recovering from crashes.</p>
+    <p class="deep-only deep-bilingual"><span class="vi-only"><b>Ghi chú phiên bản.</b> Thân trang này theo bản in Version 1.00 (2018). Trong bản ấy, riêng chương này mang dòng chân trang "Version 1.01". Bản PDF trực tuyến hiện tại của chương mang nhãn "Version 1.10" và có nội dung văn xuôi giống hệt. Khác biệt chỉ nằm ở ba chỗ: nhãn trong hình rút gọn từ <code>blk[0]</code>, <code>map[k]</code> thành <code>b[0]</code>, <code>m[k]</code>; khoá trích dẫn bài báo về SSD đổi từ [H+17] thành [HK+17]; và phần bài tập mô phỏng <code>lfs.py</code> tăng từ 4 lên 11 câu hỏi.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span><span class="en-only" lang="en"><b>Version note.</b> This page's body follows the printed Version 1.00 (2018), in which this chapter's running footer actually reads "Version 1.01". The current online PDF of the chapter is labelled "Version 1.10" and its prose is identical. The differences are only three: figure labels are shortened from <code>blk[0]</code>, <code>map[k]</code> to <code>b[0]</code>, <code>m[k]</code>; the SSD paper's citation key changes from [H+17] to [HK+17]; and the <code>lfs.py</code> simulation homework grows from 4 to 11 questions.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> với một hệ thống tệp, đọc thì phải đi tới nơi khối đang nằm, nhưng <b>ghi thì luôn có quyền chọn chỗ</b>. LFS khai thác đúng quyền chọn đó để biến mọi lần ghi thành ghi tuần tự, dùng một tầng gián tiếp (<span lang="en">inode map</span>) để tìm lại dữ liệu đã di chuyển, và chấp nhận trả giá bằng việc dọn rác định kỳ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> muốn đọc thì phải tới đúng trang có chữ, nhưng muốn viết thì bạn được chọn trang nào cũng được. LFS luôn chọn trang trống kế tiếp, giữ một cuốn mục lục để biết bản mới nhất ở đâu, và thỉnh thoảng dọn sổ. <b>Nhớ nhé: ghi tuần tự, mục lục gián tiếp, dọn rác định kỳ.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> a file system must go wherever a block lies to read it, but <b>for writes it always has a choice</b>. LFS exploits exactly that choice to make every write sequential, uses a level of indirection (the inode map) to find data that has moved, and accepts the price of periodic cleaning.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: LFS đặt ở trung tâm, nối với ba ý: ghi tuần tự theo segment, tìm inode qua inode map và checkpoint region, dọn rác và phục hồi. Diagram: LFS at the centre, linked to three ideas: sequential writes in segments, finding inodes through the inode map and checkpoint region, and cleaning plus crash recovery.">
+    <div class="core">
+      <b>LFS</b>
+      <small class="standard-copy">Ghi mọi thứ thành một nhật ký tuần tự, không ghi đè tại chỗ</small>
+      <small class="easy-only">Sổ tay chỉ viết tiếp, không tẩy xoá</small>
+      <small class="en-only" lang="en">Write everything as one sequential log; never update in place</small>
+    </div>
+
+    <div class="node">
+      <b>segment · ghi đệm</b>
+      <small class="standard-copy">Gom cập nhật trong bộ nhớ, ghi một lần thật lớn</small>
+      <small class="easy-only">Gom đủ một xấp rồi mới viết một mạch</small>
+      <small class="en-only" lang="en">Buffer updates in memory, write them in one large chunk</small>
+    </div>
+
+    <div class="node">
+      <b>imap · CR</b>
+      <small class="standard-copy">Inode map chỉ tới inode mới nhất; checkpoint region chỉ tới imap</small>
+      <small class="easy-only">Mục lục cho biết bản mới nhất nằm ở trang nào</small>
+      <small class="en-only" lang="en">The inode map points to the newest inode; the checkpoint region points to the imap</small>
+    </div>
+
+    <div class="node">
+      <b>cleaning · recovery</b>
+      <small class="standard-copy">Dọn segment cũ theo từng segment; hai CR và roll forward khi sập</small>
+      <small class="easy-only">Chép trang còn dùng, bỏ trang cũ; luôn có mục lục dự phòng</small>
+      <small class="en-only" lang="en">Clean old segments segment by segment; two CRs plus roll forward after a crash</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#ghi-tuan-tu">
+    <span>01</span>
+    <b class="standard-copy">Ghi tuần tự: động cơ, segment và nên đệm bao nhiêu</b>
+    <b class="easy-only">Vì sao phải viết một mạch</b>
+    <b class="en-only" lang="en">Writing sequentially: motivation, segments, and how much to buffer</b>
+  </a>
+  <a href="#tim-inode">
+    <span>02</span>
+    <b class="standard-copy">Tìm inode đang di chuyển: inode map, checkpoint region, thư mục</b>
+    <b class="easy-only">Cuốn mục lục chỉ tới bản mới nhất</b>
+    <b class="en-only" lang="en">Finding moving inodes: inode map, checkpoint region, directories</b>
+  </a>
+  <a href="#don-rac-phuc-hoi">
+    <span>03</span>
+    <b class="standard-copy">Dọn rác và phục hồi sau sự cố</b>
+    <b class="easy-only">Dọn sổ và giữ mục lục dự phòng</b>
+    <b class="en-only" lang="en">Garbage collection and crash recovery</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="ghi-tuan-tu" aria-labelledby="ghi-tuan-tu-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="ghi-tuan-tu-title">
+      <span class="standard-copy">Ghi tuần tự: vì sao, và phải ghi lớn tới mức nào</span>
+      <span class="easy-only">Viết một mạch thay vì nhảy khắp nơi</span>
+      <span class="en-only" lang="en">Writing sequentially: why, and how large the writes must be</span>
+    </h2>
+    <p class="standard-copy">LFS không ra đời từ một ý thích mà từ một chẩn đoán về phần cứng và tải công việc thời đó. Bộ nhớ lớn dần nên phần lớn các lần đọc được bộ đệm phục vụ, và lưu lượng đĩa ngày càng là lưu lượng <i>ghi</i>. Khoảng cách giữa I/O ngẫu nhiên và I/O tuần tự thì ngày càng rộng.<span class="cite"><a href="#ref-1">1</a></span> Từ đó, một hệ thống tệp lý tưởng phải tập trung vào hiệu năng ghi và tận dụng băng thông tuần tự của đĩa.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nếu hầu hết các câu hỏi "đọc" đã được trả lời từ bộ nhớ, thì việc chậm nhất còn lại là "ghi". Mà đĩa cứng ghi liền một dải thì nhanh hơn rất nhiều so với ghi lắt nhắt ở nhiều chỗ. <b>Nhớ nhé: LFS sinh ra để làm cho việc ghi thật nhanh.</b></p>
+    <p class="en-only" lang="en">LFS did not come from a whim but from a diagnosis of the hardware and workloads of its day. Memories were growing, so most reads were served from the cache and disk traffic increasingly consisted of <i>writes</i>; meanwhile the gap between random and sequential I/O kept widening.<span class="cite"><a href="#ref-1">1</a></span> Hence an ideal file system should focus on write performance and exploit the disk's sequential bandwidth.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Segment</b> là một khối cập nhật cỡ lớn mà LFS gom trong bộ nhớ rồi ghi ra đĩa một lần. Sách lưu ý chữ "segment" vốn bị dùng cho nhiều nghĩa trong hệ thống máy tính; ở đây nó chỉ đơn giản là một khối "khá lớn" để nhóm các lần ghi.<span class="cite"><a href="#ref-1">1</a></span> Kỹ thuật đứng sau gọi là <b>ghi đệm</b> (<span lang="en">write buffering</span>): giữ các cập nhật trong bộ nhớ cho tới khi đủ nhiều rồi mới ghi.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Thay vì chạy ra hộp thư mỗi khi viết xong một lá thư, bạn gom cả xấp rồi gửi một lần. Xấp thư đó là "segment". <b>Nhớ nhé: segment là một xấp cập nhật được gửi đi cùng lúc.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>segment</b> is the large chunk of updates LFS gathers in memory and writes to disk at once. The book notes the term is over-used in computer systems; here it just means a large-ish chunk used to group writes.<span class="cite"><a href="#ref-1">1</a></span> The technique behind it is <b>write buffering</b>: keep updates in memory until there are enough of them, then write.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">T<sub>write</sub> = T<sub>position</sub> + D / R<sub>peak</sub><br>R<sub>effective</sub> = D / T<sub>write</sub><br>muốn R<sub>effective</sub> = F × R<sub>peak</sub><br>&nbsp;&nbsp;&nbsp;↓<br>D = F / (1 − F) × R<sub>peak</sub> × T<sub>position</sub></p>
+      <p class="easy-only">mỗi lần ghi: trả "phí đi lại" cố định<br>ghi càng nhiều một lần<br>&nbsp;&nbsp;→ phí chia ra càng nhỏ<br>&nbsp;&nbsp;→ càng gần tốc độ tối đa</p>
+      <p class="en-only" lang="en">T<sub>write</sub> = T<sub>position</sub> + D / R<sub>peak</sub><br>R<sub>effective</sub> = D / T<sub>write</sub><br>want R<sub>effective</sub> = F × R<sub>peak</sub><br>&nbsp;&nbsp;&nbsp;↓<br>D = F / (1 − F) × R<sub>peak</sub> × T<sub>position</sub></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">four observations</span>
+      <h3>
+        <span class="standard-copy">Bốn quan sát: bộ nhớ lớn, khoảng cách tuần tự–ngẫu nhiên, FFS ghi lắt nhắt, RAID</span>
+        <span class="easy-only">Bốn lý do khiến người ta muốn một cách ghi mới</span>
+        <span class="en-only" lang="en">Four observations: big memories, the sequential–random gap, FFS's scattered writes, RAID</span>
+      </h3>
+      <p class="standard-copy">Sách nêu bốn động cơ. Một, bộ nhớ lớn dần nên hiệu năng hệ thống tệp chủ yếu do hiệu năng ghi quyết định. Hai, băng thông truyền của đĩa tăng nhiều, nhưng thời gian tìm rãnh và độ trễ quay giảm rất chậm, nên dùng đĩa tuần tự có lợi thế lớn. Ba, các hệ thống tệp hiện có làm kém trên những tải phổ biến: để tạo một tệp mới cỡ một khối, FFS phải ghi tới sáu chỗ (inode mới, bitmap inode, khối dữ liệu thư mục, inode thư mục, khối dữ liệu mới, bitmap dữ liệu). Bốn, hệ thống tệp không hiểu RAID: với RAID-4 và RAID-5, một lần ghi logic vào một khối gây ra 4 I/O vật lý.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hãy hình dung tạo một tệp nhỏ trên FFS giống như phải ghé sáu quầy khác nhau trong cùng một toà nhà để điền sáu tờ giấy. Các quầy ở gần nhau, nhưng mỗi lần đi lại vẫn tốn thời gian. LFS muốn điền cả sáu tờ ở một quầy duy nhất. <b>Nhớ nhé: nhiều lần ghi nhỏ rải rác là kẻ thù của đĩa cứng.</b></p>
+      <p class="en-only" lang="en">The book gives four motivations. One: memories are growing, so file-system performance is largely determined by write performance. Two: disk transfer bandwidth has risen a great deal while seek and rotational costs have fallen slowly, so sequential use of the disk pays off handsomely. Three: existing file systems do poorly on common workloads: to create a one-block file, FFS writes to six places (new inode, inode bitmap, directory data block, directory inode, new data block, data bitmap). Four: file systems are not RAID-aware: on RAID-4 and RAID-5 a logical write to one block causes 4 physical I/Os.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mỗi khi một ứng dụng tạo hàng loạt tệp nhỏ (giải nén một kho mã nguồn chẳng hạn): đó chính là loại tải mà FFS xử lý bằng rất nhiều lần tìm rãnh ngắn.</span>
+        <span class="easy-only">Khi bạn giải nén một thư mục có hàng nghìn tệp nhỏ và máy chạy ì ạch.</span>
+        <span class="en-only" lang="en">Whenever an application creates many small files (unpacking a source tree, say): exactly the workload that FFS handles with many short seeks.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Bài báo gốc nói gì về con số</span><span class="en-only" lang="en">What the original paper claims in numbers</span></h4>
+          <p><span class="vi-only">Sách không đưa con số hiệu năng của LFS. Bài báo gốc của Rosenblum và Ousterhout thì có: theo phần tóm tắt, Sprite LFS dùng được khoảng 70% băng thông đĩa để ghi, kể cả chi phí dọn rác, trong khi các hệ thống tệp Unix thời đó thường chỉ dùng được 5–10%.<span class="cite"><a href="#ref-2">2</a></span> Đây là khẳng định của bài báo năm 1991 trên phần cứng của nó, không phải của sách.</span><span class="en-only" lang="en">The book gives no performance figures for LFS. The original Rosenblum–Ousterhout paper does: per its abstract, Sprite LFS can use about 70% of disk bandwidth for writing, cleaning overhead included, whereas Unix file systems of the time typically used only 5–10%.<span class="cite"><a href="#ref-2">2</a></span> That is the 1991 paper's claim on its hardware, not the book's.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">"Chi tiết quan trọng"</span><span class="en-only" lang="en">"Details matter"</span></h4>
+          <p><span class="vi-only">Ngay đầu chương, một mẹo bên lề cảnh báo: ý tưởng chung của LFS rất dễ hiểu, nhưng để xây được một hệ thống chạy thật thì phải nghĩ thấu mọi trường hợp khó. Đừng tự nhủ "phần còn lại chỉ là chi tiết" rồi học một nửa.<span class="cite"><a href="#ref-1">1</a></span> Toàn bộ phần sau của chương là minh chứng cho lời cảnh báo này.</span><span class="en-only" lang="en">Early on, a tip warns: LFS's general idea is easy to grasp, but building a working system means thinking through all the tricky cases; don't tell yourself "the rest is just details" and half-learn it.<span class="cite"><a href="#ref-1">1</a></span> The rest of the chapter bears that warning out.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">write buffering · segment</span>
+      <h3>
+        <span class="standard-copy">Ghi tuần tự chưa đủ: phải ghi nhiều cùng lúc</span>
+        <span class="easy-only">Viết liền nhưng lắt nhắt thì vẫn chậm</span>
+        <span class="en-only" lang="en">Sequential is not enough: you must write a lot at once</span>
+      </h3>
+      <p class="standard-copy">Ý tưởng cốt lõi rất giản dị: ghi mọi cập nhật (khối dữ liệu, inode, …) ra đĩa một cách tuần tự. Nhưng sách chỉ ra rằng chỉ ghi theo thứ tự thôi thì chưa đủ. Nếu ghi một khối vào địa chỉ A ở thời điểm T, rồi một lúc sau mới ghi vào A + 1, thì trong lúc đó đĩa đã quay đi, và lần ghi thứ hai phải chờ gần trọn một vòng quay.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy LFS dùng ghi đệm: gom các cập nhật vào segment trong bộ nhớ rồi ghi một lần. Ví dụ của sách: bốn khối của tệp <i>j</i> cùng inode của nó, và một khối thêm vào tệp <i>k</i> cùng inode của <i>k</i>, được ghi ra đĩa thành một segment bảy khối liền nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một người đưa thư đi giao từng lá một, mỗi lần quay về bưu cục mới lấy lá tiếp theo, thì dù các nhà nằm cạnh nhau, anh ta vẫn mất nhiều thời gian đi lại. Gom cả bao thư rồi đi một vòng thì nhanh hơn nhiều. <b>Nhớ nhé: tuần tự phải đi kèm với lớn, thì mới nhanh thật.</b></p>
+      <p class="en-only" lang="en">The core idea is simple: write all updates (data blocks, inodes, …) to disk sequentially. But the book shows that ordering alone is not enough. Write one block at address A at time T, then a little later write to A + 1, and the disk has rotated in between: the second write waits for most of a rotation.<span class="cite"><a href="#ref-1">1</a></span> So LFS uses write buffering: gather updates into an in-memory segment and write it at once. The book's example: four blocks of file <i>j</i> plus its inode, and one block appended to file <i>k</i> plus <i>k</i>'s inode, go to disk as one seven-block segment.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong bất kỳ hệ thống nào gom các lần ghi nhỏ thành một lô trước khi đẩy xuống thiết bị lưu trữ. Sách nói ý tưởng ghi đệm "cổ xưa" tới mức khó tìm được một trích dẫn gốc.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi điện thoại gom nhiều thay đổi rồi mới lưu một lần, thay vì lưu từng chữ bạn gõ.</span>
+        <span class="en-only" lang="en">In any system that batches small writes before pushing them to storage. The book calls write buffering so ancient that a good original citation is hard to find.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Segment lớn cỡ nào?</span><span class="en-only" lang="en">How big is a segment?</span></h4>
+          <p><span class="vi-only">Sách nói segment thật thì lớn hơn ví dụ bảy khối, cỡ "vài MB".<span class="cite"><a href="#ref-1">1</a></span> Bài báo gốc thì cho con số cụ thể của bản cài đặt năm 1991: Sprite LFS dùng segment 512 KB hoặc 1 MB, chọn đủ lớn để thời gian truyền cả segment lớn hơn nhiều so với chi phí tìm tới đầu segment.<span class="cite"><a href="#ref-2">2</a></span> Trang này theo cách nói của sách. Hai con số không mâu thuẫn về nguyên tắc: kích thước đúng phụ thuộc vào đĩa, như mục "nên đệm bao nhiêu" cho thấy.</span><span class="en-only" lang="en">The book says real segments are larger than the seven-block example, "a few MB".<span class="cite"><a href="#ref-1">1</a></span> The original paper gives the 1991 implementation's figure: Sprite LFS used 512 KB or 1 MB segments, chosen so that transferring a whole segment takes much longer than seeking to its start.<span class="cite"><a href="#ref-2">2</a></span> This page follows the book's wording. The two figures don't conflict in principle: the right size depends on the disk, as the "how much to buffer" analysis shows.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Mặt trái của ghi đệm</span><span class="en-only" lang="en">The downside of buffering</span></h4>
+          <p><span class="vi-only">Trong chú thích, sách dẫn hai phía: một nghiên cứu về lợi ích của ghi đệm (Solworth và Orji, 1990) và một bài của Mogul (1994) cho thấy đệm quá lâu rồi xả ra một đợt lớn có thể làm hại các tải đọc, nên ông khuyên ghi thường xuyên hơn với lô nhỏ hơn.<span class="cite"><a href="#ref-1">1</a></span> Ghi đệm vì thế là một sự đánh đổi, không phải bữa trưa miễn phí.</span><span class="en-only" lang="en">In a footnote the book cites both sides: a study of write buffering's benefits (Solworth and Orji, 1990), and Mogul (1994), who found that buffering too long and then flushing in a big burst can hurt read workloads, recommending more frequent, smaller batches.<span class="cite"><a href="#ref-1">1</a></span> Write buffering is a trade-off, not a free lunch.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">how much to buffer</span>
+      <h3>
+        <span class="standard-copy">Nên đệm bao nhiêu: chia đều "phí định vị" cố định</span>
+        <span class="easy-only">Mỗi chuyến đi tốn một khoản phí, chở càng nhiều càng lời</span>
+        <span class="en-only" lang="en">How much to buffer: amortizing a fixed positioning cost</span>
+      </h3>
+      <p class="standard-copy">Mỗi lần ghi phải trả một chi phí định vị cố định T<sub>position</sub> (tìm rãnh và quay), cộng với thời gian truyền D / R<sub>peak</sub>. Muốn tốc độ hiệu dụng đạt một tỷ lệ F của tốc độ đỉnh, sách giải ra D = F / (1 − F) × R<sub>peak</sub> × T<sub>position</sub>. Ví dụ của sách: đĩa có thời gian định vị 10 ms, tốc độ đỉnh 100 MB/s, muốn đạt 90% (F = 0,9) thì phải đệm 9 MB.<span class="cite"><a href="#ref-1">1</a></span> Sách để ngỏ câu hỏi cần bao nhiêu cho 95% và 99%. Thay số vào chính công thức đó, ta được khoảng 19 MB và 99 MB: mỗi bước tới gần đỉnh lại đắt hơn hẳn.</p>
+      <p class="easy-only">Giả sử mỗi chuyến xe tải tốn một khoản phí cầu đường cố định. Chở một thùng hàng thì phí chiếm gần hết tiền, chở cả xe thì phí gần như không đáng kể. Nhưng muốn phí "gần bằng không" thì xe phải cực kỳ lớn. <b>Nhớ nhé: đệm càng nhiều càng gần tốc độ tối đa, nhưng phần cuối cùng rất đắt.</b></p>
+      <p class="en-only" lang="en">Every write pays a fixed positioning cost T<sub>position</sub> (seek and rotation) plus the transfer time D / R<sub>peak</sub>. To reach an effective rate that is a fraction F of peak, the book solves for D = F / (1 − F) × R<sub>peak</sub> × T<sub>position</sub>. Its example: a disk with 10 ms positioning time and 100 MB/s peak rate needs 9 MB buffered to reach 90% (F = 0.9).<span class="cite"><a href="#ref-1">1</a></span> The book leaves 95% and 99% as an exercise; plugging into the same formula gives about 19 MB and 99 MB: each step toward peak gets much more expensive.</p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Cùng phép tính "chia đều chi phí cố định" này đã xuất hiện ở chương FFS khi bàn về kích thước khối lớn cho tệp lớn; sách nhắc lại liên hệ đó.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Khi bạn đi chợ một lần cho cả tuần thay vì mỗi ngày một lần.</span>
+        <span class="en-only" lang="en">The same "amortize a fixed cost" analysis appears in the FFS chapter's discussion of large chunks for large files; the book points back to it.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <p class="result standard-copy">F / (1 − F): 0,9 → 9 · 0,95 → 19 · 0,99 → 99 (nhân với R<sub>peak</sub> × T<sub>position</sub> = 1 MB).</p>
+      <p class="result easy-only">Muốn nhanh gấp rưỡi thì không chỉ cần xe to gấp rưỡi. <b>Nhớ nhé: phần cuối luôn đắt nhất.</b></p>
+      <p class="result en-only" lang="en">F / (1 − F): 0.9 → 9 · 0.95 → 19 · 0.99 → 99 (times R<sub>peak</sub> × T<sub>position</sub> = 1 MB).</p>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Ghi tuần tự giải quyết chuyện tốc độ, nhưng lập tức sinh ra vấn đề mới. Inode không còn nằm ở vị trí cố định: mỗi lần cập nhật, inode được ghi sang chỗ mới. Vậy làm sao tìm được nó?<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Viết tiếp vào trang trống thì nhanh, nhưng giờ bản mới nhất của mỗi thứ nằm rải khắp cuốn sổ. Cần một cuốn mục lục. <b>Nhớ nhé: thứ gì cứ di chuyển thì phải có chỗ ghi nó đang ở đâu.</b></p>
+    <p class="en-only" lang="en">Sequential writing solves speed but immediately creates a new problem. Inodes no longer sit at fixed locations: every update writes the inode somewhere new. So how do we find it?<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="tim-inode" aria-labelledby="tim-inode-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="tim-inode-title">
+      <span class="standard-copy">Tìm inode đang di chuyển: một tầng gián tiếp và một điểm neo cố định</span>
+      <span class="easy-only">Mục lục chỉ tới bản mới nhất, và một trang bìa chỉ tới mục lục</span>
+      <span class="en-only" lang="en">Finding moving inodes: one level of indirection and one fixed anchor</span>
+    </h2>
+    <p class="standard-copy">Trong hệ thống tệp Unix cũ, inode nằm thành một mảng ở vị trí cố định: có số inode thì nhân với kích thước inode, cộng địa chỉ đầu mảng là ra. FFS chỉ phức tạp hơn chút vì chia bảng inode theo nhóm trụ. Còn LFS thì đã rải inode khắp đĩa, và vì không bao giờ ghi đè, phiên bản mới nhất của một inode cứ liên tục đổi chỗ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ở thư viện bình thường, sách số 120 luôn nằm ở kệ 120. Ở "thư viện LFS", mỗi lần sửa một cuốn sách, bản mới được đặt ở kệ trống kế tiếp. Không có danh mục thì không ai tìm nổi. <b>Nhớ nhé: inode trong LFS không có nhà cố định.</b></p>
+    <p class="en-only" lang="en">In the old Unix file system inodes sit in an array at a fixed location: multiply the inode number by the inode size and add the array's start address. FFS is only slightly more complex, splitting the inode table across cylinder groups. LFS, however, has scattered inodes all over the disk, and because it never overwrites, the latest version of an inode keeps moving.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Inode map</b> (imap) là cấu trúc nhận vào một số inode và trả về địa chỉ đĩa của phiên bản <i>mới nhất</i> của inode đó; có thể hình dung nó như một mảng đơn giản với 4 byte (một con trỏ đĩa) cho mỗi mục.<span class="cite"><a href="#ref-1">1</a></span> <b>Checkpoint region</b> (CR) là vùng cố định, đã biết trước trên đĩa, chứa con trỏ tới các mảnh mới nhất của imap.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Imap là cuốn danh mục: "sách số 7 hiện ở kệ 345". Còn CR là tấm bảng dán ở cửa thư viện: "danh mục mới nhất để ở bàn số 9". Bảng ở cửa thì không bao giờ đổi chỗ. <b>Nhớ nhé: CR chỉ tới imap, imap chỉ tới inode, inode chỉ tới dữ liệu.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> The <b>inode map</b> (imap) takes an inode number and returns the disk address of the <i>most recent</i> version of that inode; picture it as a simple array with 4 bytes (a disk pointer) per entry.<span class="cite"><a href="#ref-1">1</a></span> The <b>checkpoint region</b> (CR) is a fixed, known location on disk holding pointers to the latest pieces of the imap.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">CR (cố định, ở địa chỉ 0)<br>&nbsp;&nbsp;→ các mảnh imap<br>&nbsp;&nbsp;&nbsp;&nbsp;→ inode mới nhất<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ khối dữ liệu<br><br>ghi một khối vào tệp k:<br>[ D ][ I[k] ][ mảnh imap ] liền nhau</p>
+      <p class="easy-only">bảng ở cửa<br>&nbsp;&nbsp;→ danh mục<br>&nbsp;&nbsp;&nbsp;&nbsp;→ phiếu sách<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ trang sách</p>
+      <p class="en-only" lang="en">CR (fixed, at address 0)<br>&nbsp;&nbsp;→ imap pieces<br>&nbsp;&nbsp;&nbsp;&nbsp;→ newest inode<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ data block<br><br>append a block to file k:<br>[ D ][ I[k] ][ imap piece ] side by side</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">inode map (imap)</span>
+      <h3>
+        <span class="standard-copy">Inode map: gián tiếp hoá số inode, và ghi chính nó ngay cạnh dữ liệu</span>
+        <span class="easy-only">Danh mục được viết ngay cạnh trang vừa viết</span>
+        <span class="en-only" lang="en">The inode map: virtualizing inode numbers, written right next to the data</span>
+      </h3>
+      <p class="standard-copy">Mỗi khi một inode được ghi ra đĩa, imap được cập nhật vị trí mới của nó. Imap phải bền vững (nằm trên đĩa) để LFS biết inode ở đâu sau sự cố. Nhưng nếu đặt imap ở một chỗ cố định, mỗi lần cập nhật tệp lại kéo theo một lần ghi tới chỗ cố định đó, tức thêm những lần tìm rãnh. Vì thế LFS đặt <b>các mảnh imap ngay cạnh</b> những thông tin mới khác: khi thêm một khối vào tệp <i>k</i>, LFS ghi khối dữ liệu, inode của <i>k</i> và một mảnh imap liền nhau.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi lần bạn chép bản mới của một trang vào cuối sổ, bạn viết luôn một dòng mục lục ngay bên dưới: "trang X giờ ở đây". Không phải lật về đầu sổ để sửa mục lục. <b>Nhớ nhé: imap đi cùng chuyến với dữ liệu, nên không làm chậm việc ghi.</b></p>
+      <p class="en-only" lang="en">Whenever an inode is written to disk, the imap is updated with its new location. The imap must be persistent (on disk) so LFS can find inodes across crashes. But a fixed location would make every file update followed by a write to that fixed spot, meaning more seeks. So LFS places <b>chunks of the imap right next to</b> the other new information: appending a block to file <i>k</i> writes the data block, <i>k</i>'s inode, and a piece of the imap together.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Mẹo bên lề "dùng một tầng gián tiếp" của sách so sánh imap với bộ nhớ ảo: cả hai cho phép di chuyển cấu trúc (trang, inode) mà không phải sửa mọi tham chiếu tới chúng. Sách gọi imap là sự ảo hoá số inode.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Giống bảng địa chỉ trong điện thoại: bạn của bạn chuyển nhà thì chỉ cần sửa một dòng, không phải báo cho tất cả mọi người.</span>
+        <span class="en-only" lang="en">The book's "use a level of indirection" tip compares the imap with virtual memory: both let structures (pages, inodes) move without changing every reference to them. It calls the imap a virtualization of inode numbers.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Gián tiếp không miễn phí</span><span class="en-only" lang="en">Indirection is not free</span></h4>
+          <p><span class="vi-only">Cùng mẹo ấy, sách đùa rằng gián tiếp không phải lời giải cho <i>mọi</i> vấn đề, chỉ cho <i>hầu hết</i>, và nhắc rằng gián tiếp có mặt trái là chi phí thêm. Sách dẫn câu nói nổi tiếng gán cho Wheeler: mọi vấn đề trong khoa học máy tính đều giải được bằng thêm một tầng gián tiếp, trừ vấn đề có quá nhiều tầng gián tiếp.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">In the same tip the book jokes that indirection solves not <i>all</i> problems but <i>most</i>, and warns that its downside is extra overhead. It quotes the famous line attributed to Wheeler: all problems in computer science can be solved by another level of indirection, except the problem of too many indirections.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Đọc một tệp: chi phí thêm là bao nhiêu?</span><span class="en-only" lang="en">Reading a file: what is the extra cost?</span></h4>
+          <p><span class="vi-only">Khi khởi đầu với bộ nhớ trống, LFS đọc CR trước, rồi đọc toàn bộ imap và giữ nó trong bộ nhớ. Từ đó, có số inode thì tra imap để biết địa chỉ inode mới nhất, đọc inode, rồi đi theo con trỏ trực tiếp, gián tiếp hay gián tiếp kép y như một hệ thống tệp Unix thông thường. Trong trường hợp phổ biến, số I/O khi đọc bằng một hệ thống tệp thường; việc thêm duy nhất là tra imap, vốn đã nằm sẵn trong bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">Starting with nothing in memory, LFS reads the CR first, then reads the entire imap and caches it. From then on, given an inode number it looks up the newest inode address in the imap, reads the inode, and follows direct, indirect, or doubly-indirect pointers just as a typical Unix file system would. In the common case a read costs the same number of I/Os as in a typical file system; the only extra work is the imap lookup, which is already in memory.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">checkpoint region (CR)</span>
+      <h3>
+        <span class="standard-copy">Checkpoint region: rốt cuộc vẫn phải có một chỗ cố định</span>
+        <span class="easy-only">Tấm bảng ở cửa không bao giờ đổi chỗ</span>
+        <span class="en-only" lang="en">The checkpoint region: in the end there must be one fixed place</span>
+      </h3>
+      <p class="standard-copy">Giờ các mảnh imap cũng rải khắp đĩa, vậy tìm imap thế nào? Sách thẳng thắn: "không có phép màu nào", hệ thống tệp phải có một vị trí cố định, đã biết trên đĩa để bắt đầu tra cứu. Đó là checkpoint region. CR chỉ được cập nhật <b>định kỳ</b>, chẳng hạn khoảng 30 giây một lần, nên không ảnh hưởng xấu tới hiệu năng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mọi thứ trong sổ có thể di chuyển, nhưng trang bìa thì luôn ở trang bìa. Trên đó ghi "danh mục mới nhất ở trang nào". Bạn không cần sửa trang bìa mỗi lần viết, chỉ thỉnh thoảng mới cập nhật. <b>Nhớ nhé: mọi chuỗi tra cứu đều phải bắt đầu từ một điểm cố định.</b></p>
+      <p class="en-only" lang="en">Now that imap pieces are spread across the disk too, how do we find the imap? The book is blunt: "there is no magic"; the file system must have some fixed, known location on disk to begin a lookup. That is the checkpoint region. The CR is only updated <b>periodically</b>, say every 30 seconds or so, so performance is not ill-affected.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong hình của sách, CR nằm ở địa chỉ 0, đầu đĩa, và chỉ tới mảnh imap ở A2; mảnh imap nói inode <i>k</i> ở A1; inode nói khối dữ liệu ở A0.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Giống ổ khoá có chìa giấu ở một chỗ quen: mọi thứ khác trong nhà có thể đổi chỗ, nhưng chỗ giấu chìa thì không.</span>
+        <span class="en-only" lang="en">In the book's figure the CR sits at address 0, the start of the disk, pointing to the imap piece at A2; the imap piece says inode <i>k</i> is at A1; the inode says the data block is at A0.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">recursive update problem</span>
+      <h3>
+        <span class="standard-copy">Thư mục và bài toán cập nhật đệ quy</span>
+        <span class="easy-only">Đổi chỗ một thứ mà không phải sửa cả dây chuyền</span>
+        <span class="en-only" lang="en">Directories and the recursive update problem</span>
+      </h3>
+      <p class="standard-copy">Thư mục trong LFS giống hệt Unix cổ điển: một tập các cặp (tên, số inode). Tạo tệp <i>foo</i> trong một thư mục sẽ ghi tuần tự: dữ liệu của <i>foo</i>, inode của nó, dữ liệu thư mục chứa (<i>foo</i>, <i>k</i>), inode thư mục, và một mảnh imap chứa vị trí của cả hai inode.<span class="cite"><a href="#ref-1">1</a></span> Mấu chốt nằm ở đây: mỗi khi inode được cập nhật, vị trí của nó đổi. Nếu thư mục lưu <i>địa chỉ</i> inode, thì thư mục cũng phải cập nhật, kéo theo thư mục cha, rồi cha của cha, ngược lên tận gốc cây. Đó là <b>bài toán cập nhật đệ quy</b>. Vì thư mục chỉ lưu <i>số</i> inode, còn imap mới giữ địa chỉ, LFS tránh được bài toán này nhờ gián tiếp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu sổ danh bạ của cả họ ghi thẳng địa chỉ nhà, thì một người chuyển nhà khiến bố mẹ phải sửa sổ, rồi ông bà phải sửa sổ của bố mẹ… Nếu sổ chỉ ghi "số điện thoại" và một tổng đài giữ địa chỉ thật, thì chỉ tổng đài phải sửa. <b>Nhớ nhé: thư mục giữ số inode, imap giữ địa chỉ, nên thay đổi không lan ngược lên cây.</b></p>
+      <p class="en-only" lang="en">Directories in LFS are identical to classic Unix: a collection of (name, inode number) pairs. Creating file <i>foo</i> in a directory writes, sequentially, <i>foo</i>'s data, its inode, the directory data holding (<i>foo</i>, <i>k</i>), the directory inode, and an imap piece with both inodes' locations.<span class="cite"><a href="#ref-1">1</a></span> The crux: whenever an inode is updated its location changes. If directories stored inode <i>addresses</i>, the directory would have to change too, then its parent, and so on up to the root: the <b>recursive update problem</b>. Because directories hold only inode <i>numbers</i> while the imap holds addresses, LFS avoids it through indirection.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách nói bài toán này nảy sinh ở mọi hệ thống tệp không cập nhật tại chỗ mà chuyển cập nhật sang vị trí mới trên đĩa, và dẫn một bài báo của chính nhóm tác giả về "nameless writes" cho SSD.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mọi hệ thống "chỉ viết tiếp, không sửa tại chỗ" đều phải giải bài toán này bằng cách nào đó.</span>
+        <span class="en-only" lang="en">The book says the problem arises in any file system that never updates in place but moves updates to new disk locations, citing the authors' own paper on "nameless writes" for SSDs.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Lần theo một đường dẫn</span><span class="en-only" lang="en">Walking a path</span></h4>
+          <p><span class="vi-only">Để đọc <i>foo</i> (inode <i>k</i>): tra imap (thường đã ở bộ nhớ) để tìm inode của thư mục ở A3; đọc inode thư mục để biết dữ liệu thư mục ở A2; đọc dữ liệu đó để có cặp (<i>foo</i>, <i>k</i>); tra imap lần nữa để biết inode <i>k</i> ở A1; cuối cùng đọc khối dữ liệu ở A0.<span class="cite"><a href="#ref-1">1</a></span> Imap được tra hai lần, một cho thư mục và một cho tệp.</span><span class="en-only" lang="en">To read <i>foo</i> (inode <i>k</i>): look up the imap (usually cached) to find the directory's inode at A3; read it to learn the directory data is at A2; read that to get (<i>foo</i>, <i>k</i>); consult the imap again to find inode <i>k</i> at A1; finally read the data block at A0.<span class="cite"><a href="#ref-1">1</a></span> The imap is consulted twice, once for the directory and once for the file.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Kích thước thật</span><span class="en-only" lang="en">Real sizes</span></h4>
+          <p><span class="vi-only">Các hình vẽ inode to bằng khối dữ liệu, nhưng sách lưu ý thực tế thường không vậy: khối dữ liệu phần lớn là 4 KB, còn inode nhỏ hơn nhiều, khoảng 128 byte.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy một mảnh imap hay một inode chỉ chiếm phần rất nhỏ của segment.</span><span class="en-only" lang="en">The figures draw inodes as big as data blocks, but the book notes that is generally not the case: data blocks are usually 4 KB while an inode is much smaller, around 128 bytes.<span class="cite"><a href="#ref-1">1</a></span> So an inode or imap piece takes only a small share of a segment.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Đến đây LFS ghi nhanh và đọc được. Nhưng mỗi lần ghi phiên bản mới, phiên bản cũ của dữ liệu và inode vẫn nằm lại trên đĩa. Đĩa sẽ đầy những bản cũ. Bài toán tiếp theo là dọn chúng.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Sổ tay giờ đã có mục lục, nhưng ngày càng nhiều trang chứa bản cũ không ai đọc nữa. <b>Nhớ nhé: không xoá tại chỗ thì sớm muộn phải dọn sổ.</b></p>
+    <p class="en-only" lang="en">At this point LFS writes fast and can read. But every new version leaves the old data and inode behind on disk, and the disk fills with stale copies. The next problem is cleaning them up.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="don-rac-phuc-hoi" aria-labelledby="don-rac-phuc-hoi-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="don-rac-phuc-hoi-title">
+      <span class="standard-copy">Dọn rác và phục hồi: cái giá của việc không bao giờ ghi đè</span>
+      <span class="easy-only">Dọn sổ, và giữ mục lục dự phòng phòng khi mất điện</span>
+      <span class="en-only" lang="en">Cleaning and recovery: the price of never overwriting</span>
+    </h2>
+    <p class="standard-copy">LFS liên tục ghi phiên bản mới nhất của tệp tới chỗ mới, để lại các phiên bản cũ rải rác; sách gọi chúng, "không khách sáo lắm", là <b>rác</b>. Sửa một khối dữ liệu sinh ra cả khối mới lẫn inode mới, và cả hai bản cũ thành rác. Còn khi thêm một khối vào tệp, chỉ inode cũ thành rác, vì inode mới vẫn trỏ tới khối dữ liệu cũ.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Mỗi lần sửa một trang, trang cũ vẫn nằm đó, gạch chéo trong đầu. Nếu chỉ viết thêm một trang mới, trang cũ vẫn còn dùng, chỉ có dòng mục lục cũ là bỏ đi. <b>Nhớ nhé: cái gì không còn ai trỏ tới thì là rác.</b></p>
+    <p class="en-only" lang="en">LFS keeps writing the latest version of a file to new locations, leaving old versions scattered about; the book calls them, "rather unceremoniously", <b>garbage</b>. Updating a data block produces a new block and a new inode, and both old copies become garbage. Appending a block makes only the old inode garbage, since the new inode still points to the old data block.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Dọn dẹp</b> (<span lang="en">cleaning</span>) là quá trình chạy nền, định kỳ tìm các phiên bản cũ đã chết của dữ liệu, inode và các cấu trúc khác rồi giải phóng chỗ của chúng; đó là một dạng <b>thu gom rác</b> (<span lang="en">garbage collection</span>). LFS chỉ giữ phiên bản sống mới nhất. Một hệ thống giữ lại các phiên bản cũ để người dùng khôi phục thì gọi là <b>hệ thống tệp có phiên bản</b> (<span lang="en">versioning file system</span>).<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Dọn dẹp là thỉnh thoảng lôi những trang cũ ra, chép phần còn dùng sang trang mới, rồi xé bỏ trang cũ. <b>Nhớ nhé: LFS giữ bản mới nhất, dọn mọi bản cũ.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Cleaning</b> is the background process that periodically finds old, dead versions of file data, inodes, and other structures and frees their space; it is a form of <b>garbage collection</b>. LFS keeps only the latest live version; a system that keeps old versions for users to restore is a <b>versioning file system</b>.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-3">3</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">đọc M segment cũ (dùng dở)<br>&nbsp;&nbsp;→ giữ lại khối sống<br>&nbsp;&nbsp;→ ghi thành N segment mới, N &lt; M<br>&nbsp;&nbsp;→ giải phóng M segment cũ<br><br>khối D ở địa chỉ A còn sống?<br>(N, T) = SegmentSummary[A]<br>inode = Read(imap[N])<br>inode[T] == A ⇒ sống</p>
+      <p class="easy-only">lấy vài trang cũ<br>&nbsp;&nbsp;→ chép phần còn dùng<br>&nbsp;&nbsp;→ vào ít trang mới hơn<br>&nbsp;&nbsp;→ xé trang cũ</p>
+      <p class="en-only" lang="en">read M old (partly used) segments<br>&nbsp;&nbsp;→ keep the live blocks<br>&nbsp;&nbsp;→ write N new segments, N &lt; M<br>&nbsp;&nbsp;→ free the M old ones<br><br>is block D at address A live?<br>(N, T) = SegmentSummary[A]<br>inode = Read(imap[N])<br>inode[T] == A ⇒ live</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">segment-by-segment cleaning</span>
+      <h3>
+        <span class="standard-copy">Dọn theo từng segment, không theo từng khối</span>
+        <span class="easy-only">Dọn cả trang, không khoét lỗ từng chữ</span>
+        <span class="en-only" lang="en">Clean segment by segment, not block by block</span>
+      </h3>
+      <p class="standard-copy">Nếu bộ dọn chỉ giải phóng từng khối lẻ, đĩa sẽ đầy những lỗ trống xen giữa các vùng đã dùng, và LFS không còn tìm được vùng liền lớn để ghi tuần tự: hiệu năng ghi giảm mạnh. Vì vậy segment, vốn là cơ chế cho phép ghi lớn, cũng là chìa khoá để dọn hiệu quả. Bộ dọn đọc M segment cũ, gom các khối còn sống vào N segment mới (N &lt; M), ghi chúng ra chỗ mới và giải phóng cả M segment cũ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Nếu bạn chỉ tẩy từng chữ cũ, cuốn sổ sẽ lốm đốm chỗ trống nhỏ, chẳng còn trang trắng nào để viết một mạch. Chép phần còn dùng của năm trang sang hai trang mới rồi xé năm trang kia thì bạn có ba trang trắng tinh. <b>Nhớ nhé: dọn phải tạo ra chỗ trống lớn, liền mạch.</b></p>
+      <p class="en-only" lang="en">If the cleaner freed single blocks, the disk would fill with free holes mixed between allocated space, and LFS could no longer find large contiguous regions to write sequentially: write performance would drop considerably. So segments, the mechanism that enables large writes, are also integral to effective cleaning. The cleaner reads M old segments, compacts their live blocks into N new segments (N &lt; M), writes them elsewhere, and frees all M old segments.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách tách bài toán làm hai: <i>cơ chế</i> (làm sao biết khối nào sống) và <i>chính sách</i> (bao lâu dọn một lần, chọn segment nào). Đây là cách tách cơ chế với chính sách quen thuộc xuyên suốt cuốn sách.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Giống dọn tủ quần áo: gom đồ còn mặc vào ít ngăn hơn để có cả ngăn trống.</span>
+        <span class="en-only" lang="en">The book splits the problem in two: <i>mechanism</i> (how to tell which blocks are live) and <i>policy</i> (how often to clean, which segments to pick), the mechanism/policy split that runs through the whole book.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">segment summary block</span>
+      <h3>
+        <span class="standard-copy">Khối tóm tắt segment: hỏi inode xem nó có còn trỏ tới khối này không</span>
+        <span class="easy-only">Mỗi trang ghi "tôi thuộc sách nào, trang mấy"</span>
+        <span class="en-only" lang="en">The segment summary block: ask the inode whether it still points here</span>
+      </h3>
+      <p class="standard-copy">Để biết một khối D tại địa chỉ A còn sống không, LFS ghi thêm vào đầu mỗi segment một <b>khối tóm tắt segment</b> (<span lang="en">segment summary block</span>): với mỗi khối dữ liệu, nó thuộc inode số mấy (N) và là khối thứ mấy của tệp (T). Kiểm tra rất thẳng: tra imap tìm inode N, đọc inode, xem khối thứ T của tệp đang nằm ở đâu. Nếu đúng là A thì D còn sống; nếu chỉ chỗ khác thì D là rác.<span class="cite"><a href="#ref-1">1</a></span> Có cả đường tắt: khi tệp bị cắt ngắn hoặc xoá, LFS tăng số phiên bản của nó trong imap; ghi kèm số phiên bản trong segment thì chỉ cần so hai số là biết, khỏi đọc thêm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi trang trong sổ có ghi ở góc: "Tôi là trang 3 của truyện số 7". Muốn biết trang này còn dùng không, bạn mở mục lục xem "trang 3 của truyện số 7" hiện nằm ở đâu. Nếu mục lục chỉ đúng trang này, trang còn sống; nếu chỉ chỗ khác, trang này là bản cũ. <b>Nhớ nhé: một khối sống khi inode của nó vẫn trỏ đúng vào nó.</b></p>
+      <p class="en-only" lang="en">To tell whether a block D at address A is live, LFS adds a <b>segment summary block</b> at the head of each segment recording, for each data block, its inode number (N) and its offset in the file (T). The check is direct: find inode N via the imap, read it, and see where the file's T-th block lives. If it is exactly A, D is live; if it points elsewhere, D is garbage.<span class="cite"><a href="#ref-1">1</a></span> There is a shortcut too: when a file is truncated or deleted, LFS bumps its version number in the imap; recording the version number in the segment lets LFS compare two numbers and skip the extra reads.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bộ mô phỏng <code>lfs.py</code> đi kèm chương yêu cầu bạn tự xác định khối nào còn sống sau một chuỗi lệnh ngẫu nhiên, rồi dùng cờ <code>-c</code> để kiểm tra.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Thử chạy bộ mô phỏng của sách và đoán xem trang nào còn sống.</span>
+        <span class="en-only" lang="en">The chapter's <code>lfs.py</code> simulator asks you to work out which blocks are live after a series of random commands, then check with the <code>-c</code> flag.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">hot vs. cold segments</span>
+      <h3>
+        <span class="standard-copy">Chính sách: khi nào dọn, và dọn segment nào (nóng hay lạnh)</span>
+        <span class="easy-only">Ngăn hay bị xáo trộn thì để sau, ngăn ít đổi thì dọn trước</span>
+        <span class="en-only" lang="en">Policy: when to clean, and which segments (hot or cold)</span>
+      </h3>
+      <p class="standard-copy">Khi nào dọn thì dễ: định kỳ, lúc máy rảnh, hoặc khi buộc phải dọn vì đĩa đầy. Chọn dọn cái gì thì khó hơn, và đã là đề tài của nhiều bài báo. Bài báo gốc về LFS tách segment <b>nóng</b> (nội dung bị ghi đè thường xuyên) khỏi segment <b>lạnh</b> (chỉ vài khối chết, phần còn lại ổn định). Với segment nóng, nên chờ lâu vì càng chờ càng nhiều khối tự chết; với segment lạnh, nên dọn sớm. Các tác giả gốc xây một heuristic làm đúng điều đó, nhưng sách nhận xét chính sách này không hoàn hảo và các nghiên cứu sau đã làm tốt hơn.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một ngăn kéo bạn mở ra mở vào cả ngày thì dọn bây giờ cũng phí, lát nữa lại lộn xộn. Một ngăn kéo ít đụng tới mà có vài món hỏng thì dọn ngay là lời. <b>Nhớ nhé: dọn đồ "lạnh" trước, đợi đồ "nóng" tự nguội.</b></p>
+      <p class="en-only" lang="en">When to clean is easy: periodically, during idle time, or when forced because the disk is full. Which blocks to clean is harder and the subject of many papers. The original LFS paper segregates <b>hot</b> segments (contents frequently over-written) from <b>cold</b> ones (a few dead blocks, the rest stable). For hot segments it is best to wait, since more blocks die over time; cold segments should be cleaned sooner. The original authors built a heuristic doing exactly that, but the book notes the policy isn't perfect and later work does better.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách chỉ tới một bài SOSP 1997 về các phương pháp thích nghi như ví dụ của "cách làm tốt hơn" cho chính sách dọn.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Mọi hệ thống phải dọn rác định kỳ đều gặp câu hỏi "dọn cái gì trước".</span>
+        <span class="en-only" lang="en">The book points to a 1997 SOSP paper on adaptive methods as an example of doing better at cleaning policy.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Tên gọi trong bài báo gốc</span><span class="en-only" lang="en">The original paper's name for it</span></h4>
+          <p><span class="vi-only">Sách mô tả chính sách theo trực giác nóng/lạnh mà không gọi tên. Bài báo của Rosenblum và Ousterhout gọi nó là chính sách <span lang="en">cost-benefit</span>: xếp hạng segment theo tỷ lệ lợi ích trên chi phí dọn, trong đó lợi ích tính cả lượng chỗ trống thu được lẫn "tuổi" của dữ liệu, nhờ vậy segment lạnh được dọn ở mức sử dụng cao hơn segment nóng.<span class="cite"><a href="#ref-2">2</a></span> Trang này giữ cách trình bày của sách; tên gọi và công thức là của bài báo.</span><span class="en-only" lang="en">The book describes the policy by the hot/cold intuition without naming it. The Rosenblum–Ousterhout paper calls it the <i>cost-benefit</i> policy: rank segments by the ratio of cleaning benefit to cost, where the benefit accounts for both the space reclaimed and the "age" of the data, so cold segments get cleaned at higher utilization than hot ones.<span class="cite"><a href="#ref-2">2</a></span> This page keeps the book's framing; the name and formula are the paper's.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Tranh cãi về chi phí dọn</span><span class="en-only" lang="en">The cleaning-cost controversy</span></h4>
+          <p><span class="vi-only">Phần tổng kết của sách nói việc dọn đã trở thành tâm điểm của nhiều tranh cãi quanh LFS, và những lo ngại về chi phí dọn có lẽ đã hạn chế ảnh hưởng ban đầu của LFS. Sách dẫn bài của Seltzer và cộng sự (1995) cho thấy hiệu năng LFS đôi khi có vấn đề, nhất là với tải gọi <code>fsync()</code> nhiều như cơ sở dữ liệu, và ghi chú bài này gây tranh cãi lúc bấy giờ.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book's summary says cleaning became the focus of much controversy in LFS, and concerns over its cost perhaps limited LFS's initial impact. It cites Seltzer et al. (1995), which showed LFS performance sometimes suffers, especially on workloads with many <code>fsync()</code> calls such as databases, and notes the paper was controversial at the time.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">two CRs · roll forward</span>
+      <h3>
+        <span class="standard-copy">Phục hồi sau sự cố: hai checkpoint region và roll forward</span>
+        <span class="easy-only">Hai trang bìa thay phiên, và đọc tiếp nhật ký sau mốc cuối</span>
+        <span class="en-only" lang="en">Crash recovery: two checkpoint regions and roll forward</span>
+      </h3>
+      <p class="standard-copy">LFS tổ chức các lần ghi thành một nhật ký: CR chỉ tới segment đầu và cuối, mỗi segment chỉ tới segment kế tiếp. Sự cố có thể xảy ra khi đang ghi segment hoặc khi đang ghi CR. Để cập nhật CR một cách nguyên tử, LFS giữ <b>hai CR</b> ở hai đầu đĩa và ghi luân phiên; mỗi lần ghi theo thứ tự: phần đầu có dấu thời gian, phần thân, rồi một khối cuối cũng có dấu thời gian. Nếu sập giữa chừng, hai dấu thời gian không khớp, và LFS chọn CR mới nhất có dấu thời gian nhất quán.<span class="cite"><a href="#ref-1">1</a></span> Vì CR chỉ được ghi khoảng 30 giây một lần, ảnh chụp nhất quán gần nhất có thể khá cũ. LFS bù lại bằng kỹ thuật mà giới cơ sở dữ liệu gọi là <b>roll forward</b>: bắt đầu từ CR cuối, tìm điểm cuối nhật ký, rồi đọc các segment tiếp theo để khôi phục những cập nhật hợp lệ.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Bạn có hai trang bìa ở đầu và cuối sổ, lần lượt cập nhật trang này rồi trang kia, và ký ngày ở cả đầu lẫn cuối mỗi lần viết. Nếu đang viết thì mất điện, chữ ký đầu và cuối sẽ không khớp, nên bạn dùng trang bìa kia. Sau đó, bạn đọc tiếp những trang viết sau mốc ấy để lấy lại phần mới nhất. <b>Nhớ nhé: luôn có một trang bìa nguyên vẹn, và nhật ký giúp đi tiếp từ đó.</b></p>
+      <p class="en-only" lang="en">LFS organizes its writes as a log: the CR points to a head and tail segment, and each segment points to the next. A crash can hit while writing a segment or while writing the CR. To update the CR atomically, LFS keeps <b>two CRs</b>, one at each end of the disk, written alternately; each update writes a header with a timestamp, then the body, then a final block with a timestamp. A crash mid-update shows up as mismatched timestamps, and LFS uses the most recent CR with consistent timestamps.<span class="cite"><a href="#ref-1">1</a></span> Because the CR is written only every 30 seconds or so, the last consistent snapshot may be old. LFS compensates with what the database community calls <b>roll forward</b>: start from the last CR, find the end of the log, and read through subsequent segments to recover valid updates.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">So với chương trước về journaling: ở đó nhật ký là một vùng riêng ghi trước rồi mới ghi vào chỗ chính; ở LFS, nhật ký <i>chính là</i> hệ thống tệp. Sách chỉ tới luận án của Rosenblum cho chi tiết.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Giống lưu game: có điểm lưu chắc chắn, rồi chơi lại những bước sau điểm đó.</span>
+        <span class="en-only" lang="en">Compare the previous chapter on journaling: there the log is a separate area written before the main locations; in LFS the log <i>is</i> the file system. The book points to Rosenblum's dissertation for details.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tổng kết: thay vì ghi đè tại chỗ, LFS luôn ghi vào phần đĩa chưa dùng rồi thu hồi chỗ cũ bằng dọn dẹp; ở cơ sở dữ liệu cách này gọi là <span lang="en">shadow paging</span>, ở hệ thống tệp đôi khi gọi là <span lang="en">copy-on-write</span>. Ghi lớn có lợi trên đĩa cứng (giảm định vị), trên RAID-4/RAID-5 (tránh hẳn bài toán ghi nhỏ), và theo nghiên cứu gần đây cả trên SSD flash. WAFL của NetApp, ZFS của Sun, btrfs của Linux và cả SSD hiện đại đều dùng cách ghi copy-on-write tương tự, nên di sản của LFS vẫn sống.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Ý tưởng "đừng sửa tại chỗ, hãy viết bản mới ở chỗ khác" giờ có mặt ở nhiều hệ thống tệp hiện đại và cả trong ổ SSD. <b>Nhớ nhé: LFS ít được dùng nguyên bản, nhưng ý tưởng của nó ở khắp nơi.</b></p>
+    <p class="en-only" lang="en">The book sums up: instead of overwriting in place, LFS always writes to an unused part of the disk and later reclaims old space by cleaning; databases call this shadow paging, file systems sometimes copy-on-write. Large writes help on hard drives (less positioning), on RAID-4/RAID-5 (avoiding the small-write problem entirely), and, per recent research, on flash SSDs too. NetApp's WAFL, Sun's ZFS, Linux btrfs, and even modern SSDs adopt a similar copy-on-write approach, so LFS's intellectual legacy lives on.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chỉ cần ghi theo thứ tự địa chỉ là đủ nhanh”</span>
+          <span class="en-only" lang="en">“Writing in address order is fast enough”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> cứ ghi khối sau ngay cạnh khối trước là đạt băng thông tuần tự.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> nếu hai lần ghi cách nhau một khoảng thời gian, đĩa đã quay đi và lần ghi sau phải chờ gần trọn một vòng. Phải phát ra nhiều lần ghi liền nhau, hoặc một lần ghi lớn.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> placing each block right after the previous one achieves sequential bandwidth.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> if the writes are separated in time, the disk has rotated and the second write waits most of a rotation. You must issue many contiguous writes, or one large write.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“LFS làm việc đọc chậm đi vì phải tra imap”</span>
+          <span class="en-only" lang="en">“LFS slows reads because of the imap lookup”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> mỗi lần đọc trong LFS tốn thêm nhiều I/O để tìm inode.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> imap được đọc một lần và giữ trong bộ nhớ; trong trường hợp phổ biến, số I/O khi đọc bằng một hệ thống tệp thường, chỉ thêm một lần tra cứu trong bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> every LFS read costs extra I/Os to locate the inode.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> the imap is read once and cached; in the common case a read costs the same I/Os as in a typical file system, plus one in-memory lookup.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Không ghi đè thì khỏi cần CR cố định”</span>
+          <span class="en-only" lang="en">“No overwrites means no fixed location at all”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> LFS hoàn toàn không có cấu trúc nào ở vị trí cố định.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> phải có một điểm bắt đầu đã biết. Checkpoint region nằm ở vị trí cố định (thực ra là hai, ở hai đầu đĩa) và được ghi đè định kỳ, chỉ không phải sau mỗi lần cập nhật.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> LFS has no structure at a fixed location.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> there must be a known starting point. The checkpoint region lives at a fixed place (in fact two, at either end of the disk) and is overwritten periodically, just not on every update.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm LFS</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped LFS</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn hiểu vì sao LFS ghi nhanh, tìm dữ liệu bằng cách nào, và phải trả giá gì. Đó là nền cho Chương 44 về SSD flash, nơi ý tưởng ghi kiểu nhật ký xuất hiện lại bên trong thiết bị.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you understand why LFS writes fast, how it finds data, and what it pays for that, the groundwork for Chapter 44 on flash SSDs, where log-style writing reappears inside the device.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Vì sao với hệ thống tệp, đọc không thể biến thành tuần tự nhưng ghi thì có thể? LFS khai thác điều đó bằng cấu trúc nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao ghi theo thứ tự địa chỉ mà cách nhau về thời gian vẫn chậm?</p>
+      </li>
+      <li>
+        <p>Với đĩa có thời gian định vị 10 ms và tốc độ đỉnh 100 MB/s, cần đệm bao nhiêu để đạt 90% tốc độ đỉnh? Để đạt 99% thì sao?</p>
+        <p class="deep-only">Gợi ý sâu hơn: vì sao phần trăm cuối cùng đắt đến vậy, nhìn vào thừa số F / (1 − F)?</p>
+      </li>
+      <li>
+        <p>Đi từ checkpoint region tới một khối dữ liệu của tệp <i>/dir/foo</i> phải qua những bước nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: nếu thư mục lưu địa chỉ inode thay vì số inode thì chuyện gì xảy ra khi cập nhật <i>foo</i>?</p>
+      </li>
+      <li>
+        <p>Làm sao bộ dọn biết một khối còn sống? Vì sao phải dọn theo từng segment?</p>
+        <p class="deep-only">Gợi ý sâu hơn: số phiên bản trong imap giúp rút ngắn phép kiểm tra thế nào?</p>
+      </li>
+      <li>
+        <p>LFS bảo đảm cập nhật CR là nguyên tử bằng cách nào, và roll forward bù đắp điều gì?</p>
+        <p class="deep-only">Gợi ý sâu hơn: so sánh "nhật ký" trong journaling với "nhật ký" trong LFS.</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao viết một mạch lại nhanh hơn viết lắt nhắt nhiều chỗ?</p></li>
+      <li><p>Vì sao phải gom đủ một "xấp" rồi mới ghi?</p></li>
+      <li><p>Cuốn mục lục (imap) và trang bìa (CR) giúp tìm bản mới nhất ra sao?</p></li>
+      <li><p>Làm sao biết một trang cũ là rác?</p></li>
+      <li><p>Nếu mất điện giữa chừng, LFS dựa vào đâu để khôi phục?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>Why can't a file system make reads sequential, while it can for writes? Which structure does LFS use to exploit that?</p></li>
+      <li><p>On a disk with 10 ms positioning time and a 100 MB/s peak rate, how much must you buffer to reach 90% of peak? What about 99%?</p></li>
+      <li><p>Which steps lead from the checkpoint region to a data block of <i>/dir/foo</i>?</p></li>
+      <li><p>How does the cleaner know a block is live? Why must it clean segment by segment?</p></li>
+      <li><p>How does LFS make CR updates atomic, and what does roll forward make up for?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">LFS đặt cược vào một quan sát: <span class="closing-accent">ghi thì luôn có quyền chọn chỗ</span>. Nó gom mọi cập nhật thành segment lớn và ghi tuần tự, dùng <span class="closing-accent">inode map cùng một checkpoint region cố định</span> để tìm lại những gì đã di chuyển, rồi trả giá bằng <span class="closing-accent">dọn rác định kỳ</span>. Bản thân LFS gây tranh cãi, nhưng cách ghi copy-on-write của nó vẫn sống trong WAFL, ZFS, btrfs và SSD.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">LFS là cuốn sổ <span class="closing-accent">chỉ viết tiếp, không tẩy xoá</span>. Nó có <span class="closing-accent">mục lục và trang bìa</span> để tìm bản mới nhất, và <span class="closing-accent">thỉnh thoảng phải dọn sổ</span>. <b>Nhớ nhé: viết tiếp thì nhanh, nhưng không ai thoát được việc dọn dẹp.</b></p>
+    <p class="en-only" lang="en">LFS bets on one observation: <span class="closing-accent">writes always get to choose where they go</span>. It gathers every update into large segments written sequentially, uses <span class="closing-accent">an inode map plus a fixed checkpoint region</span> to find what has moved, and pays with <span class="closing-accent">periodic cleaning</span>. LFS itself was controversial, but its copy-on-write approach lives on in WAFL, ZFS, btrfs, and SSDs.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-42-crash-consistency-fsck-and-journaling.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 42 · Nhất quán khi sập: FSCK và Journaling</span>
+    <span class="nav-title en-only" lang="en">Chapter 42 · Crash Consistency: FSCK and Journaling</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-44-flash-based-ssds.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 44 · SSD dựa trên flash</span>
+    <span class="nav-title en-only" lang="en">Chapter 44 · Flash-based SSDs</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 43, “Log-structured File Systems” (tr. 547–561 theo sách, Phần III · Persistence), bản PDF từng chương công khai miễn phí tại trang của tác giả. Bản PDF trực tuyến hiện là v1.10; chỗ nào khác v1.00, trang này giữ v1.00 trong thân bài và ghi chú khác biệt ở mức Đầy đủ.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách. Việc chọn chương là của trang này, không phải của tác giả.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 43, “Log-structured File Systems” (pp. 547–561, Part III · Persistence), freely available as a per-chapter PDF on the authors' site. The online PDF is currently v1.10; where it differs from v1.00, this page keeps v1.00 in the body and notes the difference at the Deep level.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book; the selection is this page's choice, not the authors'.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 43 “Log-structured File Systems” (per-chapter PDF; online copy labelled v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/file-lfs.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/file-lfs.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">Mendel Rosenblum &amp; John K. Ousterhout, “The Design and Implementation of a Log-Structured File System”, SOSP ’91 (cited by the book as [RO91]). — <a href="https://people.eecs.berkeley.edu/~brewer/cs262/LFS.pdf" target="_blank" rel="noopener noreferrer">people.eecs.berkeley.edu/~brewer/cs262/LFS.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“Log-structured file system”, Wikipedia (sequential log writes, segments, garbage collection, snapshot-like old versions). — <a href="https://en.wikipedia.org/wiki/Log-structured_file_system" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Log-structured_file_system</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">Remzi H. Arpaci-Dusseau, <i>ostep-homework</i>: “file-lfs” — the <code>lfs.py</code> LFS simulator and README used by the chapter's homework. — <a href="https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/file-lfs" target="_blank" rel="noopener noreferrer">github.com/remzi-arpacidusseau/ostep-homework/tree/master/file-lfs</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-42-crash-consistency-fsck-and-journaling.html">chapter 42</a>
+      <a href="chapter-44-flash-based-ssds.html">chapter 44</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>

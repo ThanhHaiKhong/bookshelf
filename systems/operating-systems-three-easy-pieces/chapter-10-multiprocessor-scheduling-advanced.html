@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi" data-mode="standard" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chương 10 · Lập lịch đa bộ xử lý (nâng cao) — Operating Systems: Three Easy Pieces</title>
+<meta name="description" content="Bạn đồng hành song ngữ Việt–Anh cho Chương 10 “Multiprocessor Scheduling (Advanced)” trong Operating Systems: Three Easy Pieces (Remzi H. &amp; Andrea C. Arpaci-Dusseau, 2018): cache và nhất quán cache, đồng bộ hoá, ái lực cache, lập lịch một hàng đợi (SQMS) và nhiều hàng đợi (MQMS), mất cân bằng tải, di trú và work stealing, các bộ lập lịch Linux. Ba mức đọc, mọi khẳng định đều có nguồn.">
+<script>
+(function(){try{var d=document.documentElement,
+m=localStorage.getItem('ostep-reading-mode'),
+l=localStorage.getItem('ostep-lang'),
+t=localStorage.getItem('ostep-theme');
+if(m==='easy'||m==='standard'||m==='deep')d.setAttribute('data-mode',m);
+if(l==='vi'||l==='en'){d.setAttribute('data-lang',l);d.setAttribute('lang',l);}
+if(t==='light'||t==='dark'){d.setAttribute('data-theme',t);}
+else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){d.setAttribute('data-theme','dark');}
+}catch(e){}})();
+</script>
+<style>
+/* ===========================================================
+   THE LINUX PROGRAMMING INTERFACE — bilingual companion scaffold
+   Self-contained: no external CSS, no webfont fetch, no CDN.
+   Sibling chapters copy this <style> block VERBATIM; only the
+   .hero::after content string changes (FLOW-style chapter stamp).
+   =========================================================== */
+:root{
+  --teal:#0f766e;
+  --blue:#1d4ed8;
+  --amber:#b45309;
+  --leaf:#3f6212;
+  --ink:#16202b;
+  --muted:#5a6b7b;
+  --line:#dde4ea;
+  --surface:#ffffff;
+  --bg:#f4f2ec;
+  --tint:#edf3f3;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 10px 28px rgba(22,32,43,.05);
+  --radius:14px;
+  --maxw:74rem;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+html[data-theme="dark"]{
+  --teal:#5eead4;
+  --blue:#a5bcff;
+  --amber:#fbbf24;
+  --leaf:#bef264;
+  --ink:#e7eef4;
+  --muted:#9aabbc;
+  --line:#26323f;
+  --surface:#141d26;
+  --bg:#0c131a;
+  --tint:#16222c;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+}
+*,*::before,*::after{box-sizing:border-box;}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:5.5rem;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--serif);
+  font-size:17px;
+  line-height:1.72;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:var(--maxw);margin:0 auto;padding:0 1.5rem 3rem;}
+p{margin:0 0 1rem;}
+a{color:var(--blue);}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--tint);padding:.1em .38em;border-radius:5px;}
+hr{border:0;border-top:1px solid var(--line);margin:2.5rem 0;}
+
+/* ---------- reading levels + language layers ---------- */
+/* Nothing is hidden by default; <html> always carries data-mode
+   and data-lang, so only the conditional hide rules ever fire. */
+html[data-mode="standard"] .easy-only,
+html[data-mode="standard"] .deep-only{display:none;}
+html[data-mode="easy"] .standard-copy,
+html[data-mode="easy"] .deep-only{display:none;}
+html[data-mode="deep"] .easy-only{display:none;}
+html[data-lang="vi"] .en-only{display:none;}
+html[data-lang="en"] .vi-only,
+html[data-lang="en"] .standard-copy,
+html[data-lang="en"] .easy-only,
+html[data-lang="en"] .deep-only{display:none;}
+/* a deep block that carries its own EN twin inside stays visible in
+   EN + Đầy đủ; its VI children are hidden by the lang rules above. */
+html[data-mode="deep"][data-lang="en"] .deep-only.deep-bilingual{display:block;}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;
+  padding:.7rem 1.5rem;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.book-label{
+  font-family:var(--sans);font-size:.74rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--teal);
+  margin-right:auto;line-height:1.35;
+}
+.book-label span{display:block;color:var(--muted);font-weight:600;letter-spacing:.1em;}
+.switch{display:flex;gap:.25rem;background:var(--tint);border:1px solid var(--line);border-radius:999px;padding:.2rem;}
+.switch button{
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.03em;
+  border:0;background:transparent;color:var(--muted);
+  padding:.34rem .7rem;border-radius:999px;cursor:pointer;line-height:1.2;
+}
+.switch button:hover{color:var(--ink);}
+.switch button[aria-pressed="true"]{background:var(--surface);color:var(--teal);box-shadow:var(--shadow);}
+.switch button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:2.5rem;align-items:start;
+  padding:3.25rem 0 2.5rem;
+  border-bottom:1px solid var(--line);
+}
+.hero::after{
+  content:"OSTEP · CH.10";
+  position:absolute;top:1.1rem;right:0;
+  font-family:var(--sans);font-size:.68rem;font-weight:700;
+  letter-spacing:.24em;color:var(--muted);opacity:.6;
+}
+.eyebrow{
+  font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--amber);
+  margin:0 0 .85rem;
+}
+.hero h1{
+  font-size:clamp(2rem,4.4vw,3.05rem);
+  line-height:1.15;letter-spacing:-.015em;
+  margin:0 0 1.15rem;font-weight:700;
+}
+.hero p{font-size:1.06rem;color:var(--ink);max-width:36em;}
+.thesis{
+  position:relative;
+  margin-top:1.5rem;padding:1.1rem 1.25rem 1.1rem 3.1rem;
+  background:var(--tint);border-left:3px solid var(--teal);border-radius:0 var(--radius) var(--radius) 0;
+}
+.thesis::before{
+  content:"∴";position:absolute;left:1.05rem;top:.95rem;
+  font-size:1.5rem;line-height:1;color:var(--teal);
+}
+.thesis p{margin:0 0 .6rem;font-size:1rem;}
+.thesis p:last-child{margin-bottom:0;}
+
+/* ---------- CSS diagrams ---------- */
+.system-map{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:1.25rem;background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+}
+.system-map .core{
+  grid-column:1/-1;text-align:center;
+  padding:.9rem .75rem;border-radius:10px;
+  background:var(--teal);color:var(--surface);
+}
+html[data-theme="dark"] .system-map .core{color:#0c131a;}
+.system-map .core b{display:block;font-family:var(--sans);font-size:.88rem;letter-spacing:.06em;text-transform:uppercase;}
+.system-map .core small{display:block;font-size:.8rem;opacity:.92;line-height:1.45;}
+.system-map .node{
+  padding:.75rem .8rem;border-radius:10px;
+  background:var(--tint);border:1px solid var(--line);
+}
+.system-map .node:first-of-type{grid-column:1/-1;}
+.system-map .node b{display:block;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:.05em;color:var(--blue);}
+.system-map .node small{display:block;font-size:.8rem;color:var(--muted);line-height:1.5;}
+.loop-diagram{
+  display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  padding:1rem;margin:1.25rem 0;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.loop-diagram span{
+  font-family:var(--sans);font-size:.78rem;font-weight:600;
+  padding:.4rem .7rem;border-radius:999px;background:var(--tint);color:var(--ink);
+}
+.loop-diagram em{color:var(--amber);font-style:normal;font-weight:700;}
+
+/* ---------- chapter path ---------- */
+.chapter-path{
+  display:grid;gap:.75rem;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  margin:2.25rem 0 1rem;
+}
+.chapter-path a{
+  display:block;text-decoration:none;color:inherit;
+  padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+.chapter-path a:hover{transform:translateY(-2px);border-color:var(--teal);}
+.chapter-path a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.chapter-path span{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.25rem;
+}
+.chapter-path b{font-size:.98rem;line-height:1.4;}
+/* soon = chapter not yet on disk; rendered as a non-link cell. */
+.chapter-path .soon{
+  display:block;padding:.85rem .95rem;border-radius:var(--radius);
+  background:var(--tint);border:1px dashed var(--line);opacity:.6;
+}
+.chapter-path .soon .soon-tag{
+  display:inline-block;font-family:var(--sans);font-size:.6rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;margin-top:.4rem;
+}
+
+/* ---------- sections ---------- */
+.section{padding:3rem 0;border-bottom:1px solid var(--line);}
+.section-heading{max-width:44em;margin-bottom:1.75rem;}
+.section-heading h2{
+  font-size:clamp(1.5rem,2.8vw,2.05rem);line-height:1.22;
+  letter-spacing:-.01em;margin:0 0 .85rem;font-weight:700;
+}
+.section-heading p{color:var(--muted);font-size:1.02rem;}
+.surprise-lead{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-bottom:1.75rem;
+}
+.definition,.equation{
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.definition{border-top:3px solid var(--blue);}
+.equation{border-top:3px solid var(--amber);font-family:var(--mono);font-size:.86rem;line-height:1.65;}
+.definition p,.equation p{margin:0;}
+.definition p+p,.equation p+p{margin-top:.6rem;}
+
+/* ---------- concept cards ---------- */
+.surprise-grid{
+  list-style:none;margin:0;padding:0;
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
+}
+.surprise-grid>li{
+  padding:1.2rem 1.25rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.trap-grid>li{border-left:3px solid var(--teal);}
+.english-term{
+  display:inline-block;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--leaf);
+  background:var(--tint);padding:.2rem .5rem;border-radius:5px;margin-bottom:.6rem;
+}
+.surprise-grid h3{font-size:1.1rem;line-height:1.35;margin:0 0 .7rem;font-weight:700;}
+.surprise-grid p{font-size:.96rem;}
+.opportunity{
+  margin-top:.9rem;padding:.7rem .85rem;border-radius:10px;
+  background:var(--tint);font-size:.9rem;color:var(--ink);
+}
+.opportunity b{font-family:var(--sans);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);display:block;margin-bottom:.2rem;}
+.mechanics{margin-top:.9rem;display:grid;gap:.7rem;}
+.info-block{padding:.75rem .85rem;border-radius:10px;border:1px dashed var(--line);}
+.info-block h4{
+  margin:0 0 .35rem;font-family:var(--sans);font-size:.72rem;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+}
+.info-block p{margin:0;font-size:.9rem;color:var(--muted);}
+.result{margin-top:.6rem;font-size:.9rem;color:var(--muted);}
+
+/* ---------- bridging aside ---------- */
+.signal{
+  margin-top:1.75rem;padding:1.1rem 1.25rem;
+  border-radius:var(--radius);background:var(--tint);
+  border-left:3px solid var(--amber);
+}
+.signal p{margin:0 0 .6rem;font-size:.98rem;}
+.signal p:last-child{margin-bottom:0;}
+.surprise-connection{font-style:normal;}
+
+/* ---------- misconceptions ---------- */
+.trap-comparison{margin-top:2rem;}
+.comparison-grid{
+  display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+  margin-top:1.1rem;
+}
+.comparison-card{
+  padding:1.1rem 1.15rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  border-top:3px solid var(--amber);box-shadow:var(--shadow);
+}
+.comparison-card h3{font-size:1rem;margin:0 0 .6rem;line-height:1.4;}
+.comparison-card p{font-size:.94rem;margin:0 0 .6rem;}
+.comparison-card p:last-child{margin-bottom:0;}
+.comparison-card .myth{color:var(--amber);font-weight:700;}
+.comparison-card .truth{color:var(--teal);font-weight:700;}
+
+/* ---------- diagnostic ---------- */
+.diagnostic{
+  padding:1.5rem 1.6rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+}
+.diagnostic-intro{max-width:42em;color:var(--muted);}
+.question-list{list-style:none;counter-reset:q;margin:1.1rem 0 0;padding:0;}
+.question-list>li{
+  counter-increment:q;position:relative;
+  padding:.65rem 0 .65rem 2.6rem;border-top:1px solid var(--line);
+}
+.question-list>li::before{
+  content:counter(q,decimal-leading-zero);
+  position:absolute;left:0;top:.7rem;
+  font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--teal);
+}
+.question-list>li>p{margin:0;font-size:.98rem;}
+.question-list>li>p+p{margin-top:.4rem;}
+
+/* ---------- closing ---------- */
+.closing{padding:3rem 0;}
+.closing blockquote{
+  margin:0;font-size:clamp(1.15rem,2.4vw,1.55rem);
+  line-height:1.5;font-weight:600;max-width:34em;
+}
+.closing-accent{color:var(--teal);}
+
+/* ---------- chapter nav ---------- */
+.chapter-nav{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem;
+  display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line);
+}
+.nav-cell{
+  display:block;text-decoration:none;color:inherit;
+  padding:1rem 1.1rem;border-radius:var(--radius);
+  background:var(--surface);border:1px solid var(--line);
+  transition:transform .15s ease,border-color .15s ease;
+}
+a.nav-cell:hover{transform:translateY(-2px);border-color:var(--teal);}
+a.nav-cell:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.nav-cell.disabled{opacity:.55;background:var(--tint);}
+.nav-next{text-align:right;}
+.nav-label{
+  display:block;font-family:var(--sans);font-size:.66rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:.3rem;
+}
+.nav-title{display:block;font-size:.98rem;line-height:1.4;}
+
+/* ---------- footer ---------- */
+footer{
+  max-width:var(--maxw);margin:0 auto;padding:2rem 1.5rem 3.5rem;
+  display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start;
+  border-top:1px solid var(--line);
+  font-family:var(--sans);font-size:.84rem;color:var(--muted);line-height:1.65;
+}
+.footer-main{min-width:0;}
+.footer-main p{margin:0 0 .75rem;max-width:60em;}
+.ref-label{
+  font-size:.68rem;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--teal);margin-top:1.25rem;
+}
+.ref-list{margin:.5rem 0 1.25rem;padding-left:1.35rem;font-size:.82rem;}
+.ref-list li{margin-bottom:.4rem;}
+.ref-list li:target{background:var(--tint);border-radius:5px;}
+.cite{font-family:var(--mono);font-size:.68em;vertical-align:super;line-height:0;margin-left:.12em;}
+.cite a{text-decoration:none;padding:0 .12em;}
+.series-links a{margin-right:.5rem;}
+.series-links .soon{margin-right:.5rem;color:var(--muted);opacity:.55;}
+.edition{
+  font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:.4rem .8rem;white-space:nowrap;
+}
+
+/* SECTION-RAIL:START
+   Fixed left-edge scroll-spy. Built at runtime from THIS page's own
+   section[id] + aria-labelledby headings — there is NO per-page markup.
+   Never strip this block or its bottom-<script> IIFE. */
+.section-rail{
+  position:fixed;left:0;top:50%;transform:translateY(-50%);
+  z-index:35;padding:.6rem .5rem;
+  display:flex;align-items:center;
+}
+.section-rail__list{
+  list-style:none;margin:0;padding:.55rem .6rem;
+  display:flex;flex-direction:column;gap:.55rem;
+  background:transparent;border-radius:0 var(--radius) var(--radius) 0;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,padding .18s ease;
+}
+.section-rail:hover .section-rail__list,
+.section-rail:focus-within .section-rail__list{
+  background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);
+}
+.section-rail__list a{
+  display:flex;align-items:center;gap:.55rem;
+  text-decoration:none;color:var(--muted);
+  font-family:var(--sans);font-size:.74rem;line-height:1.2;
+}
+.section-rail__list a::before{
+  content:"";flex:0 0 auto;width:18px;height:2px;border-radius:2px;
+  background:var(--line);transition:width .18s ease,background .18s ease;
+}
+.section-rail__list .rail-text{
+  max-width:0;overflow:hidden;white-space:nowrap;opacity:0;
+  transition:max-width .18s ease,opacity .18s ease;
+}
+.section-rail:hover .rail-text,
+.section-rail:focus-within .rail-text{max-width:15rem;opacity:1;}
+.section-rail__list a:hover,
+.section-rail__list a:focus-visible{color:var(--ink);}
+.section-rail__list a:hover::before{background:var(--teal);}
+.section-rail__list li.is-current a{color:var(--teal);font-weight:700;}
+.section-rail__list li.is-current a::before{width:28px;background:var(--teal);}
+@media (max-width:1180px){.section-rail{display:none;}}
+/* SECTION-RAIL:END */
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:1.75rem;padding-top:2.5rem;}
+  .hero::after{position:static;display:block;margin-bottom:.75rem;}
+  .chapter-nav{grid-template-columns:1fr;}
+  .nav-next{text-align:left;}
+  footer{grid-template-columns:1fr;}
+}
+@media (max-width:460px){
+  body{font-size:16px;line-height:1.68;}
+  main{padding:0 1rem 2.5rem;}
+  .topbar{padding:.6rem 1rem;gap:.55rem .75rem;}
+  .book-label{font-size:.66rem;margin-right:0;flex:1 0 100%;}
+  .switch button{padding:.3rem .55rem;font-size:.68rem;}
+  .section{padding:2.25rem 0;}
+  .surprise-grid{grid-template-columns:1fr;}
+  .surprise-grid>li,.comparison-card,.diagnostic{padding:1rem;}
+  .diagnostic{padding:1.1rem;}
+  .chapter-nav,footer{padding-left:1rem;padding-right:1rem;}
+  .system-map{padding:1rem;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto;}
+  *{transition:none!important;}
+}
+
+/* ---------- whole-book mind map banner ---------- */
+.mindmap-banner{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:clamp(1rem,3vw,2rem);align-items:center;
+  margin:3rem 0 0;padding:1.35rem clamp(1.15rem,3vw,2rem);
+  border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);
+  color:var(--ink);text-decoration:none;
+  transition:border-color .15s,transform .15s;
+}
+a.mindmap-banner:hover{border-color:var(--teal);transform:translateY(-2px);}
+a.mindmap-banner:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.mindmap-banner.soon{opacity:.5;cursor:default;}
+.mindmap-icon{font-size:1.9rem;line-height:1;}
+.mindmap-banner h3{margin:0 0 .3rem;font-size:1.05rem;}
+.mindmap-banner p{margin:0;max-width:48rem;font-size:.88rem;color:var(--muted);}
+.mindmap-banner .result{margin-top:0;color:var(--teal);font-weight:600;white-space:nowrap;}
+.mindmap-banner.soon .result{color:var(--muted);}
+@media (max-width:860px){
+  .mindmap-banner{grid-template-columns:auto minmax(0,1fr);}
+  .mindmap-banner .result{grid-column:2;white-space:normal;}
+}
+@media (max-width:460px){
+  .mindmap-banner{margin-left:0;margin-right:0;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="book-label">
+    OSTEP
+    <span>Chương 10 · Multiprocessor Scheduling (Advanced)</span>
+  </div>
+
+  <div class="switch" role="group" aria-label="Mức độ đọc / Reading level">
+    <button type="button" data-mode-btn="easy" aria-pressed="false">Dễ hiểu</button>
+    <button type="button" data-mode-btn="standard" aria-pressed="true">Chuẩn</button>
+    <button type="button" data-mode-btn="deep" aria-pressed="false">Đầy đủ</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Ngôn ngữ / Language">
+    <button type="button" data-lang-btn="vi" aria-pressed="true">VI</button>
+    <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+  </div>
+
+  <div class="switch" role="group" aria-label="Giao diện / Theme">
+    <button type="button" data-theme-btn aria-pressed="false">☾ / ☀</button>
+  </div>
+</header>
+
+<main>
+<!-- ========================= HERO ========================= -->
+<section class="hero" id="khai-mo" aria-labelledby="khai-mo-title">
+  <div>
+    <p class="eyebrow">
+      <span class="vi-only">Chương 10 · Lập lịch đa bộ xử lý (nâng cao)</span>
+      <span class="en-only" lang="en">Chapter 10 · Multiprocessor Scheduling (Advanced)</span>
+    </p>
+
+    <h1 id="khai-mo-title">
+      <span class="standard-copy">Nhiều CPU, bài toán mới: cache, khoá và cân bằng tải</span>
+      <span class="easy-only">Khi máy có nhiều "bộ não", chia việc cho đều không hề dễ</span>
+      <span class="en-only" lang="en">Many CPUs, a new problem: caches, locks, and load balance</span>
+    </h1>
+
+    <p class="standard-copy">Các chương lập lịch trước chỉ có một CPU. Chương này hỏi: khi có nhiều CPU thì sao? Hai tác giả nhắc rằng bộ xử lý đa nhân (<span lang="en">multicore</span>) nay có mặt cả trong máy để bàn, laptop lẫn điện thoại, vì làm một CPU đơn lẻ nhanh hơn nữa mà không tốn quá nhiều điện đã trở nên rất khó.<span class="cite"><a href="#ref-1">1</a></span> Nhưng thêm CPU không tự làm một chương trình bình thường chạy nhanh hơn, và với hệ điều hành, nó đẻ ra một bài toán mới: <b>lập lịch đa bộ xử lý</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Thử nghĩ tới một quán ăn ngày trước chỉ có một đầu bếp, giờ có bốn. Nghe thì sướng, nhưng ai nấu món nào? Mỗi người có quầy gia vị riêng ngay tầm tay; đổi người nấu giữa chừng thì người mới phải đi tìm lại gia vị. Lại còn chuyện một người bận tối mặt trong khi người khác đứng chơi. <b>Nhớ nhé: nhiều CPU chỉ có ích khi hệ điều hành biết chia việc khéo.</b></p>
+    <p class="en-only" lang="en">The earlier scheduling chapters assumed one CPU. This one asks what changes when there are many. The authors note that multicore processors now appear in desktops, laptops, and even phones, because making a single CPU much faster without using far too much power has become very hard.<span class="cite"><a href="#ref-1">1</a></span> Yet adding CPUs does not by itself make an ordinary program faster, and for the OS it raises a new problem: <b>multiprocessor scheduling</b>.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="deep-only deep-bilingual"><span class="vi-only">Sách gắn nhãn "nâng cao" cho chương này và giải thích trong một mục bên lề: nó nằm ở phần ảo hoá CPU về mặt logic, nhưng chỉ thật sự dễ hiểu sau khi đã đọc phần thứ hai về đồng thời (khoá, luồng). Vì vậy các tác giả khuyên có thể đọc nó lệch thứ tự, sau phần đồng thời.<span class="cite"><a href="#ref-1">1</a></span> Nếu bạn chưa quen với khoá, cứ đọc lướt mục 01 và quay lại sau.</span><span class="en-only" lang="en">The book labels this chapter "advanced" and explains in an aside: logically it belongs to CPU virtualization, but it only truly makes sense after the second piece on concurrency (locks, threads). So the authors recommend covering it out of order, after that piece.<span class="cite"><a href="#ref-1">1</a></span> If locks are still new to you, skim section 01 and come back later.</span></p>
+
+    <div class="thesis">
+      <p class="standard-copy"><b>Luận đề của chương:</b> lập lịch trên nhiều CPU phải cân ba lực kéo mà một CPU không có: <b>khả năng mở rộng</b> (khoá dùng chung chậm dần khi số CPU tăng), <b>ái lực cache</b> (để tiến trình ở lại CPU đã "làm ấm" cache cho nó) và <b>cân bằng tải</b>. Một hàng đợi chung (SQMS) cân tải dễ nhưng kém mở rộng và phá ái lực; nhiều hàng đợi (MQMS) thì ngược lại, nên phải di trú công việc, chẳng hạn bằng <span lang="en">work stealing</span>.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Ý chính:</b> có hai cách chia việc cho nhiều đầu bếp. Một: chung một tờ danh sách món, ai rảnh thì lấy món kế tiếp, công bằng nhưng hay chen nhau và đổi bếp liên tục. Hai: mỗi người một danh sách riêng, nhanh gọn nhưng dễ có người quá tải, người ngồi không, nên thỉnh thoảng phải chuyển bớt món sang. <b>Nhớ nhé: không cách nào hoàn hảo, chỉ có đánh đổi.</b></p>
+      <p class="en-only" lang="en"><b>The chapter's thesis:</b> scheduling across many CPUs must balance three forces a single CPU never faced: <b>scalability</b> (a shared lock gets slower as CPUs are added), <b>cache affinity</b> (keep a process on the CPU whose cache it has warmed), and <b>load balance</b>. A single shared queue (SQMS) balances load easily but scales poorly and breaks affinity; multiple queues (MQMS) are the reverse, so jobs must be migrated, for example by work stealing.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+  </div>
+
+  <div class="system-map" role="img" aria-label="Sơ đồ: bộ lập lịch đa bộ xử lý ở giữa, cân ba lực: khả năng mở rộng, ái lực cache và cân bằng tải. Diagram: the multiprocessor scheduler in the centre, balancing three forces: scalability, cache affinity, and load balance.">
+    <div class="core">
+      <b>multiprocessor scheduler</b>
+      <small class="standard-copy">Chọn việc nào chạy trên CPU nào, và khi nào chuyển nó đi</small>
+      <small class="easy-only">Người chia món cho nhiều đầu bếp</small>
+      <small class="en-only" lang="en">Decides which job runs on which CPU, and when to move it</small>
+    </div>
+
+    <div class="node">
+      <b>scalability · mở rộng</b>
+      <small class="standard-copy">Khoá trên hàng đợi chung càng tắc khi càng nhiều CPU</small>
+      <small class="easy-only">Đông người chen một tờ danh sách thì chậm</small>
+      <small class="en-only" lang="en">A lock on a shared queue chokes as CPUs multiply</small>
+    </div>
+
+    <div class="node">
+      <b>cache affinity · ái lực</b>
+      <small class="standard-copy">Chạy lại trên CPU cũ thì cache còn "ấm", nhanh hơn</small>
+      <small class="easy-only">Ở lại bếp quen thì gia vị đã sẵn tay</small>
+      <small class="en-only" lang="en">Rerun on the same CPU while its cache is still warm</small>
+    </div>
+
+    <div class="node">
+      <b>load balance · cân tải</b>
+      <small class="standard-copy">Không để CPU này quá tải trong khi CPU kia ngồi không</small>
+      <small class="easy-only">Không ai bận tối mặt khi người khác rảnh</small>
+      <small class="en-only" lang="en">No CPU overloaded while another sits idle</small>
+    </div>
+  </div>
+</section>
+
+<!-- ========================= PATH ========================= -->
+<nav class="chapter-path" aria-label="Lộ trình chương / Chapter path">
+  <a href="#phan-cung-da-cpu">
+    <span>01</span>
+    <b class="standard-copy">Nền phần cứng: cache, nhất quán cache, đồng bộ hoá, ái lực</b>
+    <b class="easy-only">Mỗi CPU có một "quầy gia vị" riêng</b>
+    <b class="en-only" lang="en">Hardware background: caches, coherence, synchronization, affinity</b>
+  </a>
+  <a href="#mot-hang-doi">
+    <span>02</span>
+    <b class="standard-copy">Lập lịch một hàng đợi (SQMS): đơn giản nhưng khó mở rộng</b>
+    <b class="easy-only">Chung một tờ danh sách món</b>
+    <b class="en-only" lang="en">Single-queue scheduling (SQMS): simple but hard to scale</b>
+  </a>
+  <a href="#nhieu-hang-doi">
+    <span>03</span>
+    <b class="standard-copy">Nhiều hàng đợi (MQMS): mất cân bằng tải, di trú và work stealing</b>
+    <b class="easy-only">Mỗi người một danh sách, rồi chia lại cho đều</b>
+    <b class="en-only" lang="en">Multi-queue scheduling (MQMS): load imbalance, migration, work stealing</b>
+  </a>
+  <a href="#tu-chan-doan">
+    <span>04</span>
+    <b class="standard-copy">Tự kiểm: năm câu hỏi</b>
+    <b class="easy-only">Kiểm tra nhanh</b>
+    <b class="en-only" lang="en">Self-check: five questions</b>
+  </a>
+</nav>
+
+<!-- ===================== SECTION 1 ===================== -->
+<section class="section" id="phan-cung-da-cpu" aria-labelledby="phan-cung-da-cpu-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 01</span>
+      <span class="en-only" lang="en">Concept cluster 01</span>
+    </p>
+    <h2 id="phan-cung-da-cpu-title">
+      <span class="standard-copy">Nền phần cứng: điều khác biệt cốt lõi nằm ở cache</span>
+      <span class="easy-only">Mỗi CPU có một quầy gia vị riêng, và đó là gốc của mọi rắc rối</span>
+      <span class="en-only" lang="en">Hardware background: the core difference lies in the caches</span>
+    </h2>
+    <p class="standard-copy">Sách đặt câu hỏi trung tâm (<span lang="en">the crux</span>): hệ điều hành nên lập lịch công việc trên nhiều CPU thế nào, có vấn đề mới gì, và các kỹ thuật cũ còn dùng được không?<span class="cite"><a href="#ref-1">1</a></span> Để trả lời, trước hết phải hiểu một khác biệt nền tảng giữa phần cứng một CPU và nhiều CPU: cách dùng cache, và cách dữ liệu được chia sẻ giữa các bộ xử lý. Sách chỉ phác ở mức cao và chỉ sang các môn kiến trúc máy tính để học chi tiết.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Trước khi bàn chuyện chia việc, cần biết mỗi đầu bếp có một quầy gia vị nhỏ ngay cạnh tay (cache), còn kho chung (bộ nhớ chính) thì to nhưng ở xa. Lấy từ quầy thì nhanh, chạy ra kho thì chậm. Khi có nhiều quầy, chuyện "quầy nào đang giữ bản mới nhất" bắt đầu rắc rối. <b>Nhớ nhé: mọi khó khăn của chương này bắt nguồn từ những quầy gia vị riêng ấy.</b></p>
+    <p class="en-only" lang="en">The book poses its crux: how should the OS schedule jobs on multiple CPUs, what new problems arise, and do the old techniques still work?<span class="cite"><a href="#ref-1">1</a></span> To answer, one must first grasp a fundamental difference between single-CPU and multi-CPU hardware: the use of caches, and exactly how data is shared across processors. The book sketches this at a high level and points to computer-architecture courses for the details.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Cache</b> là bộ nhớ nhỏ, nhanh, giữ bản sao của dữ liệu hay dùng trong bộ nhớ chính lớn và chậm hơn. Nó dựa trên <b>tính cục bộ</b>: cục bộ thời gian (dữ liệu vừa dùng sẽ sớm được dùng lại, như biến trong vòng lặp) và cục bộ không gian (dùng địa chỉ <i>x</i> thì hay dùng cả các địa chỉ gần <i>x</i>, như khi duyệt một mảng).<span class="cite"><a href="#ref-1">1</a></span> <b>Nhất quán cache</b> (<span lang="en">cache coherence</span>) là bài toán giữ cho mọi CPU cùng thấy một bộ nhớ chung đúng đắn khi mỗi CPU có cache riêng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Cache là quầy gia vị cạnh bếp: món nào hay dùng thì để sẵn ở đó. Nhất quán cache là luật để khi một đầu bếp đổi công thức nước sốt, các đầu bếp khác không tiếp tục dùng công thức cũ. <b>Nhớ nhé: cache giúp nhanh, nhưng nhiều cache thì phải giữ cho chúng khớp nhau.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> A <b>cache</b> is a small, fast memory holding copies of popular data from the larger, slower main memory. It relies on <b>locality</b>: temporal (data just used will likely be used again soon, as with loop variables) and spatial (touching address <i>x</i> makes nearby addresses likely too, as when streaming through an array).<span class="cite"><a href="#ref-1">1</a></span> <b>Cache coherence</b> is the problem of keeping every CPU's view of the single shared memory correct when each CPU has its own cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">CPU 1 đọc A = D → cache 1<br>CPU 1 ghi A = D′ (chỉ trong cache)<br>&nbsp;&nbsp;&nbsp;↓ tiến trình bị chuyển sang CPU 2<br>CPU 2 đọc A → bộ nhớ chính → <b>D cũ</b><br>&nbsp;&nbsp;&nbsp;⇒ cần <b>nhất quán cache</b> (phần cứng)<br>&nbsp;&nbsp;&nbsp;⇒ vẫn cần <b>khoá</b> (phần mềm)</p>
+      <p class="easy-only">quầy 1 sửa công thức<br>&nbsp;&nbsp;→ chưa báo kho<br>&nbsp;&nbsp;→ bếp 2 lấy công thức cũ<br>&nbsp;&nbsp;→ "Úi!"</p>
+      <p class="en-only" lang="en">CPU 1 reads A = D → cache 1<br>CPU 1 writes A = D′ (cache only)<br>&nbsp;&nbsp;&nbsp;↓ process moved to CPU 2<br>CPU 2 reads A → main memory → <b>stale D</b><br>&nbsp;&nbsp;&nbsp;⇒ need <b>cache coherence</b> (hardware)<br>&nbsp;&nbsp;&nbsp;⇒ still need <b>locks</b> (software)</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">cache coherence · bus snooping</span>
+      <h3>
+        <span class="standard-copy">Nhất quán cache: phần cứng "nghe lén" trên bus</span>
+        <span class="easy-only">Các quầy gia vị để ý nhau qua hành lang chung</span>
+        <span class="en-only" lang="en">Cache coherence: hardware snooping on the bus</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: một chương trình trên CPU 1 đọc giá trị D ở địa chỉ A, rồi sửa thành D′ nhưng chỉ cập nhật trong cache, vì ghi thẳng xuống bộ nhớ chính thì chậm. Hệ điều hành chuyển chương trình sang CPU 2; nó đọc lại A, cache của CPU 2 không có, nên lấy từ bộ nhớ chính và nhận giá trị cũ D. "Úi!"<span class="cite"><a href="#ref-1">1</a></span> Lời giải cơ bản thuộc về phần cứng: theo dõi các truy cập bộ nhớ để giữ ảo giác một bộ nhớ chung duy nhất. Trên hệ thống dùng bus, một kỹ thuật cũ là <b>bus snooping</b>: mỗi cache quan sát bus nối nó với bộ nhớ, thấy một cập nhật cho dữ liệu mình đang giữ thì <i>vô hiệu hoá</i> hoặc <i>cập nhật</i> bản sao của mình.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Các đầu bếp làm chung một hành lang. Ai sửa công thức thì hô lên, và những người khác nghe thấy sẽ vứt tờ công thức cũ của mình đi (hoặc chép lại bản mới). Việc "nghe ngóng" này do phần cứng tự làm, chương trình không phải lo. <b>Nhớ nhé: phần cứng tự giữ cho các cache khớp nhau.</b></p>
+      <p class="en-only" lang="en">The book's example: a program on CPU 1 reads value D at address A, then changes it to D′ but updates only its cache, since writing through to main memory is slow. The OS moves the program to CPU 2; it re-reads A, CPU 2's cache lacks it, so it fetches from main memory and gets the old value D. "Oops!"<span class="cite"><a href="#ref-1">1</a></span> The basic solution comes from hardware: monitor memory accesses so the view of a single shared memory is preserved. On a bus-based system one old technique is <b>bus snooping</b>: each cache watches the bus connecting it to memory and, on seeing an update to an item it holds, either <i>invalidates</i> or <i>updates</i> its copy.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trong mọi máy đa nhân bạn dùng: hai luồng chạy trên hai nhân khác nhau vẫn thấy cùng một biến toàn cục, nhờ giao thức nhất quán cache âm thầm chạy bên dưới.</span>
+        <span class="easy-only">Hai ứng dụng trên hai nhân CPU vẫn thấy cùng một dữ liệu, không ai cầm bản cũ.</span>
+        <span class="en-only" lang="en">On every multicore machine you use: two threads on two cores still see the same global variable, thanks to a coherence protocol quietly running underneath.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Snooping không phải cách duy nhất</span><span class="en-only" lang="en">Snooping is not the only way</span></h4>
+          <p><span class="vi-only">Sách chủ ý bỏ qua mọi sắc thái và chỉ sang một tài liệu tổng quan chuyên sâu về nhất quán bộ nhớ.<span class="cite"><a href="#ref-1">1</a></span> Tài liệu tham khảo phổ thông cho biết hai họ giao thức chính là <span lang="en">snooping</span> và <span lang="en">directory-based</span>. <span lang="en">Snooping</span> nhanh nếu đủ băng thông, nhưng khó mở rộng vì mọi yêu cầu phải phát tới mọi nút; các hệ lớn hơn thường dùng thư mục (<span lang="en">directory</span>).<span class="cite"><a href="#ref-2">2</a></span> Đây là cùng một chủ đề "mở rộng" sẽ lặp lại ở phần mềm với SQMS.</span><span class="en-only" lang="en">The book deliberately skips the nuance and points to a definitive primer on memory consistency.<span class="cite"><a href="#ref-1">1</a></span> General references describe two main protocol families, snooping and directory-based. Snooping is fast given enough bandwidth but does not scale well because every request is broadcast to every node; larger systems tend to use directories.<span class="cite"><a href="#ref-2">2</a></span> It is the same "scalability" theme that recurs in software with SQMS.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Write-back làm mọi thứ khó hơn</span><span class="en-only" lang="en">Write-back makes it harder</span></h4>
+          <p><span class="vi-only">Sách lưu ý cache kiểu <span lang="en">write-back</span>, tức ghi xuống bộ nhớ chính muộn hơn, làm việc nhất quán phức tạp hơn vì lần ghi chưa hiện ra ở bộ nhớ ngay, nhưng ý tưởng cơ bản vẫn như trên.<span class="cite"><a href="#ref-1">1</a></span> Chính độ trễ đó là thứ tạo ra ví dụ D/D′ ở trên.</span><span class="en-only" lang="en">The book notes that write-back caches, which write to main memory later, complicate coherence because the write is not visible in memory right away, though the basic scheme still applies.<span class="cite"><a href="#ref-1">1</a></span> That very delay is what creates the D/D′ example above.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">synchronization</span>
+      <h3>
+        <span class="standard-copy">Đồng bộ hoá: có nhất quán cache rồi vẫn cần khoá</span>
+        <span class="easy-only">Quầy khớp nhau rồi, nhưng hai người vẫn có thể giành cùng một món</span>
+        <span class="en-only" lang="en">Synchronization: coherence does not remove the need for locks</span>
+      </h3>
+      <p class="standard-copy">Phần cứng đã lo nhất quán, vậy chương trình còn phải lo gì khi truy cập dữ liệu chung? Câu trả lời của sách: vẫn phải lo. Khi cập nhật dữ liệu dùng chung giữa các CPU, nên dùng nguyên thuỷ loại trừ lẫn nhau như khoá.<span class="cite"><a href="#ref-1">1</a></span> Ví dụ của sách là hàm <code>List_Pop()</code> gỡ phần tử đầu của một danh sách liên kết (hình 10.3). Nếu hai luồng trên hai CPU cùng chạy dòng đầu, cả hai cùng lưu một giá trị <code>head</code> vào biến <code>tmp</code> riêng trên <span lang="en">stack</span>, rồi cùng gỡ <i>một</i> phần tử: có thể giải phóng hai lần và trả về cùng một giá trị hai lần.<span class="cite"><a href="#ref-1">1</a></span> Cách sửa là thêm một mutex, gọi <code>lock(&amp;m)</code> ở đầu và <code>unlock(&amp;m)</code> ở cuối hàm.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Hai đầu bếp cùng nhìn tờ đơn, cùng thấy "món đầu tiên là phở", và cùng nấu phở. Kết quả: một đơn bị nấu hai lần. Quầy gia vị có khớp nhau đến đâu cũng không ngăn được chuyện này. Cần một cái "chuông": ai cầm chuông mới được lấy đơn. <b>Nhớ nhé: nhất quán cache không thay được khoá.</b></p>
+      <p class="en-only" lang="en">If hardware handles coherence, what must programs still worry about when touching shared data? The book's answer: plenty. When updating data shared across CPUs, mutual-exclusion primitives such as locks should be used.<span class="cite"><a href="#ref-1">1</a></span> Its example is <code>List_Pop()</code>, which removes the head of a linked list (Figure 10.3). If threads on two CPUs both execute the first line, each stores the same <code>head</code> in its own stack-allocated <code>tmp</code>, and both try to remove the <i>same</i> element: a double free, and the same value possibly returned twice.<span class="cite"><a href="#ref-1">1</a></span> The fix is a mutex, with <code>lock(&amp;m)</code> at the start of the routine and <code>unlock(&amp;m)</code> at the end.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Chính hàng đợi lập lịch của hệ điều hành là một cấu trúc dữ liệu dùng chung. Nếu mọi CPU cùng lấy việc từ một hàng đợi, hàng đợi đó phải có khoá, và mục 02 sẽ cho thấy cái giá của nó.</span>
+        <span class="easy-only">Tờ danh sách món chung của cả bếp cũng cần một cái chuông.</span>
+        <span class="en-only" lang="en">The OS's own scheduling queue is a shared data structure. If every CPU pulls work from one queue, that queue needs a lock, and section 02 shows what that costs.</span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Khoá đúng nhưng chậm</span><span class="en-only" lang="en">Correct, but slow</span></h4>
+          <p><span class="vi-only">Sách cảnh báo ngay: cách dùng khoá này không phải không có vấn đề, nhất là hiệu năng. Khi số CPU tăng, việc truy cập một cấu trúc dữ liệu dùng chung có đồng bộ trở nên khá chậm.<span class="cite"><a href="#ref-1">1</a></span> Cấu trúc không khoá (<span lang="en">lock-free</span>) là một hướng khác, nhưng sách nói chúng phức tạp và chỉ thỉnh thoảng mới được dùng.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book warns at once that this locking approach is not without problems, notably performance: as the number of CPUs grows, access to a synchronized shared structure becomes quite slow.<span class="cite"><a href="#ref-1">1</a></span> Lock-free data structures are an alternative, but the book calls them complex and only occasionally used.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Khác biệt giữa các phiên bản</span><span class="en-only" lang="en">Differences between editions</span></h4>
+          <p><span class="vi-only">Bản v1.00 (trang này theo bản ấy) nói lỗi giải phóng hai lần xảy ra "ở dòng 4", trong khi lệnh <code>free(tmp)</code> trong hình 10.3 nằm ở dòng 10. Bản PDF trực tuyến v1.10 đã sửa thành "Line 10", rút gọn vài chú thích trong mã, và sửa vài chữ ở các mục sau ("advantage of SQMS" thành "advantage over SQMS", "has approached" thành "has emerged").<span class="cite"><a href="#ref-1">1</a></span> Tương tự, v1.00 dẫn nguồn về hiệu năng khoá là [A91] trong thân bài nhưng mục tham khảo lại ghi [A90] (bài của Anderson năm 1990); v1.10 thống nhất thành [A90].<span class="cite"><a href="#ref-1">1</a></span> Không có khác biệt nào làm đổi nội dung kỹ thuật.</span><span class="en-only" lang="en">Version 1.00 (which this page follows) says the double free happens "at line 4", while <code>free(tmp)</code> in Figure 10.3 sits on line 10; the online v1.10 PDF corrects this to "Line 10", trims some code comments, and fixes a few words in later sections ("advantage of SQMS" becomes "advantage over SQMS", "has approached" becomes "has emerged").<span class="cite"><a href="#ref-1">1</a></span> Likewise v1.00 cites lock performance as [A91] in the text while its reference list says [A90] (Anderson's 1990 paper); v1.10 makes both [A90].<span class="cite"><a href="#ref-1">1</a></span> None of these changes the technical content.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">cache affinity</span>
+      <h3>
+        <span class="standard-copy">Ái lực cache: chạy lại ở chỗ cũ thì nhanh hơn</span>
+        <span class="easy-only">Ở lại bếp quen, gia vị đã bày sẵn</span>
+        <span class="en-only" lang="en">Cache affinity: running where you ran before is faster</span>
+      </h3>
+      <p class="standard-copy">Vấn đề cuối cùng sách nêu là <b>ái lực cache</b>. Một tiến trình khi chạy trên một CPU sẽ tích luỹ khá nhiều trạng thái trong cache (và TLB) của CPU đó. Lần sau chạy lại trên chính CPU ấy thì thường nhanh hơn, vì một phần trạng thái vẫn còn. Nếu mỗi lần lại chạy trên một CPU khác, hiệu năng sẽ kém hơn vì phải nạp lại trạng thái; chương trình vẫn chạy <i>đúng</i>, nhờ giao thức nhất quán của phần cứng.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy bộ lập lịch đa bộ xử lý nên tính tới ái lực, ưu tiên giữ tiến trình trên cùng một CPU nếu có thể.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Một đầu bếp đã bày gia vị cho món bún bò ở bếp số 2. Nếu lần sau vẫn cho anh ấy nấu ở bếp số 2, mọi thứ đã sẵn tay. Nếu bắt sang bếp số 3, anh ấy vẫn nấu được, chỉ là phải bày lại từ đầu, mất thời gian. <b>Nhớ nhé: chuyển CPU không làm sai, chỉ làm chậm.</b></p>
+      <p class="en-only" lang="en">The last issue the book raises is <b>cache affinity</b>. A process running on a CPU builds up a fair amount of state in that CPU's caches (and TLBs). The next time it runs, running on the same CPU is often faster, because some of that state is still there. Running on a different CPU each time hurts performance, since state must be reloaded; the program still runs <i>correctly</i>, thanks to the hardware's coherence protocols.<span class="cite"><a href="#ref-1">1</a></span> So a multiprocessor scheduler should consider affinity, preferring to keep a process on the same CPU when possible.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Trên Linux, lời gọi <code>sched_setaffinity()</code> cho phép giới hạn một luồng chỉ chạy trên một tập CPU. Trang hướng dẫn ghi rằng ghim một luồng vào một CPU tránh được cái giá hiệu năng do vô hiệu hoá cache khi luồng rời CPU này sang CPU khác.<span class="cite"><a href="#ref-3">3</a></span></span>
+        <span class="easy-only">Có những lệnh cho phép bạn "ghim" một chương trình vào một nhân CPU cố định.</span>
+        <span class="en-only" lang="en">On Linux, <code>sched_setaffinity()</code> restricts a thread to a set of CPUs. Its manual page notes that pinning a thread to a single CPU avoids the performance cost of cache invalidation when a thread stops running on one CPU and resumes on another.<span class="cite"><a href="#ref-3">3</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Ba ý nền đã đủ: nhất quán cache do phần cứng lo, khoá vẫn cần nhưng chậm dần khi nhiều CPU, và ái lực cache khiến việc giữ tiến trình đứng yên trở nên đáng giá. Bây giờ ta dựng bộ lập lịch, bắt đầu từ cách đơn giản nhất.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Đã biết: quầy gia vị tự khớp nhau, tờ đơn chung cần chuông, và đầu bếp nên ở lại bếp quen. Giờ đến lúc chia việc thật. <b>Nhớ nhé: cách đầu tiên là dùng chung một tờ danh sách.</b></p>
+    <p class="en-only" lang="en">The background is in place: hardware handles coherence, locks are still needed but slow down as CPUs grow, and cache affinity makes keeping a process put worthwhile. Now we build the scheduler, starting with the simplest approach.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 2 ===================== -->
+<section class="section" id="mot-hang-doi" aria-labelledby="mot-hang-doi-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 02</span>
+      <span class="en-only" lang="en">Concept cluster 02</span>
+    </p>
+    <h2 id="mot-hang-doi-title">
+      <span class="standard-copy">Lập lịch một hàng đợi (SQMS): tái dùng bộ lập lịch cũ, trả giá bằng khoá và ái lực</span>
+      <span class="easy-only">Chung một tờ danh sách: dễ làm, nhưng chen nhau và đổi bếp liên tục</span>
+      <span class="en-only" lang="en">Single-queue scheduling (SQMS): reuse the old scheduler, pay in locks and affinity</span>
+    </h2>
+    <p class="standard-copy">Cách cơ bản nhất là tái dùng khung lập lịch một CPU: đặt mọi công việc vào <b>một hàng đợi duy nhất</b>. Sách gọi đây là <b>single-queue multiprocessor scheduling</b>, viết tắt SQMS. Ưu điểm là đơn giản: lấy một chính sách sẵn có vốn chọn "việc tốt nhất" và cho nó chọn "hai việc tốt nhất" nếu có hai CPU.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Cả bếp dùng chung một tờ danh sách món dán trên tường. Đầu bếp nào rảnh thì lấy món kế tiếp. Không cần nghĩ nhiều, và chẳng ai phải ngồi không khi còn món. <b>Nhớ nhé: SQMS là một hàng đợi cho tất cả CPU.</b></p>
+    <p class="en-only" lang="en">The most basic approach reuses the single-processor framework: put all jobs in <b>one queue</b>. The book calls this <b>single-queue multiprocessor scheduling</b>, or SQMS. Its advantage is simplicity: take an existing policy that picks the best job to run and let it pick the best two jobs when there are two CPUs.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>SQMS</b>: mọi công việc cần lập lịch nằm trong một hàng đợi dùng chung; mỗi CPU, khi cần việc, lấy việc kế tiếp từ hàng đợi toàn cục ấy. Vì hàng đợi dùng chung, mã lập lịch phải có khoá để bảo đảm kết quả đúng.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Một tờ danh sách, nhiều đầu bếp, và một cái chuông để không ai giành cùng một món. <b>Nhớ nhé: một hàng đợi chung thì luôn cần khoá.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>SQMS</b>: all jobs that need scheduling sit in one shared queue; each CPU, when it needs work, takes the next job from that global queue. Because the queue is shared, the scheduler code must use locking to guarantee a correct outcome.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Hàng đợi: A B C D E · 4 CPU<br>CPU 0: A E D C B …<br>CPU 1: B A E D C …<br>CPU 2: C B A E D …<br>CPU 3: D C B A E …<br>&nbsp;&nbsp;⇒ mọi việc "nhảy" khắp các CPU<br>&nbsp;&nbsp;⇒ ái lực cache bị phá</p>
+      <p class="easy-only">5 món, 4 đầu bếp<br>&nbsp;&nbsp;→ món nào cũng đi vòng<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;qua đủ 4 bếp<br>&nbsp;&nbsp;→ lần nào cũng bày lại gia vị</p>
+      <p class="en-only" lang="en">Queue: A B C D E · 4 CPUs<br>CPU 0: A E D C B …<br>CPU 1: B A E D C …<br>CPU 2: C B A E D …<br>CPU 3: D C B A E …<br>&nbsp;&nbsp;⇒ every job bounces across CPUs<br>&nbsp;&nbsp;⇒ cache affinity destroyed</p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">scalability</span>
+      <h3>
+        <span class="standard-copy">Thiếu khả năng mở rộng: càng nhiều CPU, càng tắc ở khoá</span>
+        <span class="easy-only">Càng đông đầu bếp, càng xếp hàng chờ cái chuông</span>
+        <span class="en-only" lang="en">Poor scalability: more CPUs, more time stuck on the lock</span>
+      </h3>
+      <p class="standard-copy">Nhược điểm đầu tiên của SQMS là thiếu khả năng mở rộng. Để chạy đúng trên nhiều CPU, người viết phải chèn khoá vào mã lập lịch. Nhưng khoá có thể làm giảm hiệu năng đáng kể khi số CPU tăng: tranh chấp trên một khoá duy nhất càng nhiều, hệ thống càng tốn thời gian cho chi phí khoá và càng ít thời gian làm việc thật.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Với hai đầu bếp, chờ chuông vài giây chẳng sao. Với hai mươi đầu bếp, ai cũng đứng xếp hàng chờ chuông, thời gian nấu thật thì ít đi. <b>Nhớ nhé: một cái khoá chung trở thành nút cổ chai khi CPU đông.</b></p>
+      <p class="en-only" lang="en">SQMS's first shortcoming is a lack of scalability. To work correctly on many CPUs, developers insert locking into the scheduler code. But locks can greatly reduce performance as the number of CPUs grows: the more contention on a single lock, the more time the system spends in lock overhead and the less it spends on real work.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách dẫn bài báo kinh điển của Anderson về việc các kiểu khoá quay (<span lang="en">spin lock</span>) có và không mở rộng được ra sao, cùng một nghiên cứu năm 2010 về khó khăn khi mở rộng Linux lên nhiều nhân.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một máy chủ rất nhiều nhân có thể chạy chậm hơn mong đợi chỉ vì các nhân cứ chờ nhau.</span>
+        <span class="en-only" lang="en">The book cites Anderson's classic paper on how spin-lock alternatives do and don't scale, and a 2010 study of the difficulties of scaling Linux to many cores.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Sách chưa đưa con số</span><span class="en-only" lang="en">The book gives no number</span></h4>
+          <p><span class="vi-only">Đáng chú ý là sách tự thừa nhận trong ngoặc rằng "sẽ hay nếu một ngày nào đó đưa vào đây một phép đo thật". Cả v1.00 lẫn bản trực tuyến v1.10 đều giữ câu này.<span class="cite"><a href="#ref-1">1</a></span> Vì vậy trang này cũng không đưa ra con số nào về mức chậm đi; luận điểm là định tính.</span><span class="en-only" lang="en">Notably, the book admits in a parenthesis that "it would be great to include a real measurement of this in here someday"; both v1.00 and the online v1.10 keep that line.<span class="cite"><a href="#ref-1">1</a></span> So this page gives no figure for the slowdown either; the argument is qualitative.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Cùng một chủ đề, hai tầng</span><span class="en-only" lang="en">One theme, two layers</span></h4>
+          <p><span class="vi-only">Ở tầng phần cứng, <span lang="en">snooping</span> khó mở rộng vì phải phát mọi yêu cầu cho mọi nút.<span class="cite"><a href="#ref-2">2</a></span> Ở tầng hệ điều hành, SQMS khó mở rộng vì mọi CPU phải qua một khoá.<span class="cite"><a href="#ref-1">1</a></span> Cách đọc của trang này: điểm chung là "một tài nguyên trung tâm mà ai cũng phải chạm vào", và lời giải ở cả hai tầng đều là phân tán nó ra.</span><span class="en-only" lang="en">In hardware, snooping scales poorly because every request is broadcast to every node.<span class="cite"><a href="#ref-2">2</a></span> In the OS, SQMS scales poorly because every CPU goes through one lock.<span class="cite"><a href="#ref-1">1</a></span> This page's reading: the common thread is "one central resource everyone must touch", and the answer at both layers is to distribute it.</span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">affinity in SQMS</span>
+      <h3>
+        <span class="standard-copy">Phá ái lực: năm việc, bốn CPU, việc nào cũng đi vòng</span>
+        <span class="easy-only">Món nào cũng phải đi qua đủ bốn bếp</span>
+        <span class="en-only" lang="en">Broken affinity: five jobs, four CPUs, every job wanders</span>
+      </h3>
+      <p class="standard-copy">Nhược điểm thứ hai là ái lực cache. Ví dụ của sách: năm việc A, B, C, D, E và bốn bộ xử lý. Mỗi việc chạy một lát thời gian rồi CPU lấy việc kế tiếp từ hàng đợi chung, nên mỗi việc cứ "nảy" từ CPU này sang CPU khác: đúng điều ngược lại với ái lực cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Năm món, bốn đầu bếp, ai rảnh lấy món kế tiếp. Kết quả là món phở lần này ở bếp 1, lần sau ở bếp 2, lần sau nữa ở bếp 3. Mỗi lần đổi bếp lại phải bày gia vị từ đầu. <b>Nhớ nhé: hàng đợi chung làm việc chạy lang thang giữa các CPU.</b></p>
+      <p class="en-only" lang="en">The second shortcoming is cache affinity. The book's example: five jobs A, B, C, D, E and four processors. Each job runs for a time slice, then a CPU takes the next job from the shared queue, so each job bounces from CPU to CPU: exactly the opposite of what cache affinity wants.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Bảng lịch trong sách cho thấy CPU 0 lần lượt chạy A, E, D, C, B rồi lặp lại; mỗi CPU khác cũng chạy đủ năm việc theo một thứ tự lệch đi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nhìn bảng lịch: mỗi hàng (mỗi CPU) đều có đủ năm chữ cái.</span>
+        <span class="en-only" lang="en">The book's schedule shows CPU 0 running A, E, D, C, B and repeating; every other CPU also runs all five jobs in a shifted order.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">affinity mechanism</span>
+      <h3>
+        <span class="standard-copy">Vá ái lực: giữ phần lớn đứng yên, chỉ cho một việc di chuyển</span>
+        <span class="easy-only">Bốn người ở yên, chỉ một món đi vòng</span>
+        <span class="en-only" lang="en">Patching affinity: keep most jobs still, migrate only one</span>
+      </h3>
+      <p class="standard-copy">Để khắc phục, phần lớn bộ lập lịch SQMS thêm một cơ chế ái lực: giữ ái lực cho một số việc, còn di chuyển những việc khác để cân tải. Trong lịch thứ hai của sách, A đến D đứng yên trên CPU 0 đến 3, chỉ E di chuyển từ CPU này sang CPU khác. Lần sau có thể chọn một việc khác để di chuyển, đạt được một kiểu "công bằng ái lực". Nhưng sách nói hiện thực một cơ chế như vậy có thể phức tạp.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Mỗi đầu bếp giữ một món quen ở bếp mình. Món thứ năm thì được chuyền lần lượt qua các bếp để không ai phải chờ. Lần sau có thể đổi món được chuyền để công bằng. <b>Nhớ nhé: ái lực cho số đông, di chuyển cho số ít.</b></p>
+      <p class="en-only" lang="en">To cope, most SQMS schedulers add an affinity mechanism: preserve affinity for some jobs and move others to balance load. In the book's second schedule, A through D stay put on CPUs 0 through 3 and only E migrates from CPU to CPU. Next time a different job could be migrated, achieving a kind of affinity fairness. But the book says implementing such a scheme can be complex.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">BFS, một bộ lập lịch Linux mà sách nhắc tới ở cuối chương, dùng một hàng đợi toàn cục duy nhất. Tác giả của nó viết rằng nhờ vậy nó có thể tìm CPU phù hợp nhất ở bất cứ đâu trong hệ thống cho một tác vụ thời gian thực.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+        <span class="easy-only">Có những bộ lập lịch thật vẫn chọn cách "một tờ danh sách chung".</span>
+        <span class="en-only" lang="en">BFS, a Linux scheduler the book mentions at the end of the chapter, uses one global run queue; its author writes that this lets it find the most suitable CPU anywhere in the system for a real-time task.<span class="cite"><a href="#ref-1">1</a></span><span class="cite"><a href="#ref-6">6</a></span></span>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tổng kết SQMS: dễ hiện thực khi đã có bộ lập lịch một CPU (vốn chỉ có một hàng đợi), nhưng không mở rộng tốt vì chi phí đồng bộ và không dễ giữ ái lực cache.<span class="cite"><a href="#ref-1">1</a></span> Hai nhược điểm ấy chính là lý do để thử điều ngược lại: mỗi CPU một hàng đợi.</p>
+    <p class="easy-only">Tờ danh sách chung thì dễ, nhưng chen chúc và làm đầu bếp đổi bếp liên tục. Thử cho mỗi người một tờ riêng xem sao. <b>Nhớ nhé: nhược điểm của SQMS là lý do sinh ra MQMS.</b></p>
+    <p class="en-only" lang="en">The book's verdict on SQMS: straightforward to build from an existing single-CPU scheduler (which by definition has one queue), but it does not scale well because of synchronization overhead, and it does not readily preserve cache affinity.<span class="cite"><a href="#ref-1">1</a></span> Those two weaknesses are the reason to try the opposite: one queue per CPU.</p>
+  </aside>
+</section>
+
+<!-- ===================== SECTION 3 ===================== -->
+<section class="section" id="nhieu-hang-doi" aria-labelledby="nhieu-hang-doi-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Cụm khái niệm 03</span>
+      <span class="en-only" lang="en">Concept cluster 03</span>
+    </p>
+    <h2 id="nhieu-hang-doi-title">
+      <span class="standard-copy">Nhiều hàng đợi (MQMS): mở rộng tốt, giữ ái lực, nhưng phải chống mất cân bằng tải</span>
+      <span class="easy-only">Mỗi người một danh sách, rồi thỉnh thoảng chia lại cho đều</span>
+      <span class="en-only" lang="en">Multi-queue scheduling (MQMS): scales, keeps affinity, but must fight load imbalance</span>
+    </h2>
+    <p class="standard-copy">Vì những vấn đề của SQMS, một số hệ thống chọn nhiều hàng đợi, chẳng hạn mỗi CPU một hàng. Sách gọi đây là <b>multi-queue multiprocessor scheduling</b> (MQMS). Mỗi hàng đợi theo một kỷ luật lập lịch riêng, ví dụ <span lang="en">round robin</span>. Một việc mới vào hệ thống được đặt vào đúng một hàng đợi theo một quy tắc kinh nghiệm (ngẫu nhiên, hoặc chọn hàng ít việc hơn), rồi được lập lịch gần như độc lập, tránh được chuyện chia sẻ thông tin và đồng bộ của cách một hàng đợi.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Giờ mỗi đầu bếp có tờ danh sách riêng. Món mới đến thì giao cho một người, và người đó lo món ấy tới cùng. Không ai phải chờ chuông chung nữa, và món nào cũng ở yên một bếp. <b>Nhớ nhé: MQMS là mỗi CPU một hàng đợi.</b></p>
+    <p class="en-only" lang="en">Because of SQMS's problems, some systems opt for multiple queues, for example one per CPU. The book calls this <b>multi-queue multiprocessor scheduling</b> (MQMS). Each queue follows its own discipline, such as round robin. A job entering the system is placed on exactly one queue by some heuristic (random, or picking a queue with fewer jobs), then scheduled essentially independently, avoiding the information-sharing and synchronization problems of the single-queue approach.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </div>
+
+  <div class="surprise-lead">
+    <div class="definition">
+      <p class="standard-copy"><b>Định nghĩa.</b> <b>Mất cân bằng tải</b> (<span lang="en">load imbalance</span>): vấn đề nền tảng của cách nhiều hàng đợi, khi các hàng đợi có lượng việc chênh lệch. <b>Di trú</b> (<span lang="en">migration</span>): chuyển một việc từ CPU này sang CPU khác để đạt cân bằng tải thật sự.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only"><b>Nói đơn giản.</b> Mất cân bằng là khi một đầu bếp có ba món, người kia chẳng có món nào. Di trú là chuyển bớt một món sang người đang rảnh. <b>Nhớ nhé: nhiều hàng đợi thì phải biết chuyển việc qua lại.</b></p>
+      <p class="en-only" lang="en"><b>Definition.</b> <b>Load imbalance</b>: the fundamental problem of the multi-queue approach, when queues hold unequal amounts of work. <b>Migration</b>: moving a job from one CPU to another to achieve true load balance.<span class="cite"><a href="#ref-1">1</a></span></p>
+    </div>
+    <div class="equation">
+      <p class="standard-copy">Q0: A C &nbsp;&nbsp;Q1: B D &nbsp;→ cân<br>C xong → Q0: A &nbsp;&nbsp;Q1: B D<br>&nbsp;&nbsp;⇒ A được gấp đôi CPU so với B, D<br>A xong → Q0: ∅ &nbsp;&nbsp;Q1: B D<br>&nbsp;&nbsp;⇒ CPU 0 <b>ngồi không</b><br>&nbsp;&nbsp;⇒ cần <b>di trú</b> / <b>work stealing</b></p>
+      <p class="easy-only">bếp 1: 1 món, bếp 2: 2 món<br>&nbsp;&nbsp;→ món ở bếp 1 được chăm gấp đôi<br>bếp 1: 0 món<br>&nbsp;&nbsp;→ một người đứng chơi<br>&nbsp;&nbsp;→ chuyển món sang!</p>
+      <p class="en-only" lang="en">Q0: A C &nbsp;&nbsp;Q1: B D &nbsp;→ balanced<br>C ends → Q0: A &nbsp;&nbsp;Q1: B D<br>&nbsp;&nbsp;⇒ A gets twice the CPU of B, D<br>A ends → Q0: ∅ &nbsp;&nbsp;Q1: B D<br>&nbsp;&nbsp;⇒ CPU 0 <b>idle</b><br>&nbsp;&nbsp;⇒ need <b>migration</b> / <b>work stealing</b></p>
+    </div>
+  </div>
+
+  <ol class="surprise-grid trap-grid">
+    <li>
+      <span class="english-term">MQMS</span>
+      <h3>
+        <span class="standard-copy">MQMS: mở rộng theo số CPU, ái lực có sẵn</span>
+        <span class="easy-only">Mỗi người một tờ: không chen, không đổi bếp</span>
+        <span class="en-only" lang="en">MQMS: scales with CPUs, affinity for free</span>
+      </h3>
+      <p class="standard-copy">Ví dụ của sách: hai CPU, bốn việc A, B, C, D; hệ điều hành đặt A và C vào Q0, B và D vào Q1. Với <span lang="en">round robin</span>, CPU 0 xen kẽ A và C, CPU 1 xen kẽ B và D.<span class="cite"><a href="#ref-1">1</a></span> MQMS có lợi thế rõ so với SQMS: vốn dĩ mở rộng tốt hơn, vì số hàng đợi tăng theo số CPU nên tranh chấp khoá và cache không thành vấn đề trung tâm. Hơn nữa MQMS tự nhiên giữ ái lực cache: việc ở yên trên một CPU và hưởng lợi từ nội dung đã có trong cache.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đầu bếp 1 lo phở và bún, đầu bếp 2 lo cơm và mì. Mỗi người chỉ nhìn tờ của mình, không ai chờ ai, và gia vị luôn sẵn tay. <b>Nhớ nhé: thêm CPU thì thêm hàng đợi, nên không tắc.</b></p>
+      <p class="en-only" lang="en">The book's example: two CPUs, four jobs A, B, C, D; the OS puts A and C on Q0, B and D on Q1. With round robin, CPU 0 alternates A and C while CPU 1 alternates B and D.<span class="cite"><a href="#ref-1">1</a></span> MQMS has a distinct advantage over SQMS: it is inherently more scalable, because the number of queues grows with the number of CPUs, so lock and cache contention should not become central. And MQMS intrinsically provides cache affinity: jobs stay on one CPU and reuse its cached contents.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Theo sách, cả bộ lập lịch O(1) lẫn CFS của Linux đều dùng nhiều hàng đợi.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Các bộ lập lịch Linux quen thuộc đều dùng kiểu "mỗi CPU một danh sách".</span>
+        <span class="en-only" lang="en">According to the book, both Linux's O(1) scheduler and CFS use multiple queues.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">load imbalance</span>
+      <h3>
+        <span class="standard-copy">Mất cân bằng tải: A được gấp đôi, rồi CPU 0 ngồi không</span>
+        <span class="easy-only">Một người rảnh rang, một người tối mặt</span>
+        <span class="en-only" lang="en">Load imbalance: A gets double, then CPU 0 sits idle</span>
+      </h3>
+      <p class="standard-copy">Sách cảnh báo một vấn đề mới, nền tảng của cách nhiều hàng đợi. Cùng thiết lập trên, nếu C kết thúc thì Q0 chỉ còn A, Q1 vẫn có B và D. Chạy <span lang="en">round robin</span> trên từng hàng, A nhận gấp đôi thời gian CPU so với B và D, không phải kết quả mong muốn. Tệ hơn, nếu cả A và C kết thúc, CPU 0 bị bỏ không trong khi CPU 1 vẫn xen kẽ B và D.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đầu bếp 1 nấu xong món bún, chỉ còn món phở nên dồn hết sức vào phở. Đầu bếp 2 vẫn phải chia sức cho hai món. Rồi đầu bếp 1 xong luôn món phở và đứng khoanh tay, trong khi người kia vẫn tất bật. <b>Nhớ nhé: các hàng đợi riêng dễ lệch nhau theo thời gian.</b></p>
+      <p class="en-only" lang="en">The book flags a new problem that is fundamental to the multi-queue approach. In the same setup, if C finishes, Q0 holds only A while Q1 still holds B and D. Running round robin per queue, A gets twice as much CPU as B and D, which is not the desired outcome. Worse, if both A and C finish, CPU 0 is left idle while CPU 1 keeps alternating B and D.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách diễn tả cảnh CPU 0 ngồi không bằng giọng hài: "chèn nhạc nền kịch tính ở đây", rồi đùa về Decepticon và hành tinh Cybertron bị huỷ vì lập lịch CPU tồi, kèm lời xin lỗi vì nhắc tới Transformers.<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Một nhân CPU đứng chơi trong khi nhân khác quá tải là thứ bạn có thể thấy trên đồ thị tải CPU của máy.</span>
+        <span class="en-only" lang="en">The book renders the idle CPU 0 with humour ("insert dramatic and sinister music here"), then jokes about the Decepticons and Cybertron being destroyed by bad CPU scheduling, with an apology for the Transformers reference.<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">migration · work stealing</span>
+      <h3>
+        <span class="standard-copy">Di trú và work stealing: hàng vắng việc đi "lấy" của hàng đông</span>
+        <span class="easy-only">Người rảnh tự sang lấy bớt món của người bận</span>
+        <span class="en-only" lang="en">Migration and work stealing: the idle queue takes from the busy one</span>
+      </h3>
+      <p class="standard-copy">Câu trả lời hiển nhiên là di trú. Khi CPU 0 trống còn CPU 1 có B và D, chỉ cần chuyển B hoặc D sang CPU 0. Khó hơn là khi A ở một mình trên CPU 0 còn B, D chia nhau CPU 1: một lần di trú không đủ, phải <b>di trú liên tục</b>. Trong lịch mẫu của sách, sau vài lát thời gian B được chuyển sang chạy cùng A, D được chạy một mình vài lát, rồi đến lượt A chuyển sang CPU 1.<span class="cite"><a href="#ref-1">1</a></span> Để quyết định khi nào di trú, một cách cơ bản là <b>work stealing</b>: một hàng đợi (nguồn) ít việc thỉnh thoảng "nhìn trộm" hàng đợi khác (đích); nếu hàng kia đầy hơn rõ rệt, hàng nguồn "lấy" một hoặc vài việc về.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Đầu bếp rảnh thỉnh thoảng liếc sang bếp bên cạnh. Thấy bên đó chất đống món, anh ấy tự sang lấy bớt một món về nấu. Không cần ai ra lệnh, và không cần một tờ danh sách chung. <b>Nhớ nhé: work stealing là người rảnh chủ động lấy việc của người bận.</b></p>
+      <p class="en-only" lang="en">The obvious answer is migration. With CPU 0 empty and CPU 1 holding B and D, simply move B or D to CPU 0. Trickier is A alone on CPU 0 while B and D share CPU 1: a single migration is not enough, so jobs must be <b>migrated continuously</b>. In the book's sample timeline, after a few slices B moves over to compete with A, D enjoys a few slices alone, and later A moves to CPU 1.<span class="cite"><a href="#ref-1">1</a></span> To decide when to migrate, one basic approach is <b>work stealing</b>: a (source) queue low on jobs occasionally peeks at another (target) queue; if the target is notably fuller, the source "steals" one or more jobs.<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách lấy ngôn ngữ Cilk làm ví dụ tiêu biểu của mô hình work stealing.<span class="cite"><a href="#ref-1">1</a></span> Ngoài Cilk, kỹ thuật này còn được dùng trong khung fork/join của Java, Task Parallel Library của .NET và runtime Tokio của Rust.<span class="cite"><a href="#ref-4">4</a></span></span>
+        <span class="easy-only">Nhiều thư viện lập trình song song hiện nay chia việc giữa các nhân bằng cách "lấy trộm việc".</span>
+        <span class="en-only" lang="en">The book names the Cilk language as an excellent example of the work-stealing paradigm.<span class="cite"><a href="#ref-1">1</a></span> Beyond Cilk, the technique is used in Java's fork/join framework, .NET's Task Parallel Library, and Rust's Tokio runtime.<span class="cite"><a href="#ref-4">4</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">Nhìn sang bao lâu một lần?</span><span class="en-only" lang="en">How often to peek?</span></h4>
+          <p><span class="vi-only">Sách chỉ ra một mâu thuẫn tự nhiên. Nhìn sang hàng khác quá thường xuyên thì tốn chi phí và khó mở rộng, mà mở rộng lại chính là lý do dùng nhiều hàng đợi ngay từ đầu. Nhìn quá thưa thì có nguy cơ mất cân bằng tải nghiêm trọng. Tìm ngưỡng đúng, như thường thấy trong thiết kế chính sách hệ thống, vẫn là một "nghệ thuật đen".<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The book points out a natural tension. Peek at other queues too often and you pay overhead and lose scalability, the very reason for multiple queues in the first place; peek too rarely and you risk severe load imbalance. Finding the right threshold remains, as is common in system policy design, a black art.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">Thử nghiệm với multi.py</span><span class="en-only" lang="en">Try it with multi.py</span></h4>
+          <p><span class="vi-only">Bài tập cuối chương dùng trình mô phỏng <code>multi.py</code>. Cờ <code>-A</code> giới hạn việc nào được đặt lên CPU nào (ái lực thủ công), cờ <code>-p</code> bật lập lịch theo từng CPU, và cờ <code>-P</code> chỉnh "khoảng nhìn trộm" (<span lang="en">peek interval</span>). Một câu hỏi còn mời bạn tìm hiện tượng tăng tốc "siêu tuyến tính": chạy trên N CPU mà nhanh hơn N lần, nhờ tổng dung lượng cache lớn hơn.<span class="cite"><a href="#ref-1">1</a></span></span><span class="en-only" lang="en">The homework uses the <code>multi.py</code> simulator. The <code>-A</code> flag limits which CPUs a job may run on (manual affinity), <code>-p</code> enables per-CPU scheduling, and <code>-P</code> sets the peek interval. One question invites you to find super-linear speedup: running on N CPUs and going more than N times faster, thanks to the larger total cache.<span class="cite"><a href="#ref-1">1</a></span></span></p>
+        </div>
+      </div>
+    </li>
+
+    <li>
+      <span class="english-term">O(1) · CFS · BFS</span>
+      <h3>
+        <span class="standard-copy">Linux: ba bộ lập lịch, cả hai cách đều thành công</span>
+        <span class="easy-only">Linux đã thử cả "một tờ chung" lẫn "mỗi người một tờ"</span>
+        <span class="en-only" lang="en">Linux: three schedulers, both approaches succeed</span>
+      </h3>
+      <p class="standard-copy">Sách ghi nhận cộng đồng Linux không đi tới một giải pháp chung: theo thời gian có ba bộ lập lịch, O(1), Completely Fair Scheduler (CFS) và BF Scheduler (BFS). O(1) và CFS dùng nhiều hàng đợi, BFS dùng một hàng đợi, cho thấy cả hai cách đều có thể thành công.<span class="cite"><a href="#ref-1">1</a></span> O(1) dựa trên độ ưu tiên (giống MLFQ ở chương 8), thay đổi ưu tiên của tiến trình theo thời gian và đặc biệt chú trọng tính tương tác. CFS là chia sẻ theo tỷ lệ một cách tất định (gần với <span lang="en">stride scheduling</span> ở chương 9). BFS cũng là chia sẻ theo tỷ lệ, nhưng theo sách thì dựa trên một sơ đồ phức tạp hơn tên là <span lang="en">Earliest Eligible Virtual Deadline First</span> (EEVDF).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <p class="easy-only">Ngay trong Linux, người ta cũng không thống nhất được: có bộ lập lịch dùng một tờ danh sách chung, có bộ dùng mỗi CPU một tờ, và bộ nào cũng có người dùng hài lòng. <b>Nhớ nhé: không có đáp án duy nhất cho lập lịch nhiều CPU.</b></p>
+      <p class="en-only" lang="en">The book notes that the Linux community never converged on one solution: over time three schedulers arose, O(1), the Completely Fair Scheduler (CFS), and the BF Scheduler (BFS). O(1) and CFS use multiple queues while BFS uses a single queue, showing both approaches can succeed.<span class="cite"><a href="#ref-1">1</a></span> O(1) is priority-based (like the MLFQ of Chapter 8), changing a process's priority over time with a particular focus on interactivity. CFS is a deterministic proportional-share approach (closer to the stride scheduling of Chapter 9). BFS is also proportional-share, but, per the book, based on a more complicated scheme called Earliest Eligible Virtual Deadline First (EEVDF).<span class="cite"><a href="#ref-1">1</a></span></p>
+      <div class="opportunity">
+        <b><span class="vi-only">Bạn gặp nó ở đâu</span><span class="en-only" lang="en">Where you meet it</span></b>
+        <span class="standard-copy">Sách khuyên đọc luận án của Meehean để có cái nhìn tổng quan về điểm mạnh, điểm yếu của các bộ lập lịch này, và tự tìm hiểu tiếp: "giờ bạn đã đủ sức hiểu chúng".<span class="cite"><a href="#ref-1">1</a></span></span>
+        <span class="easy-only">Nếu dùng Linux, bộ lập lịch đang chạy trên máy bạn là hậu duệ của những ý tưởng trong chương này.</span>
+        <span class="en-only" lang="en">The book recommends Meehean's dissertation for an overview of these schedulers' strengths and weaknesses, and invites you to read on: "you should be able to understand how they work now!"<span class="cite"><a href="#ref-1">1</a></span></span>
+      </div>
+      <div class="mechanics deep-only deep-bilingual">
+        <div class="info-block">
+          <h4><span class="vi-only">EEVDF sau năm 2018</span><span class="en-only" lang="en">EEVDF after 2018</span></h4>
+          <p><span class="vi-only">Sách (2018) gắn EEVDF với BFS. Từ đó tới nay bức tranh đã đổi: tài liệu chính thức của nhân Linux cho biết EEVDF, được công bố lần đầu năm 1995, đã được nhân Linux bắt đầu chuyển sang từ phiên bản 6.6, thay cho CFS.<span class="cite"><a href="#ref-5">5</a></span> Nói cách khác, ý tưởng mà sách chỉ nhắc qua ở cuối chương nay là bộ lập lịch mặc định của chính Linux. Trang này giữ cách trình bày của sách trong thân bài và ghi chú cập nhật ở đây.</span><span class="en-only" lang="en">The book (2018) ties EEVDF to BFS. The picture has since changed: the official Linux kernel documentation says EEVDF, first published in 1995, is what the kernel began transitioning to in version 6.6, moving away from CFS.<span class="cite"><a href="#ref-5">5</a></span> In other words, an idea the book only mentions in passing is now mainline Linux's own default scheduler. This page keeps the book's framing in the body and records the update here.</span></p>
+        </div>
+        <div class="info-block">
+          <h4><span class="vi-only">BFS là chữ viết tắt của gì?</span><span class="en-only" lang="en">What does BFS stand for?</span></h4>
+          <p><span class="vi-only">Sách cố ý không giải nghĩa chữ "BF" trong một chú thích, chỉ khuyên người đọc tự tra và cảnh báo nó "không dành cho người yếu tim".<span class="cite"><a href="#ref-1">1</a></span> Trang này cũng không viết ra. Điều đáng giữ lại là triết lý mà tài liệu của tác giả BFS nêu: hướng tới máy để bàn, độ trễ thấp, và cố ý không nhắm tới phần cứng khổng lồ.<span class="cite"><a href="#ref-6">6</a></span> Theo cách đọc của trang này, đó là chấp nhận bỏ khả năng mở rộng tới máy rất lớn để đổi lấy sự đơn giản của một hàng đợi.</span><span class="en-only" lang="en">In a footnote the book deliberately leaves "BF" unexpanded, telling readers to look it up and warning it "is not for the faint of heart".<span class="cite"><a href="#ref-1">1</a></span> This page doesn't spell it out either. What is worth keeping is the philosophy stated in the BFS author's own FAQ: desktop-oriented, low latency, and deliberately not aimed at massive hardware.<span class="cite"><a href="#ref-6">6</a></span> In this page's reading, that trades scaling to very large machines for the simplicity of a single queue.</span></p>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <aside class="signal surprise-connection">
+    <p class="standard-copy">Sách tổng kết: SQMS dễ xây và cân tải tốt nhưng khó mở rộng và khó giữ ái lực; MQMS mở rộng tốt và giữ ái lực tốt nhưng gặp mất cân bằng tải và phức tạp hơn. Dù chọn cách nào cũng không có câu trả lời đơn giản: xây một bộ lập lịch đa dụng vẫn là việc khó, vì thay đổi nhỏ trong mã có thể gây khác biệt lớn trong hành vi.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Một tờ chung thì công bằng mà chen chúc; mỗi người một tờ thì gọn mà dễ lệch. Chọn cách nào cũng phải vá chỗ yếu của nó. <b>Nhớ nhé: lập lịch nhiều CPU là nghệ thuật đánh đổi.</b></p>
+    <p class="en-only" lang="en">The book sums up: SQMS is straightforward and balances load well but struggles with scaling and cache affinity; MQMS scales and handles affinity well but suffers load imbalance and is more complicated. Either way there is no simple answer: building a general-purpose scheduler remains daunting, because small code changes can cause large behavioural differences.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </aside>
+
+  <!-- misconceptions -->
+  <div class="trap-comparison deep-only deep-bilingual">
+    <div class="section-heading">
+      <h2 id="ngo-nhan-title">
+        <span class="standard-copy">Ba ngộ nhận thường gặp</span>
+        <span class="en-only" lang="en">Three common misconceptions</span>
+      </h2>
+    </div>
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Máy nhiều nhân thì chương trình của tôi tự nhanh hơn”</span>
+          <span class="en-only" lang="en">“More cores make my program faster automatically”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> thêm CPU là mọi chương trình đều chạy nhanh hơn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> một ứng dụng thông thường chỉ dùng một CPU; muốn hưởng lợi phải viết lại để chạy song song, chẳng hạn bằng nhiều luồng.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> adding CPUs makes every program run faster.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> a typical application uses only one CPU; to benefit it must be rewritten to run in parallel, for example with threads.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Phần cứng đã lo nhất quán cache, nên không cần khoá”</span>
+          <span class="en-only" lang="en">“Hardware coherence means no locks are needed”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> nhất quán cache bảo đảm truy cập dữ liệu chung là an toàn.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> ngay cả với giao thức nhất quán, thêm/bớt phần tử của một hàng đợi dùng chung mà không có khoá vẫn sai; cần khoá để cập nhật cấu trúc một cách nguyên tử.<span class="cite"><a href="#ref-1">1</a></span></p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> cache coherence makes shared-data access safe.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> even with the coherence protocols, adding to or removing from a shared queue without locks goes wrong; locks are needed to update the structure atomically.<span class="cite"><a href="#ref-1">1</a></span></p>
+      </div>
+      <div class="comparison-card">
+        <h3>
+          <span class="standard-copy">“Chuyển tiến trình sang CPU khác sẽ làm nó chạy sai”</span>
+          <span class="en-only" lang="en">“Moving a process to another CPU breaks it”</span>
+        </h3>
+        <p class="standard-copy"><span class="myth">Ngộ nhận:</span> ái lực cache là chuyện đúng/sai.</p>
+        <p class="standard-copy"><span class="truth">Thực tế:</span> chạy trên CPU khác vẫn đúng nhờ nhất quán cache; cái mất chỉ là hiệu năng, vì phải nạp lại trạng thái.<span class="cite"><a href="#ref-1">1</a></span> Vì thế ái lực là sở thích của bộ lập lịch, không phải ràng buộc tuyệt đối, và di trú là công cụ chính đáng để cân tải.</p>
+        <p class="en-only" lang="en"><span class="myth">Myth:</span> cache affinity is about correctness.</p>
+        <p class="en-only" lang="en"><span class="truth">Reality:</span> running on another CPU is still correct thanks to coherence; only performance is lost, because state must be reloaded.<span class="cite"><a href="#ref-1">1</a></span> So affinity is a scheduler preference, not a hard constraint, and migration is a legitimate tool for balancing load.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DIAGNOSTIC ===================== -->
+<section class="section" id="tu-chan-doan" aria-labelledby="tu-chan-doan-title">
+  <div class="section-heading">
+    <p class="eyebrow">
+      <span class="vi-only">Tự kiểm</span>
+      <span class="en-only" lang="en">Self-check</span>
+    </p>
+    <h2 id="tu-chan-doan-title">
+      <span class="standard-copy">Năm câu hỏi để biết bạn đã nắm lập lịch đa bộ xử lý</span>
+      <span class="easy-only">Năm câu hỏi kiểm tra nhanh</span>
+      <span class="en-only" lang="en">Five questions to check you grasped multiprocessor scheduling</span>
+    </h2>
+  </div>
+
+  <div class="diagnostic">
+    <p class="diagnostic-intro standard-copy">Trả lời được những câu này nghĩa là bạn thấy rõ ba lực kéo (mở rộng, ái lực, cân tải) và vì sao mỗi thiết kế chỉ thắng được một phần. Chương tiếp theo trong bản đọc-cùng chuyển sang ảo hoá bộ nhớ.</p>
+    <p class="diagnostic-intro easy-only">Nếu trả lời được, nghĩa là bạn đã hiểu chương này.</p>
+    <p class="diagnostic-intro en-only" lang="en">Answering these means you see the three forces (scalability, affinity, load balance) and why each design wins only part of the game. The next chapter in this companion turns to memory virtualization.</p>
+
+    <ol class="question-list standard-copy">
+      <li>
+        <p>Trong ví dụ D/D′ của sách, vì sao CPU 2 đọc được giá trị cũ? Phần cứng giải quyết chuyện đó bằng cách nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: cache <span lang="en">write-back</span> làm vấn đề khó hơn ở chỗ nào?</p>
+      </li>
+      <li>
+        <p>Nếu phần cứng đã bảo đảm nhất quán cache, vì sao <code>List_Pop()</code> chạy trên hai CPU vẫn có thể giải phóng một phần tử hai lần?</p>
+        <p class="deep-only">Gợi ý sâu hơn: biến <code>tmp</code> nằm ở đâu, và vì sao điều đó không cứu được tình huống?</p>
+      </li>
+      <li>
+        <p>Nêu hai nhược điểm của SQMS và một cách sách gợi ý để giảm nhược điểm về ái lực.</p>
+        <p class="deep-only">Gợi ý sâu hơn: "công bằng ái lực" nghĩa là gì trong lịch có E di chuyển?</p>
+      </li>
+      <li>
+        <p>Với Q0 chỉ có A và Q1 có B, D, vì sao một lần di trú là không đủ? Work stealing quyết định di trú thế nào?</p>
+        <p class="deep-only">Gợi ý sâu hơn: điều gì xảy ra nếu hàng nguồn nhìn trộm quá thường xuyên, hoặc quá thưa?</p>
+      </li>
+      <li>
+        <p>O(1), CFS và BFS khác nhau thế nào về số hàng đợi và loại chính sách? Điều đó nói gì về cuộc tranh luận SQMS và MQMS?</p>
+        <p class="deep-only">Gợi ý sâu hơn: EEVDF đã đi đâu trong Linux sau khi sách ra đời?</p>
+      </li>
+    </ol>
+
+    <ol class="question-list easy-only">
+      <li><p>Vì sao đầu bếp chuyển sang bếp khác lại nhận "công thức cũ"?</p></li>
+      <li><p>Quầy gia vị đã khớp nhau rồi, sao vẫn cần cái chuông?</p></li>
+      <li><p>Dùng chung một tờ danh sách món thì gặp hai rắc rối gì?</p></li>
+      <li><p>Khi một đầu bếp đứng chơi, người đó nên làm gì?</p></li>
+      <li><p>Linux chọn một tờ chung hay mỗi người một tờ?</p></li>
+    </ol>
+
+    <ol class="question-list en-only" lang="en">
+      <li><p>In the book's D/D′ example, why does CPU 2 read the stale value? How does hardware solve this?</p></li>
+      <li><p>If hardware guarantees cache coherence, why can <code>List_Pop()</code> running on two CPUs still free one element twice?</p></li>
+      <li><p>Name two shortcomings of SQMS and one way the book suggests easing the affinity problem.</p></li>
+      <li><p>With only A on Q0 and B, D on Q1, why is a single migration not enough? How does work stealing decide to migrate?</p></li>
+      <li><p>How do O(1), CFS, and BFS differ in number of queues and kind of policy? What does that say about the SQMS-versus-MQMS debate?</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== CLOSING ===================== -->
+<section class="closing" id="loi-ket" aria-labelledby="loi-ket-title">
+  <p class="eyebrow" id="loi-ket-title">
+    <span class="vi-only">Khép lại chương</span>
+    <span class="en-only" lang="en">Closing the chapter</span>
+  </p>
+  <blockquote>
+    <p class="standard-copy">Có nhiều CPU, bộ lập lịch phải nghĩ tới thứ mà một CPU không bao giờ cần: <span class="closing-accent">cache của từng bộ xử lý</span>. Một hàng đợi chung thì <span class="closing-accent">cân tải dễ nhưng tắc ở khoá và phá ái lực</span>; mỗi CPU một hàng đợi thì <span class="closing-accent">mở rộng và giữ ái lực, nhưng phải di trú để chống lệch tải</span>. Sách kết bằng một lời khuyên tỉnh táo: chỉ nên tự viết bộ lập lịch đa dụng khi biết chính xác mình đang làm gì, hoặc ít nhất là được trả rất nhiều tiền để làm.<span class="cite"><a href="#ref-1">1</a></span></p>
+    <p class="easy-only">Nhiều đầu bếp thì phải tính tới <span class="closing-accent">quầy gia vị riêng của mỗi người</span>. Chung một tờ danh sách thì <span class="closing-accent">công bằng nhưng chen chúc</span>; mỗi người một tờ thì <span class="closing-accent">gọn gàng nhưng phải chia lại khi lệch</span>. <b>Nhớ nhé: chia việc cho nhiều CPU luôn là chuyện đánh đổi.</b></p>
+    <p class="en-only" lang="en">With many CPUs, the scheduler must reckon with something a single CPU never needed: <span class="closing-accent">each processor's own cache</span>. One shared queue <span class="closing-accent">balances load easily but chokes on its lock and breaks affinity</span>; a queue per CPU <span class="closing-accent">scales and keeps affinity, but must migrate jobs to fight imbalance</span>. The book ends with sober advice: only undertake a general-purpose scheduler if you know exactly what you are doing, or are at least being paid a large amount of money to do so.<span class="cite"><a href="#ref-1">1</a></span></p>
+  </blockquote>
+</section>
+
+</main>
+
+<!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+<!-- Neighbours are linked optimistically; the curator demotes any that are
+     genuinely absent on disk to a disabled "· sắp có" cell. -->
+<nav class="chapter-nav" aria-label="Điều hướng chương">
+  <a class="nav-cell nav-prev" href="chapter-9-scheduling-proportional-share.html">
+    <span class="nav-label">
+      ◀ <span class="vi-only">Chương trước</span><span class="en-only" lang="en">Previous</span>
+    </span>
+    <span class="nav-title vi-only">Chương 9 · Lập lịch: Chia sẻ theo tỷ lệ</span>
+    <span class="nav-title en-only" lang="en">Chapter 9 · Scheduling: Proportional Share</span>
+  </a>
+  <a class="nav-cell nav-next" href="chapter-11-summary-dialogue-on-cpu-virtualization.html">
+    <span class="nav-label">
+      <span class="vi-only">Chương sau</span><span class="en-only" lang="en">Next</span> ▶
+    </span>
+    <span class="nav-title vi-only">Chương 11 · Đối thoại tổng kết về ảo hoá CPU</span>
+    <span class="nav-title en-only" lang="en">Chapter 11 · Summary Dialogue on CPU Virtualization</span>
+  </a>
+</nav>
+<!-- NAV:END -->
+
+<footer>
+  <div class="footer-main">
+    <p class="vi-only"><b>Nguồn chính:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (tháng 8/2018), Chương 10, “Multiprocessor Scheduling (Advanced)” (tr. 103–115 theo mục lục sách), bản PDF từng chương công khai miễn phí tại trang của tác giả.<span class="cite"><a href="#ref-1">1</a></span> Bản đọc-cùng gồm đủ 57 chương của sách (theo bản 1.10), kể cả các chương dialogue và phần Security; số chương giữ theo sách.</p>
+    <p class="en-only" lang="en"><b>Primary source:</b> Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Arpaci-Dusseau Books, Version 1.00 (August 2018), Chapter 10, “Multiprocessor Scheduling (Advanced)” (pp. 103–115 per the book's table of contents), freely available as a per-chapter PDF on the authors' site.<span class="cite"><a href="#ref-1">1</a></span> This companion covers all 57 chapters of the book (per v1.10), including the dialogue chapters and the Security part; chapter numbers follow the book.</p>
+
+    <p class="vi-only">Trang này là một <b>bạn đồng hành diễn giải</b>, không phải bản dịch và không thay thế nguyên tác. Mọi diễn giải, sắp xếp và nhấn mạnh là của trang này; bản quyền nội dung gốc thuộc về các tác giả. Các ví dụ và phép so sánh trong mức đọc <b>Dễ hiểu</b> là minh hoạ được thêm vào để hỗ trợ người mới, không phải lời của tác giả.</p>
+    <p class="en-only" lang="en">This page is an <b>interpretive companion</b>, not a translation, and does not replace the original. All interpretation, arrangement and emphasis are this page's own; copyright in the original text belongs to the authors. The examples and analogies in the <b>Dễ hiểu</b> (easy) reading level are added illustrations for newcomers, not the authors' words.</p>
+
+    <p class="ref-label">
+      <span class="vi-only">Tham chiếu</span>
+      <span class="en-only" lang="en">References</span>
+    </p>
+    <ol class="ref-list">
+      <li id="ref-1">Remzi H. Arpaci-Dusseau &amp; Andrea C. Arpaci-Dusseau, <i>Operating Systems: Three Easy Pieces</i>, Version 1.00, Arpaci-Dusseau Books, 2018, ch. 10 “Multiprocessor Scheduling (Advanced)” (per-chapter PDF; the online copy is v1.10). — <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-multi.pdf" target="_blank" rel="noopener noreferrer">pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-multi.pdf</a> (accessed 2026-12-02)</li>
+      <li id="ref-2">“Cache coherence”, Wikipedia (snooping vs. directory-based protocols and their scalability). — <a href="https://en.wikipedia.org/wiki/Cache_coherence" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Cache_coherence</a> (accessed 2026-12-02)</li>
+      <li id="ref-3">“sched_setaffinity(2) — Linux manual page” (CPU affinity mask; pinning avoids cache-invalidation cost). — <a href="https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html" target="_blank" rel="noopener noreferrer">man7.org/linux/man-pages/man2/sched_setaffinity.2.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-4">“Work stealing”, Wikipedia (use in Cilk, Java fork/join, .NET TPL, Rust Tokio). — <a href="https://en.wikipedia.org/wiki/Work_stealing" target="_blank" rel="noopener noreferrer">en.wikipedia.org/wiki/Work_stealing</a> (accessed 2026-12-02)</li>
+      <li id="ref-5">“EEVDF Scheduler”, The Linux Kernel documentation (EEVDF published 1995; kernel transition began in 6.6). — <a href="https://docs.kernel.org/scheduler/sched-eevdf.html" target="_blank" rel="noopener noreferrer">docs.kernel.org/scheduler/sched-eevdf.html</a> (accessed 2026-12-02)</li>
+      <li id="ref-6">Con Kolivas, BFS FAQ (single global runqueue; desktop-oriented design). — <a href="http://ck.kolivas.org/patches/bfs/bfs-faq.txt" target="_blank" rel="noopener noreferrer">ck.kolivas.org/patches/bfs/bfs-faq.txt</a> (accessed 2026-12-02)</li>
+    </ol>
+
+    <!-- NAV:START · owned by book-cover-curator · body owned by book-chapter-author -->
+    <!-- Footer neighbour row — absent neighbours get demoted to plain spans. -->
+    <p class="series-links">
+      <span class="vi-only">Trong loạt bài:</span>
+      <span class="en-only" lang="en">In this series:</span>
+      <a href="index.html">index</a>
+      <a href="chapter-9-scheduling-proportional-share.html">chapter 9</a>
+      <a href="chapter-11-summary-dialogue-on-cpu-virtualization.html">chapter 11</a>
+    </p>
+    <!-- NAV:END -->
+  </div>
+
+  <div class="edition">
+    <span class="vi-only">Bản đồng hành · VI/EN</span>
+    <span class="en-only" lang="en">Companion · VI/EN</span>
+  </div>
+</footer>
+
+
+
+<script>
+(function(){
+  var doc = document.documentElement;
+
+  function persist(key, value){
+    try { localStorage.setItem(key, value); } catch(e){}
+  }
+  function sync(group, attr){
+    var current = doc.getAttribute(attr);
+    group.forEach(function(btn){
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+    });
+  }
+
+  /* ---- reading level ---- */
+  var modeBtns = [].slice.call(document.querySelectorAll('[data-mode-btn]'));
+  modeBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-mode-btn'); });
+  modeBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-mode', b.dataset.value);
+      persist('ostep-reading-mode', b.dataset.value);
+      sync(modeBtns, 'data-mode');
+    });
+  });
+  sync(modeBtns, 'data-mode');
+
+  /* ---- language ---- */
+  var langBtns = [].slice.call(document.querySelectorAll('[data-lang-btn]'));
+  langBtns.forEach(function(b){ b.dataset.value = b.getAttribute('data-lang-btn'); });
+  langBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      doc.setAttribute('data-lang', b.dataset.value);
+      doc.setAttribute('lang', b.dataset.value);
+      persist('ostep-lang', b.dataset.value);
+      sync(langBtns, 'data-lang');
+      syncRail();
+    });
+  });
+  sync(langBtns, 'data-lang');
+
+  /* ---- theme ---- */
+  var themeBtn = document.querySelector('[data-theme-btn]');
+  function syncTheme(){
+    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(doc.getAttribute('data-theme') === 'dark'));
+  }
+  if (themeBtn){
+    themeBtn.addEventListener('click', function(){
+      var next = doc.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      doc.setAttribute('data-theme', next);
+      persist('ostep-theme', next);
+      syncTheme();
+    });
+  }
+  syncTheme();
+
+  /* ---- SECTION RAIL ----------------------------------------------------
+     Built at runtime from THIS page's section[id] + their aria-labelledby
+     headings, so no chapter carries rail markup of its own. Never strip. */
+  var railLinks = [];
+  function syncRail(){
+    var en = doc.getAttribute('data-lang') === 'en';
+    railLinks.forEach(function(item){
+      item.text.textContent = en ? item.en : item.vi;
+    });
+  }
+
+  (function buildRail(){
+    var main = document.querySelector('main');
+    if (!main) return;
+    var sections = [].slice.call(main.querySelectorAll('section[id]'));
+    if (sections.length < 2) return;
+
+    var rail = document.createElement('nav');
+    rail.className = 'section-rail';
+    rail.setAttribute('aria-label', 'Mục lục chương / Chapter sections');
+    var list = document.createElement('ol');
+    list.className = 'section-rail__list';
+
+    sections.forEach(function(sec, i){
+      var heading = document.getElementById(sec.getAttribute('aria-labelledby') || '');
+      function pick(sel, fallback){
+        var node = heading && heading.querySelector(sel);
+        var txt = node ? node.textContent.trim() : (heading ? heading.textContent.trim() : '');
+        return txt || fallback;
+      }
+      var vi = pick('.standard-copy, .vi-only', 'Phần ' + (i + 1));
+      var en = pick('.en-only', 'Section ' + (i + 1));
+
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + sec.id;
+      var text = document.createElement('span');
+      text.className = 'rail-text';
+      a.appendChild(text);
+      li.appendChild(a);
+      list.appendChild(li);
+      railLinks.push({ li: li, text: text, vi: vi, en: en, id: sec.id });
+    });
+
+    rail.appendChild(list);
+    document.body.appendChild(rail);
+    syncRail();
+
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        railLinks.forEach(function(item){
+          item.li.classList.toggle('is-current', item.id === entry.target.id);
+        });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function(sec){ observer.observe(sec); });
+  })();
+})();
+</script>
+
+</body>
+</html>
